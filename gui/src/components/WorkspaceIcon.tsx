@@ -20,7 +20,7 @@ const names = {
 
 export default function WorkspaceIcon({
   name,
-  size = 16,
+  size,
   style,
 }: {
   name: keyof typeof names;
@@ -30,8 +30,9 @@ export default function WorkspaceIcon({
   return (
     <Icon
       name={names[name]}
+      size="md"
       className="shrink-0"
-      style={{ width: size, height: size, ...style }}
+      style={size ? { width: size, height: size, ...style } : style}
     />
   );
 }

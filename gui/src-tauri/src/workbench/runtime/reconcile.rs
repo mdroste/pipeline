@@ -33,7 +33,10 @@ pub(crate) async fn reconcile_on_open(
     session_id: String,
 ) -> Result<bool, RuntimeCommandError> {
     let id = session_id.clone();
-    let unfinished = run_store(move |store| store.has_unfinished_turn(&id)).await?;
+    let unfinished = run_store(move |store| {
+        Ok(store.has_unfinished_turn(&id)? || crate::workbench::codex::turns_owed(&store, &id)?)
+    })
+    .await?;
     let owned = turns().get(&session_id).is_some();
     if !unfinished
         && !owned

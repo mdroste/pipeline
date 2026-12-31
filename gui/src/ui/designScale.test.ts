@@ -56,7 +56,7 @@ describe("design scale", () => {
     expect(tokens.get("--ui-tracking-label")).toBe("0.06em");
   });
 
-  it("points Tailwind's radius and text names at the tokens", () => {
+  it("points Tailwind’s radius and text names at the tokens", () => {
     const extend = config.theme.extend;
     expect(extend.borderRadius).toMatchObject({
       DEFAULT: "var(--ui-radius-xs)",
@@ -104,5 +104,47 @@ describe("design scale", () => {
       ).filter((decl) => decl.prop === "font-weight");
     expect(chosen(foundations, ".ui-segmented")).toEqual([]);
     expect(chosen(page, ".ui-page-tabs")).toEqual([]);
+  });
+
+  it("sizes the icon in a button from the button", () => {
+    const icon = (part: string) =>
+      Object.fromEntries(
+        declarations(
+          foundations,
+          (selector) => selector.includes(part) && selector.includes("> svg"),
+        ).map((decl) => [decl.prop, decl.value]),
+      );
+    for (const control of [".ui-button >", ".ui-icon-button >"])
+      expect(icon(control)).toMatchObject({ width: "1rem", height: "1rem" });
+    for (const small of ["ui-button--sm", "ui-button--xs"])
+      expect(icon(small)).toEqual({ width: "0.875rem", height: "0.875rem" });
+    // keepSize opts out.
+    foundations.walkRules(/ui-(?:icon-)?button[^{]*> svg/, (rule) =>
+      expect(rule.selector).toContain(":not([data-keep-size])"),
+    );
+  });
+
+  it("draws every current row with the one selection bar", () => {
+    expect(rootTokens().get("--ui-selection-bar")).toBe(
+      "inset 2px 0 var(--ui-selection-indicator)",
+    );
+    const shadows = declarations(foundations, (selector) =>
+      /\.ui-(?:row|selected)\b/.test(selector),
+    ).filter((decl) => decl.prop === "box-shadow");
+    expect(new Set(shadows.map((decl) => decl.value))).toEqual(
+      new Set(["var(--ui-selection-bar)", "none"]),
+    );
+  });
+
+  it("keeps the extra-small control at 24px with a 12px label", () => {
+    expect(rootTokens().get("--ui-control-height-xs")).toBe("1.5rem");
+    const xs = declarations(
+      foundations,
+      (selector) => selector === ".ui-button--xs",
+    );
+    const value = (prop: string) =>
+      xs.find((decl) => decl.prop === prop)?.value;
+    expect(value("min-height")).toBe("var(--ui-control-height-xs)");
+    expect(value("font-size")).toBe("var(--ui-text-meta)");
   });
 });

@@ -261,23 +261,23 @@ function Fixture() {
         }
       >
         <div className="min-h-0 flex-1 overflow-auto p-8">
-          <p className="text-xs uppercase tracking-widest text-gray-500">
+          <p className="text-ui-meta uppercase tracking-widest text-gray-500">
             Review workspace
           </p>
-          <h1 className="mt-3 text-2xl font-semibold">
+          <h1 className="mt-3 text-ui-page font-semibold">
             Production networks and adjustment
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-7 text-gray-500">
+          <p className="mt-3 max-w-xl text-ui-body leading-7 text-gray-500">
             Review the paper and follow each model’s response beside it. Drag
             the console grip to either edge, or below the document.
           </p>
           <button
-            className="my-6 rounded border px-3 py-2 text-sm"
+            className="my-6 rounded-ui-xs border px-3 py-2 text-ui-body"
             onClick={() => setActive((value) => !value)}
           >
             {active ? "Finish review" : "Resume fixture"}
           </button>
-          <article className="max-w-xl rounded-xl border border-gray-200 p-8 text-sm leading-8 dark:border-gray-800">
+          <article className="max-w-xl rounded-ui-md border border-gray-200 p-8 text-ui-body leading-8 dark:border-gray-800">
             <h2 className="mb-4 text-lg font-semibold">Review in progress</h2>
             <p>Technical review · 2 model sessions</p>
             <p>Writing review · 1 model session</p>

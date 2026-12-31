@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { copyText } from "../../lib/clipboard";
 import { studioClient } from "../../lib/studioClient";
-import { confirmDialog } from "../DialogService";
+import { confirmDiscard } from "../confirmDiscard";
 import type { ProjectHome } from "../../lib/projectClient";
 import type { ContextItem } from "../../lib/deskClient";
 import type { ReviewHandoff } from "../../lib/workbench/releaseTypes";
-import "../project-surface/ProjectPage.css";
+import Button from "../../ui/Button";
+import Field from "../../ui/Field";
 import ChoiceList from "../../ui/Select";
-import TextField from "../../ui/TextField";
-export const panel = "project-section";
+/** What fills a list of saved passages. */
+export const HOW_TO_SAVE_PASSAGES =
+  "Select text in a document to save a passage.";
 export interface StudioProps {
   onAsk?: (prompt: string, context: ContextItem[]) => Promise<void>;
   onRelatedTarget?: (
@@ -29,6 +32,11 @@ export interface StudioProps {
   }) => void;
   documentId?: string | null;
   documentPath?: string | null;
+  /** The Editor's choice of document, first in its toolbar. */
+  documentChoice?: ReactNode;
+  /** Whether the project's review findings are open beside the Editor. */
+  findingsOpen?: boolean;
+  onFindings?: (open: boolean) => void;
   workspaceId: string;
   data: ProjectHome;
   onRefresh: () => Promise<void>;
@@ -46,47 +54,6 @@ export interface StudioProps {
     secondaryAnchorId: string | null,
   ) => void;
 }
-export function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className="block space-y-1 text-ui-label text-ink-muted">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-export function Text({
-  label,
-  value,
-  onChange,
-  multiline = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (s: string) => void;
-  multiline?: boolean;
-}) {
-  return multiline ? (
-    <TextField
-      multiline
-      label={label}
-      rows={3}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  ) : (
-    <TextField
-      label={label}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
 /** A labeled single choice on ui/Select. The first option is the
  * placeholder, which clears the choice as the native select did. */
 export function Select({
@@ -102,20 +69,19 @@ export function Select({
   options: { value: string; label: string }[];
   placeholder?: string;
 }) {
-  const id = useId();
   return (
-    <div className="space-y-1 text-ui-label text-ink-muted">
-      <span id={id} className="block">
-        {label}
-      </span>
-      <ChoiceList
-        labelledBy={id}
-        value={value}
-        onChange={onChange}
-        options={[{ value: "", label: placeholder }, ...options]}
-        className="w-full"
-      />
-    </div>
+    <Field label={label}>
+      {(field) => (
+        <ChoiceList
+          id={field.id}
+          labelledBy={field.labelId}
+          value={value}
+          onChange={onChange}
+          options={[{ value: "", label: placeholder }, ...options]}
+          className="w-full"
+        />
+      )}
+    </Field>
   );
 }
 /**
@@ -134,15 +100,7 @@ export function useDraftGuard(draft: unknown) {
       load();
       return;
     }
-    void confirmDialog(
-      `Your changes to this ${what} haven't been saved and will be lost.`,
-      {
-        title: "Discard unsaved changes?",
-        confirmLabel: "Discard changes",
-        cancelLabel: "Keep editing",
-        destructive: true,
-      },
-    ).then((confirmed) => {
+    void confirmDiscard(`this ${what}`).then((confirmed) => {
       if (confirmed) load();
     });
   }, []);
@@ -171,19 +129,22 @@ export const lines = (s: string) =>
 export async function exportText(text: string, filename: string) {
   await studioClient.exportFile({ suggestedName: filename, content: text });
 }
-export function Inspect({
-  value,
-  label = "Inspect details",
-}: {
-  value: unknown;
-  label?: string;
-}) {
+/** Copies a saved record whole, for what the facts beside it leave out. */
+export function CopyDetails({ value }: { value: unknown }) {
   return (
-    <details className="text-xs">
-      <summary className="cursor-pointer">{label}</summary>
-      <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words">
-        {JSON.stringify(value, null, 2)}
-      </pre>
-    </details>
+    <Button
+      size="sm"
+      onClick={() => void copyText(JSON.stringify(value, null, 2), "details")}
+    >
+      Copy details
+    </Button>
+  );
+}
+/** The paths in a run's saved list of files. */
+export function manifestPaths(manifest: unknown): string[] {
+  const files = (manifest as { files?: unknown } | null)?.files;
+  if (!Array.isArray(files)) return [];
+  return files.flatMap((file: { path?: unknown }) =>
+    typeof file?.path === "string" ? [file.path] : [],
   );
 }

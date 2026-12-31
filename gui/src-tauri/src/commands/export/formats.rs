@@ -293,9 +293,7 @@ fn original_document(run: &LoadedRun, extension: &str) -> Result<(PathBuf, Vec<u
 
 /// The text that `paper_hash` covers for a Word file.
 fn docx_text(bytes: &[u8]) -> Result<String, String> {
-    let directory = tempfile::Builder::new()
-        .prefix("pipeline_docx_check_")
-        .tempdir()
+    let directory = crate::private_temp::dir("pipeline_docx_check_")
         .map_err(|error| format!("Could not create a private working folder: {error}"))?;
     let path = directory.path().join("document.docx");
     std::fs::write(&path, bytes)

@@ -1,12 +1,14 @@
 // The list beside a review's sources: the document, its figures and tables,
 // every saved file, then the reviewers.
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import IconButton from "../../ui/IconButton";
-import Tooltip from "../../ui/Tooltip";
+import SectionHeading from "../../ui/SectionHeading";
 import { Icon } from "../../ui/icons";
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import type { RunExhibit, RunManifest } from "../../lib/artifactTypes";
+import { ClosedList } from "../report-viewer/ContentsPane";
 import ResizeHandle from "../ResizeHandle";
+import SourceRow from "./SourceRow";
 import {
   FIGURES,
   FILES,
@@ -16,39 +18,6 @@ import {
   type Reviewer,
   type SourcesPlace,
 } from "./sources";
-
-function Row({
-  selected,
-  label,
-  count,
-  onClick,
-}: {
-  selected: boolean;
-  label: string;
-  count?: number;
-  onClick: () => void;
-}) {
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onClick}
-        aria-current={selected ? "page" : undefined}
-        title={label}
-        className={`flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-ui-label transition-colors ${
-          selected ? "ui-selected" : "text-ink-muted hover:bg-hover"
-        }`}
-      >
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {count !== undefined && (
-          <span className="shrink-0 text-ui-meta font-normal tabular-nums text-ink-muted">
-            {count}
-          </span>
-        )}
-      </button>
-    </li>
-  );
-}
 
 const List = ({ children }: { children: ReactNode }) => (
   <ul className="space-y-0.5">{children}</ul>
@@ -80,18 +49,15 @@ export default function SourcesNav({
     176,
     360,
   );
+  const rail = useRef<HTMLButtonElement>(null);
   if (!open)
     return (
-      <Tooltip label="Show sources list" side="right">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Show sources list"
-          className="flex w-10 shrink-0 items-start justify-center border-r border-line pt-4 text-ink-muted hover:bg-sunken hover:text-ink focus-visible:-outline-offset-2"
-        >
-          <Icon name="folder" className="h-4 w-4" />
-        </button>
-      </Tooltip>
+      <ClosedList
+        ref={rail}
+        // A Markdown source has a "Show contents" rail of its own beside it.
+        label="Show sources list"
+        onOpen={() => setOpen(true)}
+      />
     );
   const paper = paperSelection(manifest);
   const figures = exhibits?.filter(({ kind }) => kind === "figure").length;
@@ -110,7 +76,7 @@ export default function SourcesNav({
         <div className="relative [&_li:first-child>button]:pr-9">
           <List>
             {paper && (
-              <Row
+              <SourceRow
                 // A folder or a set of inputs is not one paper.
                 label={
                   /^(?:document|latex_project)$/.test(manifest.input_mode)
@@ -122,7 +88,7 @@ export default function SourcesNav({
               />
             )}
             {paper && figures !== 0 && (
-              <Row
+              <SourceRow
                 label="Figures"
                 count={figures}
                 selected={shown("figure")}
@@ -130,14 +96,14 @@ export default function SourcesNav({
               />
             )}
             {paper && tables !== 0 && (
-              <Row
+              <SourceRow
                 label="Tables"
                 count={tables}
                 selected={shown("table")}
                 onClick={() => onSelect(TABLES)}
               />
             )}
-            <Row
+            <SourceRow
               label="Files"
               count={manifest.artifacts.length}
               selected={place.kind === "files" || place.kind === "file"}
@@ -148,17 +114,22 @@ export default function SourcesNav({
             size="sm"
             className="absolute right-0 top-0"
             label="Hide sources list"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              setOpen(false);
+              requestAnimationFrame(() => rail.current?.focus());
+            }}
           >
             <Icon name="chevron-left" size="sm" />
           </IconButton>
         </div>
         {reviewers.length > 0 && (
           <section aria-label="Reviewers">
-            <h3 className="mb-1.5 px-2 ui-section-label">Reviewers</h3>
+            <SectionHeading level={3} look="label" className="mb-1.5 px-2">
+              Reviewers
+            </SectionHeading>
             <List>
               {reviewers.map((reviewer) => (
-                <Row
+                <SourceRow
                   key={reviewer.key}
                   label={reviewer.label}
                   count={findingCounts?.get(reviewer.key)}

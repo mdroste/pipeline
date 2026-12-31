@@ -1,7 +1,7 @@
 /**
- * Status pills built on ui/Badge. The text stays neutral and only the dot
- * carries the tone, so green appears only as a status indicator. The words
- * and tone of a connection come from lib/connectionStatus.
+ * A status dot and its words. The text stays neutral and only the dot carries
+ * the tone, so green appears only as a status indicator. The words and tone of
+ * a connection come from lib/connectionStatus.
  */
 import Badge from "../../ui/Badge";
 import {
@@ -9,7 +9,6 @@ import {
   type ConnectionState,
   type ConnectionTone,
 } from "../../lib/connectionStatus";
-import "./ConnectionPill.css";
 
 export function StatusPill({
   tone,
@@ -24,14 +23,19 @@ export function StatusPill({
   className?: string;
 }) {
   const pill = (
-    <Badge
-      kind={tone}
-      label={label}
-      showLabel
-      className={`status-pill ${className}`}
-    />
+    <span className={`ui-status ${className}`}>
+      <Badge kind={tone} label="" />
+      {label}
+    </span>
   );
-  return live ? <span role="status">{pill}</span> : pill;
+  // Flex, so the wrapper is no taller than the status it announces.
+  return live ? (
+    <span role="status" className="inline-flex">
+      {pill}
+    </span>
+  ) : (
+    pill
+  );
 }
 
 export default function ConnectionPill({

@@ -85,7 +85,7 @@ export function NavGroup({
         suffix={
           <>
             {suffix}
-            <Icon name="chevron-down" className="nav-chevron h-3.5 w-3.5" />
+            <Icon size="sm" name="chevron-down" className="nav-chevron" />
           </>
         }
       />

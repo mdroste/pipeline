@@ -50,13 +50,11 @@ describe("ReviewRunView", () => {
     await user.click(
       screen.getByRole("button", { name: "More review actions" }),
     );
-    await user.click(
-      screen.getByRole("menuitem", { name: "Set up another review" }),
-    );
+    await user.click(screen.getByRole("menuitem", { name: "New review" }));
     expect(props.onNewReview).toHaveBeenCalledOnce();
   });
 
-  it("shows a running review's progress with its name and stop action", async () => {
+  it("shows a running review’s progress with its name and stop action", async () => {
     const user = userEvent.setup();
     const props = renderView({
       run: queuedRun("draft", "running"),
@@ -175,7 +173,7 @@ describe("ReviewRunView", () => {
   });
 });
 
-it("offers saved outputs and resumes the failed review without creating a fresh one", async () => {
+it("offers Sources and resumes the failed review without creating a fresh one", async () => {
   const props = renderView({
     run: queuedRun("draft", "failed", { runId: "saved", resumable: true }),
     state: { kind: "error", message: "Connection lost" },
@@ -188,11 +186,11 @@ it("offers saved outputs and resumes the failed review without creating a fresh 
   );
   expect(props.onResume).toHaveBeenCalledWith("saved");
   expect(props.onNewReview).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Open saved outputs" }));
+  await user.click(screen.getByRole("button", { name: "Open Sources" }));
   expect(props.onOpenHistory).toHaveBeenCalledWith("saved");
 });
 
-it("keeps one action on a failed review's header and the rest in its menu", async () => {
+it("keeps one action on a failed review’s header and the rest in its menu", async () => {
   const props = renderView({
     run: queuedRun("draft", "failed", { runId: "saved", resumable: true }),
     state: { kind: "error", message: "Connection lost" },
@@ -211,7 +209,7 @@ it("keeps one action on a failed review's header and the rest in its menu", asyn
     within(screen.getByRole("menu"))
       .getAllByRole("menuitem")
       .map((item) => item.textContent),
-  ).toEqual(["Open in Review history", "Model settings", "Start a new review"]);
+  ).toEqual(["Open in Review history", "Model settings", "New review"]);
   await user.click(screen.getByRole("menuitem", { name: "Model settings" }));
   expect(props.onConnections).toHaveBeenCalledOnce();
 });
@@ -222,13 +220,13 @@ it.each([
 ])("offers no Resume for a review that stopped %s", async (_when, saved) => {
   renderView({
     run: queuedRun("draft", "failed", saved),
-    state: { kind: "error", message: "The PDF can't be read" },
+    state: { kind: "error", message: "The PDF can’t be read" },
     onResume: vi.fn(),
   });
   expect(
     screen.queryByRole("button", { name: "Resume unfinished steps" }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Open saved outputs" }),
+    screen.queryByRole("button", { name: "Open Sources" }),
   ).not.toBeInTheDocument();
 });

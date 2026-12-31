@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import Tag from "../../ui/Tag";
+import WorkStatus from "../../ui/WorkStatus";
 import { Icon } from "../../ui/icons";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
@@ -16,9 +17,8 @@ import type {
   PipelineState,
   ReviewRoutingSummary,
 } from "../../lib/reviewRuntimeTypes";
+import { plural } from "../../lib/format";
 import { PARSING_PAUSED_LABEL } from "../../lib/reviewRuns";
-import { StatusDot } from "../PipelineProgress";
-import ReportIssueLink from "../ReportIssueLink";
 import ReviewRoutingCard from "./ReviewRoutingCard";
 import Elapsed from "./Elapsed";
 import { failureNeedsModelSettings } from "./recovery";
@@ -114,11 +114,7 @@ export default function NowView({
           label: item.label,
           target: subitemSelection(item),
           passKey: item.passKey,
-          line: item.passKey
-            ? latest.byPass.get(item.passKey)
-            : item.stageId
-              ? latest.byStage.get(item.stageId)
-              : undefined,
+          line: item.passKey ? latest.byPass.get(item.passKey) : undefined,
           provider: item.passKey ? providers.get(item.passKey) : undefined,
           elapsed: elapsedOf(item.passKey),
         });
@@ -172,11 +168,11 @@ export default function NowView({
   return (
     <div className="mx-auto w-full max-w-2xl px-8 py-10">
       <header>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">
+        <h2 className="text-ui-page font-semibold tracking-tight text-ink">
           {title}
         </h2>
         {runElapsed && (
-          <p className="mt-1 text-sm tabular-nums text-ink-muted">
+          <p className="mt-1 text-ui-body tabular-nums text-ink-muted">
             {failed && "Ran for "}
             {runElapsed}
           </p>
@@ -190,7 +186,6 @@ export default function NowView({
           ) : (
             <Notice tone="error" role="alert">
               <p>{failureMessage}</p>
-              <ReportIssueLink />
             </Notice>
           )}
           {((failedTarget && failedStage) ||
@@ -200,7 +195,7 @@ export default function NowView({
               {failedTarget && failedStage && (
                 <Button size="sm" onClick={() => onSelect(failedTarget)}>
                   Open {failedStage.label}
-                  <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                  <Icon size="sm" name="chevron-right" />
                 </Button>
               )}
               {onSavedResponses && (
@@ -227,19 +222,23 @@ export default function NowView({
           {/* A step's only reviewer has the name and clock shown above. */}
           {total > 1 && (
             <div className="mb-2.5 flex items-center gap-2.5">
-              <StatusDot status={paddlePaused ? "pending" : "running"} />
-              <h3 className="min-w-0 text-sm font-semibold text-ink">
+              <WorkStatus
+                size="row"
+                label=""
+                state={paddlePaused ? "paused" : "running"}
+              />
+              <h3 className="min-w-0 text-ui-body font-semibold text-ink">
                 {running[0].label}
               </h3>
               {running[0].elapsed && (
-                <span className="ml-auto text-xs tabular-nums text-ink-muted">
+                <span className="ml-auto text-ui-meta tabular-nums text-ink-muted">
                   {running[0].elapsed}
                 </span>
               )}
             </div>
           )}
           <p
-            className="truncate rounded-ui-md bg-sunken px-3 py-2 font-mono text-xs text-ink-muted"
+            className="truncate rounded-ui-md bg-sunken px-3 py-2 font-mono text-ui-meta text-ink-muted"
             title={running[0].line}
           >
             {running[0].line ?? "Waiting for the first update…"}
@@ -248,7 +247,7 @@ export default function NowView({
             {running[0].target && (
               <Button size="sm" onClick={() => onSelect(running[0].target!)}>
                 Open this step
-                <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                <Icon size="sm" name="chevron-right" />
               </Button>
             )}
             <StopStepButton request={singleStop} quiet />
@@ -270,20 +269,23 @@ export default function NowView({
                   disabled={!item.target}
                   onClick={() => item.target && onSelect(item.target)}
                   {...menuProps(item)}
-                  className="grid w-full grid-cols-[7px_minmax(0,1fr)_auto] items-start gap-3 rounded-ui-md px-2.5 py-2 text-left transition-colors hover:bg-sunken focus-visible:-outline-offset-2"
+                  className="grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-3 rounded-ui-md px-2.5 py-2 text-left transition-colors hover:bg-sunken focus-visible:-outline-offset-2"
                 >
-                  <span className="mt-[0.4375rem]">
-                    <StatusDot status="running" />
-                  </span>
+                  <WorkStatus
+                    size="row"
+                    label=""
+                    state="running"
+                    className="mt-0.5"
+                  />
                   <span className="grid min-w-0 gap-0.5">
-                    <span className="text-sm text-ink">{item.label}</span>
+                    <span className="text-ui-body text-ink">{item.label}</span>
                     {item.line && (
-                      <span className="truncate font-mono text-xs text-ink-muted">
+                      <span className="truncate font-mono text-ui-meta text-ink-muted">
                         {item.line}
                       </span>
                     )}
                   </span>
-                  <span className="text-xs tabular-nums text-ink-muted">
+                  <span className="text-ui-meta tabular-nums text-ink-muted">
                     {item.elapsed}
                   </span>
                 </button>
@@ -298,11 +300,11 @@ export default function NowView({
       )}
 
       {!failed && active && running.length === 0 && (
-        <p className="mt-7 text-sm text-ink-muted">
+        <p className="mt-7 text-ui-body text-ink-muted">
           {waiting > 0
-            ? `${waiting} ${waiting === 1 ? "step is" : "steps are"} waiting for a free slot.`
+            ? `${plural(waiting, "step is", "steps are")} waiting for a free slot.`
             : pending.length > 0
-              ? `${pending.length} ${pending.length === 1 ? "step hasn’t" : "steps haven’t"} started yet.`
+              ? `${plural(pending.length, "step hasn’t", "steps haven’t")} started yet.`
               : "Waiting for the next step to start."}
         </p>
       )}

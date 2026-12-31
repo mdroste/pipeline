@@ -9,16 +9,18 @@ import type { Side } from "./anchoredPosition";
  *
  * Sizes follow the control heights (.ui-icon-button in foundations.css):
  * "md" matches ui/Button and ui/Select (36px, 32px when compact), "sm"
- * matches their small size (30px). Put a 16px icon inside (Icon size="md"),
- * or 14px in dense metadata rows. The size and color rules have the weight
- * of one element, so a className utility or a feature stylesheet's class
- * wins without !important.
+ * matches their small size (30px), and "xs" is for a pane's toolbar (24px).
+ * The button sizes its icon, 16px or 14px in the small ones, so pass
+ * <Icon name> alone. The size and color rules have the weight of one element,
+ * so a className utility or a feature stylesheet's class wins without
+ * !important.
  */
 export default function IconButton({
   label,
   tooltip,
   tooltipSide = "top",
   size = "md",
+  pressed,
   className = "",
   type = "button",
   children,
@@ -29,7 +31,10 @@ export default function IconButton({
   /** Longer explanation than the label; pass null for no tooltip. */
   tooltip?: ReactNode;
   tooltipSide?: Side;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
+  /** For a button that stays on until it is clicked again: draws the on state
+   *  and reports it (aria-pressed). */
+  pressed?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
   return (
@@ -38,9 +43,14 @@ export default function IconButton({
         ref={ref}
         type={type}
         aria-label={label}
+        aria-pressed={pressed}
         className={`ui-icon-button ${
-          size === "sm" ? "ui-icon-button--sm" : ""
-        } ${className}`}
+          size === "sm"
+            ? "ui-icon-button--sm"
+            : size === "xs"
+              ? "ui-icon-button--xs"
+              : ""
+        } ${pressed ? "ui-icon-button--pressed" : ""} ${className}`}
         {...rest}
       >
         {children}

@@ -10,6 +10,7 @@ import {
   writeFileDraft,
   publishFileDraft,
   subscribeFileDrafts,
+  subscribeFileMoves,
 } from "./sharedFileDrafts";
 
 afterEach(() => {
@@ -183,4 +184,32 @@ it("rolls back a partially stored folder move when storage fills up", () => {
     expect(readFileDraft(scope, path)?.draft).toBe(path);
     removeFileDraft(scope, path);
   }
+});
+
+it("tells other editors of a move once its drafts have moved, and never of a refused one", () => {
+  const scope = "move-notice";
+  const edit = (path: string) => ({
+    file: { path, hash: "h", text: "" },
+    draft: path + " unsaved",
+  });
+  writeFileDraft(scope, edit("old/main.tex"));
+  const seen: unknown[] = [];
+  const stop = subscribeFileMoves(scope, (from, to) =>
+    seen.push([from, to, listFileDraftPaths(scope)]),
+  );
+  moveFileDrafts(scope, "old", "new");
+  // A file with no draft still moved.
+  moveFileDrafts(scope, "clean.tex", "renamed.tex");
+  const moves = [
+    ["old", "new", ["new/main.tex"]],
+    ["clean.tex", "renamed.tex", ["new/main.tex"]],
+  ];
+  expect(seen).toEqual(moves);
+  writeFileDraft(scope, edit("other.tex"));
+  expect(() => moveFileDrafts(scope, "other.tex", "new/main.tex")).toThrow(
+    /own unsaved draft/,
+  );
+  stop();
+  moveFileDrafts(scope, "new", "last");
+  expect(seen).toEqual(moves);
 });

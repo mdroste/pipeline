@@ -124,13 +124,13 @@ it("keeps the list and retries a failed first read without leaving a loading pan
   mocks.invoke.mockImplementation(async (cmd, args) => {
     if (cmd === "task_get" && !failed) {
       failed = true;
-      throw new Error("Could not read this run");
+      throw new Error("Couldn’t read this run");
     }
     return base(cmd, args);
   });
   render(<TasksPage initialTaskId={run.id} />);
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not read this run",
+    "Couldn’t read this run",
   );
   expect(
     screen.queryByRole("region", { name: "Opening automation" }),
@@ -208,7 +208,7 @@ it("clears the schedule status when starting a step automation", async () => {
   fireEvent.change(await screen.findByLabelText("What should happen next?"), {
     target: { value: "Continue the idea" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Start automation" }),
   );
@@ -299,7 +299,7 @@ it("filters by status group and type rather than raw states", async () => {
     "All statuses",
     "Needs you",
     "Running",
-    "Waiting or paused",
+    "Waiting",
     "Ready to start",
   ]);
   expect(
@@ -307,7 +307,7 @@ it("filters by status group and type rather than raw states", async () => {
   ).toEqual([
     "All types",
     "Review and revise",
-    "Follow-up",
+    "Follow up",
     "Wait for input",
     "Custom steps",
     "Investigation",
@@ -320,7 +320,7 @@ it("filters by status group and type rather than raw states", async () => {
   await choose(status, "Needs you");
   await choose(
     screen.getByRole("combobox", { name: "Automation type" }),
-    "Follow-up",
+    "Follow up",
   );
   await waitFor(() =>
     expect(lists().at(-1)?.[1]).toMatchObject({

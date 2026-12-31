@@ -1,29 +1,14 @@
+import type { ReactNode } from "react";
+import { Fact, Facts } from "../../ui";
 import type { RunSummary } from "../../lib/reviewTypes";
 import { hasReportedUsage } from "./presentation";
 
-function Count({
-  label,
-  value,
-  operator,
-}: {
-  label: string;
-  value: number;
-  operator?: "+" | "=";
-}) {
-  return (
-    <div className={operator ? "relative pl-7" : undefined}>
-      <dt>{label}</dt>
-      <dd className="text-sm font-medium text-ink">
-        {operator && (
-          <span aria-hidden="true" className="absolute left-0 text-ink-muted">
-            {operator}
-          </span>
-        )}
-        {value.toLocaleString()}
-      </dd>
-    </div>
-  );
-}
+/** A sign that shows how the input counts add up; the labels say it too. */
+const Sign = ({ children }: { children: ReactNode }) => (
+  <span aria-hidden="true" className="mr-0.5 text-ink-muted">
+    {children}
+  </span>
+);
 
 export default function UsageDetails({ run }: { run: RunSummary }) {
   const tokens = hasReportedUsage(run);
@@ -34,26 +19,33 @@ export default function UsageDetails({ run }: { run: RunSummary }) {
   const cached = Math.min(run.cached_input_tokens ?? 0, run.input_tokens);
 
   return (
-    <div className="flex w-full flex-wrap gap-x-8 gap-y-2 text-ui-meta text-ink-muted tabular-nums">
+    <div className="flex w-full flex-wrap gap-x-8 gap-y-1 tabular-nums">
       {tokens && (
         <>
-          <dl
-            aria-label="Input tokens"
-            className="flex flex-wrap gap-x-4 gap-y-2"
-          >
-            <Count label="Uncached input" value={run.input_tokens - cached} />
-            <Count operator="+" label="Cached input" value={cached} />
-            <Count operator="=" label="Total input" value={run.input_tokens} />
-          </dl>
-          <dl aria-label="Output tokens">
-            <Count label="Total output" value={run.output_tokens} />
-          </dl>
+          <Facts layout="inline" aria-label="Input tokens">
+            <Fact label="Uncached input">
+              {(run.input_tokens - cached).toLocaleString()}
+            </Fact>
+            <Fact label="Cached input">
+              <Sign>+</Sign>
+              {cached.toLocaleString()}
+            </Fact>
+            <Fact label="Total input">
+              <Sign>=</Sign>
+              {run.input_tokens.toLocaleString()}
+            </Fact>
+          </Facts>
+          <Facts layout="inline" aria-label="Output tokens">
+            <Fact label="Total output">
+              {run.output_tokens.toLocaleString()}
+            </Fact>
+          </Facts>
         </>
       )}
       {calls > 0 && (
-        <dl>
-          <Count label="Model calls" value={calls} />
-        </dl>
+        <Facts layout="inline">
+          <Fact label="Model calls">{calls.toLocaleString()}</Fact>
+        </Facts>
       )}
     </div>
   );

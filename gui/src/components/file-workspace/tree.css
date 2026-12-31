@@ -1,8 +1,5 @@
 /* The file tree, and search results in the tree's place. */
 .file-browser {
-  --file-hover: color-mix(in srgb, var(--ui-text) 6%, var(--ui-sunken));
-  --file-selected: color-mix(in srgb, var(--ui-text) 13%, var(--ui-sunken));
-  --file-open: color-mix(in srgb, var(--ui-action) 12%, var(--ui-sunken));
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -21,43 +18,6 @@
   align-items: center;
   gap: var(--ui-space-1);
   padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-1-5);
-}
-.file-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--ui-space-1-5);
-  min-width: 0;
-  height: 1.75rem;
-  padding: 0 var(--ui-space-2);
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface);
-  box-shadow: inset 0 0 0 1px var(--ui-border);
-  color: var(--ui-muted);
-  transition: box-shadow 0.15s;
-}
-.file-search:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--ui-action);
-}
-.file-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ui-text);
-  font-size: var(--ui-text-label);
-}
-.file-search input::placeholder {
-  color: var(--ui-muted);
-}
-.file-search kbd {
-  flex-shrink: 0;
-  color: var(--ui-muted);
-  font-family: inherit;
-  font-size: var(--ui-text-meta);
-  opacity: 0.8;
 }
 .file-browser-tree,
 .file-browser-list {
@@ -84,7 +44,7 @@
   user-select: none;
 }
 .file-browser-tree [role="treeitem"]:hover {
-  background: var(--file-hover);
+  background: var(--ui-hover);
 }
 .file-browser-tree [role="treeitem"]:focus-visible {
   outline: 2px solid var(--ui-focus);
@@ -92,7 +52,7 @@
 }
 .file-browser-tree [role="treeitem"][aria-selected="true"],
 .file-browser .file-browser-list li > button[aria-pressed="true"] {
-  background: var(--file-selected);
+  background: var(--ui-mark);
   border-inline-start: 2px solid var(--ui-muted);
 }
 .file-browser-tree
@@ -100,10 +60,10 @@
 .file-browser-list
   li:first-child
   > button.file-match:not([aria-pressed="true"]) {
-  background: var(--file-open);
+  background: var(--ui-hover-strong);
 }
 .file-browser-tree [role="treeitem"][data-active="true"] {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .file-browser-tree [role="treeitem"][data-ignored="true"] {
   opacity: 0.5;
@@ -215,18 +175,4 @@
   font-family: var(--file-mono);
   font-size: var(--ui-text-meta);
   text-overflow: ellipsis;
-}
-.file-browser-search {
-  display: block;
-  width: 100%;
-  margin-top: var(--ui-space-1-5);
-  padding: var(--ui-space-1) var(--ui-space-1-5);
-  border-top: 1px solid var(--ui-border);
-  color: var(--ui-action);
-  font-size: var(--ui-text-meta);
-  font-weight: 500;
-  text-align: left;
-}
-.file-browser-search:disabled {
-  color: var(--ui-muted);
 }

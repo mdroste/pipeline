@@ -17,6 +17,7 @@ import {
   revisionState,
   type Revision,
 } from "../../lib/project-overview/revisions";
+import { REVISION_STATE_LABELS } from "../../lib/findingState";
 import { router } from "../../lib/router";
 import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
@@ -31,14 +32,6 @@ const Revisions = createContext<{
 const MAX_REVISIONS = 60;
 
 export type RevisionStatus = ReturnType<typeof revisionState>;
-
-/** How a finding's place on the revision list reads in Findings. */
-export const REVISION_STATUS_LABELS: Record<RevisionStatus, string> = {
-  new: "Undecided",
-  planned: "On revision list",
-  addressed: "Addressed",
-  dismissed: "Dismissed",
-};
 
 /** What a researcher can do with one finding on the project's list. */
 export interface FindingRevision {
@@ -124,15 +117,39 @@ export function useFindingRevisions():
   }, [context]);
 }
 
-/** The header's one entry to the project's revision list. */
-export function ReportRevisionsButton() {
+/** The project whose list has this report's findings, if any. */
+export function useRevisionProject(): string | null {
   const context = useContext(Revisions);
+  return (context?.byId.size && context.list.data?.workspaceId) || null;
+}
+
+/** Chains the reviewed document into an automation. */
+export function AutomateItem({ path }: { path: string }) {
+  return (
+    <MenuItem
+      description="Chain this review into an automation, for example to address the findings and review again."
+      onSelect={() =>
+        void router.navigate({ page: "tasks", automatePath: path })
+      }
+    >
+      Automate follow-up
+    </MenuItem>
+  );
+}
+
+/** The header's one menu for what to do after a report in a project. */
+export function ReportRevisionsButton({
+  automatePath,
+}: {
+  /** The reviewed document, once the saved review names it. */
+  automatePath?: string;
+}) {
+  const context = useContext(Revisions);
+  const projectId = useRevisionProject();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (!context) return null;
-  const { list, byId } = context;
-  const projectId = list.data?.workspaceId;
-  if (!projectId || byId.size === 0) return null;
+  if (!context || !projectId) return null;
+  const { list } = context;
   const planned = list.items.filter(
     (item) => revisionState(item) === "planned",
   );
@@ -147,7 +164,7 @@ export function ReportRevisionsButton() {
         onClick={() => setOpen((value) => !value)}
       >
         {planned.length ? `Revisions (${planned.length})` : "Revisions"}
-        <Icon name="chevron-down" className="h-3.5 w-3.5" />
+        <Icon size="sm" name="chevron-down" />
       </Button>
       <Menu
         open={open}
@@ -181,6 +198,7 @@ export function ReportRevisionsButton() {
         >
           Open project revision list
         </MenuItem>
+        {automatePath && <AutomateItem path={automatePath} />}
       </Menu>
     </>
   );
@@ -204,16 +222,16 @@ export function ReportFindingActions({
   const { status, busy } = revision;
   if (compact)
     return status === "new" ? (
-      <button
-        type="button"
+      <Button
+        size="sm"
         aria-label={`Add to revision list: ${revision.title}`}
         disabled={busy}
         onClick={revision.add}
       >
         Add to revision list
-      </button>
+      </Button>
     ) : (
-      <span>{REVISION_STATUS_LABELS[status]}</span>
+      <span>{REVISION_STATE_LABELS[status]}</span>
     );
   return (
     <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">

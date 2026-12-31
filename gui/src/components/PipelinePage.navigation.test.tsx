@@ -48,19 +48,19 @@ it("keeps all export actions, skips disabled steps, and restores trigger focus",
   await user.click(trigger);
   const menu = screen.getByRole("menu", { name: "Workflow actions" });
   const selectedStep = within(menu).getByRole("menuitem", {
-    name: "Export selected step",
+    name: "Export selected step…",
   });
   expect(selectedStep).toBeDisabled();
   const exportDesign = within(menu).getByRole("menuitem", {
     name: /Export workflow/,
   });
-  within(menu).getByRole("menuitem", { name: "Import" }).focus();
+  within(menu).getByRole("menuitem", { name: "Import…" }).focus();
   await user.keyboard("{ArrowDown}");
   expect(exportDesign).toHaveFocus();
   await user.keyboard("{ArrowDown}");
   expect(
     within(menu).getByRole("menuitem", {
-      name: "Export all (workflows + settings)",
+      name: "Export all workflows and settings…",
     }),
   ).toHaveFocus();
   await user.keyboard("{Escape}");
@@ -77,7 +77,7 @@ it("opens a stage from the overview in the step editor and preserves its draft",
   });
   await user.type(prompt, " Cite the evidence.");
   await user.click(screen.getByRole("button", { name: "Back to overview" }));
-  const diagram = screen.getByRole("region", { name: "Review overview" });
+  const diagram = screen.getByRole("region", { name: "Workflow overview" });
   const returningStage = within(diagram).getByRole("button", { name: "Read" });
   expect(returningStage).toHaveFocus();
   await user.keyboard("{Enter}");
@@ -118,17 +118,17 @@ it("opens a disabled reviewer from the picker even when the graph has no enabled
   await user.click(screen.getByRole("button", { name: "Back to overview" }));
   expect(screen.getByRole("button", { name: "Read" })).toHaveFocus();
 });
-it("opens model settings and the selected step's schema from its prompt", async () => {
+it("adds model settings and schemas in Advanced and opens the selected step’s schema", async () => {
   const user = userEvent.setup();
   render(<PipelinePage onClose={() => {}} initialStageId="read" />);
-  await user.click(await screen.findByText("Advanced settings"));
-  await user.click(screen.getByRole("button", { name: "Model & agents" }));
-  expect(screen.getByRole("tab", { name: "Model & agents" })).toHaveAttribute(
+  await user.click(await screen.findByRole("radio", { name: "Advanced" }));
+  await user.click(screen.getByRole("tab", { name: "Model and agents" }));
+  expect(screen.getByRole("tab", { name: "Model and agents" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  await user.click(screen.getByRole("tab", { name: "Prompt" }));
-  await user.click(screen.getByRole("button", { name: "Output format" }));
+  await user.click(screen.getByRole("combobox", { name: "Choose a stage" }));
+  await user.click(screen.getByRole("option", { name: /^Schemas/ }));
   expect(
     screen.getByRole("button", { name: "Read output schema" }),
   ).toHaveAttribute("aria-pressed", "true");

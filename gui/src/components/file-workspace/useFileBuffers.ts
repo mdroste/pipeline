@@ -14,9 +14,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FileAdapter, FilePreview } from "../../lib/fileWorkspaceClient";
 import { movedPath, pathIndex } from "../../lib/fileTree";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import {
   alreadyExists,
+  COMPARED_WITH_DRAFT,
   hasOwnDraft,
   isFileMissing,
   MISSING_FILE,
@@ -113,6 +114,8 @@ export function useFileBuffers({
     [adapter.id, commit],
   );
   const [saving, setSaving] = useState<string | null>(null);
+  /** The file being written. A save of another file waits until it is done. */
+  const writing = useRef<{ path: string; done: Promise<void> } | null>(null);
   const pending = useRef(new Map<string, Promise<void>>());
   const retainTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recent = useRef<string[]>([]);
@@ -213,7 +216,7 @@ export function useFileBuffers({
               status =
                 file.hash === base.hash
                   ? "Restored unsaved draft"
-                  : "Restored draft; the file changed externally. Compare with the current file or reload before saving.";
+                  : "Restored draft. The file changed externally. Compare with the current file or reload before saving.";
             }
           } catch {
             /* Invalid draft ignored. */
@@ -284,7 +287,7 @@ export function useFileBuffers({
           retained = false;
           if (alive.current)
             setError(
-              "Couldn't keep your draft because draft storage is full. Save your files before closing Pipeline.",
+              "Couldn’t keep your draft because draft storage is full. Save your files before closing Pipeline.",
             );
         }
       }
@@ -354,10 +357,31 @@ export function useFileBuffers({
     },
     [update],
   );
-  const save = async (path: string, replacement?: string) => {
-    const buffer = latest.current[path];
-    if (!buffer || !adapter.save || !buffer.file.editable || saving) return;
+  /** Waits for the save in progress. False when it is this file's own, or when
+   * Files closed meanwhile, which keeps the draft. */
+  const waitToWrite = async (path: string) => {
+    if (writing.current?.path === path) return false;
+    await writing.current?.done;
+    return alive.current;
+  };
+  /** Marks `path` as being written, until the returned function is called. */
+  const startWriting = (path: string) => {
+    let finish = () => {};
+    const turn = { path, done: new Promise<void>((done) => (finish = done)) };
+    writing.current = turn;
     setSaving(path);
+    return () => {
+      if (writing.current !== turn) return;
+      writing.current = null;
+      setSaving(null);
+      finish();
+    };
+  };
+  const save = async (path: string, replacement?: string) => {
+    while (writing.current) if (!(await waitToWrite(path))) return;
+    const buffer = latest.current[path];
+    if (!buffer || !adapter.save || !buffer.file.editable) return;
+    const finish = startWriting(path);
     setError("");
     const text = replacement ?? buffer.draft;
     try {
@@ -391,7 +415,7 @@ export function useFileBuffers({
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "storage_conflict") {
         if (!alive.current || noteMissing(path, e)) return;
-        setError(`Couldn't save ${path}. ${workbenchErrorMessage(e)}`);
+        setError(couldnt(`save ${path}`, e));
         return;
       }
       // A conflict means either a newer copy of the file or a save refused for
@@ -404,9 +428,7 @@ export function useFileBuffers({
         changed = current.hash !== buffer.file.hash;
       } catch (readError) {
         if (alive.current && !noteMissing(path, readError))
-          setError(
-            `Couldn't check ${path} on disk. ${workbenchErrorMessage(readError)}`,
-          );
+          setError(couldnt(`check ${path} on disk`, readError));
         return;
       }
       if (!alive.current) return;
@@ -420,11 +442,11 @@ export function useFileBuffers({
             }),
       }));
     } finally {
-      setSaving(null);
+      finish();
     }
   };
-  // Adopt the file's current bytes as the base and keep the draft, so Changes
-  // shows the draft against the current file and Save can replace it.
+  // Adopt the file's current bytes as the base and keep the draft, so Unsaved
+  // changes shows the draft against the current file and Save can replace it.
   const compareWithCurrent = async (path: string) => {
     setError("");
     try {
@@ -435,13 +457,12 @@ export function useFileBuffers({
         ...old,
         file: current,
         stale: false,
-        status:
-          "Changes now compares your draft with the current file. Saving replaces the current file with your draft.",
+        status: COMPARED_WITH_DRAFT,
       }));
       onConflict(path);
     } catch (e) {
       if (alive.current && !noteMissing(path, e))
-        setError(`Couldn't read ${path}. ${workbenchErrorMessage(e)}`);
+        setError(couldnt(`read ${path}`, e));
     }
   };
   /** The file of a stranded draft may be back. If so its usual actions work. */
@@ -491,8 +512,9 @@ export function useFileBuffers({
     target: string,
     follow: (from: string, to: string) => boolean | void,
   ) => {
+    while (writing.current) if (!(await waitToWrite(path))) return;
     const buffer = latest.current[path];
-    if (!buffer || !adapter.saveNew || !buffer.file.editable || saving) return;
+    if (!buffer || !adapter.saveNew || !buffer.file.editable) return;
     if (target === path && !buffer.missing) return saveReturned(path);
     if (target !== path) {
       const other = latest.current[target];
@@ -502,7 +524,7 @@ export function useFileBuffers({
       )
         return setError(hasOwnDraft(target));
     }
-    setSaving(path);
+    const finish = startWriting(path);
     setError("");
     const text = buffer.draft;
     try {
@@ -544,16 +566,15 @@ export function useFileBuffers({
       if (!alive.current) return;
       if (target === path && taken) {
         await recheckMissing(path);
+        finish();
         return saveReturned(path);
       }
       const { message } = (e ?? {}) as { message?: unknown };
       setError(
-        taken
-          ? alreadyExists(target)
-          : `Couldn't save ${target}. ${workbenchErrorMessage({ message })}`,
+        taken ? alreadyExists(target) : couldnt(`save ${target}`, { message }),
       );
     } finally {
-      setSaving(null);
+      finish();
     }
   };
   /** Carry open files, and their drafts, across a rename or move. */

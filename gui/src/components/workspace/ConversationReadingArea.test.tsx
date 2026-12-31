@@ -49,9 +49,7 @@ it("keeps the transcript mounted across inspector and width changes and returns 
   size.width = 500;
   page.rerender(view(true));
   expect(node).not.toBeVisible();
-  expect(
-    screen.getByRole("button", { name: "Return to conversation" }),
-  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Close outline" })).toBeVisible();
   page.rerender(view(false));
   expect(screen.getByTestId("transcript")).toBe(node);
   expect(node.scrollTop).toBe(120);

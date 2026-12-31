@@ -19,7 +19,7 @@ any save. Choose **Compare with current file** to keep your draft and see it
 against the current file. A file with no draft updates by itself.
 **Source** and **Changes** appear once you have a draft. If the file was moved
 or deleted, choose **Save as a new file…** to keep your draft under its old name
-or another one, or **Discard draft**.
+or another one, or **Discard draft…**.
 
 Edits appear in other open editors of the same file immediately. Pipeline
 keeps a recovery copy after typing pauses and before closing an editor or
@@ -41,7 +41,7 @@ To build the manuscript:
    the first build under **More build settings**. Turn automatic tracking off to
    list every input yourself.
 4. Choose **Save build settings**. Review the command, then choose
-   **Authorize and build**.
+   **Allow and build**.
 
 The project saves its root document, engine, executable choice, and build settings.
 When you return, Manuscript restores your selected configuration. Later builds
@@ -62,28 +62,29 @@ Messages come from the last pass, so a citation that an earlier pass had not
 settled is not listed. The PDF keeps your page and zoom when a new build opens.
 Double-click the PDF to find the source line.
 
-Select text in Files or Manuscript and choose **Review passage** to leave a
-comment or revise the selection. **Suggest wording** sends the selected passage
+Select text in Files or Manuscript and choose **Comments** to add a note or
+suggest a revision. **Suggest wording** sends the selected passage
 and your guidance to your configured model. You can also type a replacement
 yourself. **Apply to editor** updates your draft. Save when you are ready.
 
-Right-click selected source text for **Comment on selection** or **Revise selection**.
-In a PDF, right-click highlighted text to comment, propose wording, or find its
-source. Use the region tool to mark a figure or table with a rectangle. Open
-**Comments** without a selection to see saved comments and jump to a passage.
+Right-click selected source text for **Add note…** or **Suggest a revision…**.
+In a PDF, right-click highlighted text to add a note, suggest a revision, or find
+its source. Choose **More actions → Select region** to mark a figure or table with
+a rectangle. Open **Comments** without a selection to see saved comments and jump to a passage.
 After a new build, comments made on the PDF before it are listed under **From
 earlier versions**. Comments on a source file follow it when you rename or move
 it in **Files**.
-**Propose wording** keeps a suggestion with the PDF. **Find source** uses the
+**Suggest a revision** keeps a suggestion with the PDF. **Find source** uses the
 build’s SyncTeX file when available, or searches its recorded inputs for the
 selected text. For an imported PDF, you can choose a source file to search.
 Inspect the matching line before applying wording to an open draft or staging
 it in **Edits**.
 
-The panel beside the source has two views. **PDF** shows the build. **Builds**
+The panel beside the source has three views. **PDF** shows the build. **Builds**
 lists past builds and the chosen build's messages, with **Find between source and
-PDF**, **Compare with another build**, and **Record a page check**. The button
-at the end of the top bar hides or shows this panel.
+PDF**, **Compare with another build**, **Record a page check**, and **Build
+details**. **Citations** searches your bibliography and checks the citations in
+the open source. A button in the top bar hides or shows this panel.
 
 ### Documents and versions
 
@@ -99,11 +100,11 @@ files open as source text. Use the working file to edit the source.
 **Archived**, then search by name or filter by type. Choose a row to read it.
 **Return to document** goes back to the copy you were reading. The menu at the
 end of each row also opens with a right-click or Shift+F10. Use **Add document**
-for a new document, or open **Document list actions** for **Discover outputs**
-and **Lock multiple outputs…**.
+for a new document, or open **More actions** for **Discover outputs…**
+and **Lock several documents…**.
 
 While reading, choose the title to switch documents or open an earlier version.
-**More** includes **Document details…** for the name, type, and pin, and
+**More actions** includes **Details…** for the name, type, and pin, and
 **Archive document** or **Restore document**. These actions preserve the
 versions and annotations. **Add version…** captures another version.
 **Make current version** makes the open version current without deleting any
@@ -117,8 +118,8 @@ versions to that document. An imported PDF without an associated source or
 build configuration starts with the file chooser. Existing project build
 settings remain available with the main paper.
 
-New versions open in **Text / source**. Pipeline remembers the view and
-position for each version. **Find in document** searches the **Whole document**
+New versions open in **Source**. Pipeline remembers the view and
+position for each version. **Find** searches the **Whole document**
 or **This segment**. Choose **Find** to open the first match in the source.
 Press Enter for the next match or Shift+Enter for the previous one. Choose
 the match count to see excerpts and jump to a particular match. Escape closes
@@ -127,18 +128,22 @@ the list first, then the search bar.
 Long documents show **Next text segment** at the bottom. **Start** returns
 to the beginning.
 
-Select text in **Text / source** and choose **Add selection to conversation**
-to attach just that passage. **More → Add document to conversation** attaches
-the entire open version. You can also **Ask**, **Add note**, **Create action
-item**, or **Propose revision**. Saved passages reopen the version they came from.
+Select text in **Source** and choose **Ask** to ask the assistant about it.
+**More** has **Add to conversation**, which attaches just that passage, **Add
+note**, **Add action item**, and **Suggest a revision**. **More actions → Add
+document to conversation** attaches the entire open version. Saved passages reopen the version they came from.
 
-**More → Compare** pins the open copy. Choose a second version or document from
-the title menu. Use **Swap** to reverse the panes or **Sync scrolling** to link
-their positions.
+**More actions → Compare** pins the open copy. Choose a second version or document from
+the title menu. In **More actions**, **Swap sides** reverses the panes, **Sync
+scrolling** links their positions, and **Layout** puts them side by side or
+stacks them.
+
+A document captured from a folder keeps the folder's files. **More actions →
+Open a captured file…** opens any of them.
 
 ### Tables and figures
 
-**Tables & figures** lists every table and figure in the main paper: where it
+**Tables and figures** lists every table and figure in the main paper: where it
 sits in the paper, the script line that writes its file, and its state. The
 paper may be written in LaTeX, Quarto, R Markdown, or Word. Pipeline reads
 this from the paper and the code in the folder, as described under
@@ -157,7 +162,7 @@ this from the paper and the code in the folder, as described under
   script line, the output file, and its place in the paper. Each step opens
   its file. **Open in the paper** and **Open script** go straight there, and
   **Ask** starts a conversation about that table or figure.
-- **Numbers the text takes from it** lists the numbers in the paper's text
+- **Numbers that match a cell** lists the numbers in the paper's text
   that equal one of the table's cells, and marks any whose cell has changed.
 - **Compare with earlier copy** shows the file next to its copy before the
   last change, read from Git. Text shows the changed lines, images and PDFs
@@ -165,10 +170,10 @@ this from the paper and the code in the folder, as described under
   file has uncommitted changes, it is compared with the last commit.
 - **More → Copy as README table** copies the list of tables, programs, lines, and
   output files as Markdown for a replication README.
-- **More → Read again** reads the folder now. Pipeline also reads it again when the
+- **More → Refresh** reads the folder now. Pipeline also reads it again when the
   folder's files change.
 
-**Flow** draws the same map in four lanes: **Data**, **Code**, **Tables &
+**Flow** draws the same map in four lanes: **Data**, **Code**, **Tables and
 figures**, and **Paper**. Select a file, table, or section to highlight what
 feeds it and what depends on it. **Show details** opens a table or figure in
 the list. A lane with many entries draws the ones that lead to a stale table
@@ -182,8 +187,8 @@ a file another reads. Pipeline doesn't guess an order when the scripts read
 each other's files in a loop. Nothing runs until you choose **Run**, which
 runs the scripts one at a time and stops at the first that fails. A script
 needs a run set up, with a passing test, before the plan can run it; set one
-up with **Run…** in the script's file. Commands not yet authorized on this
-computer are authorized when you choose **Authorize and run**. That also covers
+up with **Run settings…** in the script's file. Commands not yet approved on this
+computer are approved when you choose **Allow and run**. That also covers
 input files that an earlier script in the plan writes while it runs. If a script,
 its program, or an input changes in any other way after you review the plan, that
 script doesn't run.
@@ -191,9 +196,9 @@ script doesn't run.
 
 ## Reviews
 
-### Reviews & findings
+### Reviews and findings
 
-**Reviews & findings** lists reviews of documents in your project folder
+**Reviews and findings** lists reviews of documents in your project folder
 and versions you sent for review. Pipeline groups findings across completed
 reviews automatically when they have the same title and section, or when the
 reviews gave them the same descriptive ID. Use **Document** to switch between
@@ -229,16 +234,17 @@ appear among review collections.
    Use **Reopen** under **Addressed** or **Dismissed** to work on it again.
 
 A report you open from the project offers the same decisions under each
-finding in its **Findings** tab, and **Revisions** in its header opens **Work
-through these revisions** and **Open project revision list**.
+finding in its **Findings** tab, and **Revisions** in its header offers **Work
+through these revisions**, **Open project revision list**, and **Automate
+follow-up**.
 
-In **Editor**, choose **Review findings beside source** to keep the list
+In **Editor**, choose **Show review findings** in the top bar to keep the list
 beside your draft. The project overview counts outstanding revisions.
 
-### Send for review
+### New review
 
-**Send for review** reviews a saved copy of your paper. Choose the
-**Paper to review**, then **Review this revision…**. In the preview, choose
+**New review** reviews a saved copy of your paper. Choose the
+**Document to review**, then **Review this revision…**. In the preview, choose
 the review and models, then start it. The review uses your review settings
 and account, and project notes stay out of it. See [Reviews](reviews.md).
 
@@ -247,13 +253,15 @@ and account, and project notes stay out of it. See [Reviews](reviews.md).
 **Responses** organizes your replies to referees and editors.
 
 1. Choose **Import…** and select **Referee or editor report** or **Review
-   findings**. For a report, choose a saved version or **Import local
-   report**, then **Preview paragraph split**. Check the numbering and
+   findings**. For a report, choose one from the list or **Choose a report
+   file…**, then **Split into comments**. Check the numbering and
    choose **Import selected comments**. One import holds 500 comments, and
-   the preview says if a report has more.
+   the preview says if a report has more. For review findings, choose a
+   finished review and **Show findings**, or **Import from a file…**. The menu
+   beside **Import selected findings** saves the selected findings to a file.
 2. Choose a comment to read the original and draft your reply. The editor
    opens beside the list or below the comment in a narrow pane. Set the
-   disposition and choose **Save response**. Under **Comment details and
+   **Status** and choose **Save response**. Under **Comment details and
    rationale**, you can change the number, category, and severity or explain
    your decision. **Evidence and linked work** connects the reply to a
    manuscript, accepted edit, check, or passage.
@@ -282,9 +290,9 @@ you switch views.
 ### Assistant edits
 
 **Assistant edits** lets the assistant change files in a separate copy. Your
-folder changes only when you accept. Edits you accepted in a Deslopify review
+folder changes only when you accept. Edits you chose in a Deslopify review
 arrive here too, when you choose
-[**Apply to LaTeX…**](reviews.md#use-the-edits-you-accepted) in its report.
+[**Apply to LaTeX…**](reviews.md#use-the-edits-you-chose) in its report.
 
 Edit conversations use **File changes → Review copy** by default. Pipeline
 prepares the copy automatically, keeps the same conversation, and collects
@@ -297,7 +305,7 @@ For a smaller selection of files, create a copy yourself:
 
 1. Under **Start an edit**, choose the action item the edit is for and tick
    the files the assistant may change.
-2. Choose a **Working copy** method. **Plain copy of the files** copies them.
+2. Choose how to make the **Edit’s copy**. **Plain copy of the files** copies them.
    **Git branch in a separate worktree** puts them on a new `codex/` branch.
    Then start the edit.
 3. Choose **Open conversation** to work with the assistant in the copy.
@@ -332,7 +340,7 @@ to commit.
 pushes, and pulls only when you choose it here. Assistants, reviews, and
 automations don't use this page.
 
-Choices here that change your files wait while a response is running, as they do
+Choices here that change your files wait while an answer is running, as they do
 in [Files](projects.md#files). They also wait for a local job, which the message names. A commit
 goes ahead if it leaves out the job's files. Git uses saved files, so Pipeline asks first if a file it would
 touch has an unsaved draft in **Files** or **Editor**. A running push stays in place
@@ -379,7 +387,7 @@ you connect a remote and push.
 3. Write a summary, then choose **Commit**.
 
 The first time, Pipeline asks for the name and email to record on your commits.
-They're saved for this repository only. **Undo last commit**, in the **…** menu,
+They're saved for this repository only. **Undo last commit…**, in the **…** menu,
 puts a commit's changes back in your list if you haven't pushed it.
 
 Pipeline keeps the inputs of programs it generates in a hidden folder and leaves
@@ -441,7 +449,7 @@ change it to `ssh.bitbucket.org`.
 
 The main button shows the next step: **Push**, **Pull**, **Publish branch**, or
 **Check for updates**. On a new branch in a repository with several remotes, it is
-**Choose destination**, because Pipeline never picks a remote for you. **Stop**
+**Choose remote**, because Pipeline never picks one for you. **Stop**
 ends a push or pull that's taking too long.
 
 On a branch other than `main` or `master`, **Open pull request** opens the
@@ -475,19 +483,24 @@ unfinished and can abort it.
 sets up its own command, so you need this page only for other programs.
 
 1. Under **New command**, name the command and choose its kind.
-2. Enter the arguments as a JSON list, then the input files and expected
-   outputs. Give scripts as paths inside the project folder.
+2. Enter the program and each of its arguments, then the input files and
+   expected outputs, one path per line. Give scripts as paths inside the project
+   folder.
 3. Set **Time limit (seconds)**. Pipeline stops a command that runs longer.
    The default is 300 seconds, and the longest allowed is 7,200 seconds.
-4. Choose **Save profile**.
-5. Choose **Test**. **Review command before running** shows the exact command,
-   folder, inputs, outputs, and time limit. Choose
-   **Authorize this command and test**.
+4. Choose **Save command**.
+5. Choose **Test**. Pipeline shows the exact command, folder, inputs, outputs,
+   and time limit. Choose **Allow and test**.
 6. After a passing test, **Run** works the same way.
 
-Choose **Edit** on a saved profile to change it. Saving a change clears its
-test result, so test it again before running. **Delete** removes the profile and
+Choose **Edit** on a saved command to change it. Saving a change clears its
+test result, so test it again before running. **Delete** removes the command and
 keeps its past runs.
+
+Runs and builds appear under **Jobs** above the Editor and Responses. Up to two
+jobs run at once, one per project. Files used by waiting or running jobs stay
+locked until the job ends. Keep Pipeline open while a job runs, because an
+interrupted job does not restart by itself.
 
 Verbose runs keep their outcome and output references available to the
 assistant, which can read more of the saved log as needed. A job cancelled
@@ -496,7 +509,7 @@ files already in the project as its outputs.
 
 Conversations with any provider can use these commands when you enable the
 research execution tools and choose **File changes → Direct edits** in
-**Assistant settings → Manage assistant profiles… → Access & inheritance**. For general shell commands, see
+**Assistant settings → Manage assistant profiles… → Access**. For general shell commands, see
 [Conversation access](connections.md#conversation-access).
 
 | Kind | Runs | Also checks or records |

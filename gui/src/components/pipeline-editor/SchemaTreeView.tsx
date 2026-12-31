@@ -36,12 +36,9 @@ function EnumChips({ values }: { values: unknown[] }) {
   return (
     <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
       {shown.map((value, index) => (
-        <span
-          key={`${String(value)}-${index}`}
-          className="rounded bg-sunken px-1.5 py-0.5 font-mono text-ui-meta text-ink"
-        >
+        <Tag key={`${String(value)}-${index}`} className="font-mono">
           {typeof value === "string" ? value : JSON.stringify(value)}
-        </span>
+        </Tag>
       ))}
       {values.length > shown.length && (
         <span className="px-1 text-ui-meta text-ink-muted">
@@ -93,7 +90,9 @@ function SchemaNode({
     <div className={depth > 0 ? "border-l border-line pl-3" : ""}>
       <div className="flex flex-wrap items-baseline gap-x-2 py-0.5">
         {name !== null && (
-          <span className="font-mono text-xs font-medium text-ink">{name}</span>
+          <span className="font-mono text-ui-meta font-medium text-ink">
+            {name}
+          </span>
         )}
         <Tag>{typeLabel(object)}</Tag>
         {required && (
@@ -148,7 +147,7 @@ export default function SchemaTreeView({
   return (
     <div
       aria-label="Schema structure"
-      className="max-h-80 overflow-auto rounded-xl border border-line bg-surface p-4 text-sm"
+      className="max-h-80 overflow-auto rounded-ui-md border border-line bg-surface p-4 text-ui-body"
     >
       <SchemaNode name={null} schema={schema} required={false} depth={0} />
     </div>

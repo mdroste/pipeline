@@ -82,9 +82,9 @@ export const ADAPTER_HELP: Record<ExecutionAdapter, string> = {
     "Runs a do-file with your installed Stata in batch mode (-b on macOS and Linux, /e on Windows). List the log, such as main.log, among expected outputs; a log containing an error code such as r(198) fails the check. To use a shell alias instead, enter /bin/zsh -lic followed by the alias command as a custom launcher.",
   r: "Runs an R script with Rscript. Add --vanilla to ignore personal startup files; leave it out when the project uses renv, which starts through .Rprofile. Pipeline records the R version and the hash of renv.lock.",
   python:
-    "Runs a Python script. Choose the project's virtual environment interpreter, such as .venv/bin/python, when there is one. Pipeline records the Python version and the hashes of uv.lock, requirements.txt, environment.yml and similar files.",
+    "Runs a Python script. Choose the project’s virtual environment interpreter, such as .venv/bin/python, when there is one. Pipeline records the Python version and the hashes of uv.lock, requirements.txt, environment.yml and similar files.",
   julia:
-    "Runs a Julia script. Use --project=. to load the project's environment. Pipeline records the Julia version and the hashes of Project.toml and Manifest.toml.",
+    "Runs a Julia script. Use --project=. to load the project’s environment. Pipeline records the Julia version and the hashes of Project.toml and Manifest.toml.",
   notebook:
     "Runs every cell of a notebook with jupyter nbconvert and saves the executed copy under a new name. Your original notebook is never overwritten. List the executed copy among expected outputs.",
   typst:

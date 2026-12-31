@@ -3,7 +3,7 @@
 .mark-sentence mark {
   padding: 0.05em 0.15em;
   border-radius: var(--ui-radius-xs);
-  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+  background: var(--ui-mark);
   color: inherit;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -49,38 +49,8 @@
   margin-bottom: 0.85em;
   font-size: var(--ui-text-body);
 }
-.mark-decision {
-  align-self: center;
-  font-size: var(--ui-text-label);
-  color: var(--ui-muted);
-}
 .mark-overview {
   margin-bottom: 1.6em;
-}
-.report-content .mark-sections {
-  width: 100%;
-  margin: 0 0 1em;
-  border-collapse: collapse;
-  font-size: var(--ui-text-body);
-}
-.report-content .mark-sections th,
-.report-content .mark-sections td {
-  padding: 0.35em 0;
-  border: 0;
-  border-bottom: 1px solid var(--ui-border);
-  background: none;
-  font-weight: 400;
-  text-align: left;
-  vertical-align: baseline;
-}
-.report-content .mark-sections thead th {
-  color: var(--ui-muted);
-}
-.report-content .mark-sections th + th,
-.report-content .mark-sections td {
-  width: 4.5rem;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .reader-compact .mark-versions > li {
   grid-template-columns: minmax(0, 1fr) auto;

@@ -7,6 +7,9 @@ import { promptDialog } from "../DialogService";
 
 export const MISSING_FILE = "This file was moved or deleted.";
 export const MISSING_WITH_DRAFT = `${MISSING_FILE} Your draft is still open.`;
+/** Shown once a draft is held against a file that changed under it. */
+export const COMPARED_WITH_DRAFT =
+  "Your draft is now compared with the current file. Saving replaces the current file with your draft.";
 
 export const isFileMissing = (cause: unknown) =>
   (cause as { code?: unknown } | null)?.code === "file_missing";
@@ -26,7 +29,7 @@ export async function askNewFilePath(path: string): Promise<string | null> {
   if (answer === null) return null;
   const target = answer.trim();
   const problem = target.split("/").map(invalidEntryName).find(Boolean);
-  if (problem) throw new Error(`Couldn't save your draft. ${problem}`);
+  if (problem) throw new Error(`Couldn’t save your draft. ${problem}`);
   return target;
 }
 

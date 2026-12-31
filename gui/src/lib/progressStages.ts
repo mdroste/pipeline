@@ -1,7 +1,6 @@
 // The review's progress as display rows: the planned schedule matched to the
 // stages the executor has reported, one row per stage. Shared by the step list
-// and the Now view of the in-progress review page; Preview folds preparation
-// into one numbered row with `numberedStages`. Stage names come from
+// and the Now view of the in-progress review page. Stage names come from
 // stageLabels; the executor's scheduling labels are never displayed.
 
 import { isCancellationMessage } from "./runViews";
@@ -122,20 +121,12 @@ export interface DisplayStage {
   endedAt?: number;
 }
 
-/** A row of the workflow overview: preparation is 1, then one number per
- *  execution wave. Merge and completion rows are unnumbered. */
-export interface NumberedStage extends DisplayStage {
-  number: number | null;
-}
-
 export interface DisplaySubitem {
   key: string;
   label: string;
   status: DisplayPassStatus;
   /** Set for a pass the executor announced; its key in `passTimes`. */
   passKey?: string;
-  /** Set for a preparation row: the runtime stage it stands for. */
-  stageId?: string;
 }
 
 function historyPlan(history: RuntimeStage[]): ExecutionPlanStage[] {
@@ -163,12 +154,6 @@ function statusForPlannedSubitem(status: DisplayStatus): PassStatus {
   if (status === "failed") return "error";
   if (status === "skipped") return "skipped";
   return "pending";
-}
-
-function statusForProcessingSubitem(stage: DisplayStage): DisplayPassStatus {
-  if (stage.cancelled) return "stopped";
-  if (stage.status === "active") return "running";
-  return statusForPlannedSubitem(stage.status);
 }
 
 function routedAdaptiveSpecialists(routing: ReviewRoutingSummary): Array<{
@@ -210,22 +195,6 @@ function routedAdaptiveSpecialists(routing: ReviewRoutingSummary): Array<{
       return { id, label: routing.specialistLabels[index] || titleize(id) };
     },
   );
-}
-
-/** One row covering several stages reads "cancelled" only if no real failure is among them. */
-function allCancelled(stages: DisplayStage[]): boolean {
-  const failed = stages.filter((stage) => stage.status === "failed");
-  return failed.length > 0 && failed.every((stage) => stage.cancelled);
-}
-
-/** Title of the combined extract + orient row: the stage under way (or the
- *  one that failed), so the row agrees with the sidebar and the Now view. */
-function preparationStageTitle(stages: DisplayStage[]): string {
-  const current =
-    stages.find((stage) => stage.status === "failed") ??
-    stages.find((stage) => stage.status === "active") ??
-    stages[0];
-  return current.label;
 }
 
 function isPreparation(stage: DisplayStage): boolean {
@@ -533,39 +502,4 @@ export function buildProgressStages({
     .join(" ");
 
   return { stages, isCancelled, announcement };
-}
-
-/**
- * The rows as the workflow overview numbers them. Extraction and planning are
- * separate stages of the run but one phase of the workflow, so they share the
- * first row and keep their own states below it.
- */
-export function numberedStages(stages: DisplayStage[]): NumberedStage[] {
-  const preparation = stages.filter(isPreparation);
-  const rows = stages.filter((stage) => !isPreparation(stage));
-  if (preparation.length > 0) {
-    rows.splice(stages.findIndex(isPreparation), 0, {
-      id: "processing-inputs",
-      kind: "processing",
-      label: preparationStageTitle(preparation),
-      status: combinedProcessingStatus(preparation),
-      cancelled: allCancelled(preparation),
-      subitems: preparation.map((stage) => ({
-        key: stage.id,
-        label: stage.label,
-        status: statusForProcessingSubitem(stage),
-        stageId: stage.runtimeId ?? stage.id,
-      })),
-    });
-  }
-  let number = 0;
-  return rows.map((stage) => ({
-    ...stage,
-    number:
-      stage.kind === "processing" ||
-      stage.kind === "dispatching" ||
-      stage.kind === "synthesizing"
-        ? ++number
-        : null,
-  }));
 }

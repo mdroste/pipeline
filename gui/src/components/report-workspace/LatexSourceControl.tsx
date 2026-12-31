@@ -102,7 +102,7 @@ function PaperDialog({
               className="mr-auto"
               onClick={() => choose(null)}
             >
-              Don't use LaTeX
+              Don’t use LaTeX
             </Button>
           )}
           <Button onClick={onClose}>Cancel</Button>

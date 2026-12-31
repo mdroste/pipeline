@@ -212,7 +212,7 @@ it("ends a Stata command at its semicolon and keeps the delimiter", () => {
     code: doc,
   });
 });
-it("runs a whole Python statement and keeps a selection's indentation", async () => {
+it("runs a whole Python statement and keeps a selection’s indentation", async () => {
   const python = await languages.find((l) => l.name === "Python")!.load();
   const doc =
     "@cached\ndef f(x):\n    # note\n    y = g(\n        x,\n    )\n    return y\n\nif a:\n    b = 1\nelse:\n    b = 2\n";

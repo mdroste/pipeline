@@ -20,20 +20,24 @@ export default function MarkOverview({
   return (
     <div className="mark-overview">
       {sections.length > 1 && all > 0 && (
-        <table className="mark-sections">
+        <table className="ui-table mb-4">
           <thead>
             <tr>
               <th scope="col">Section</th>
-              <th scope="col">Strong</th>
-              <th scope="col">Likely</th>
+              <th scope="col" className="num w-20">
+                Strong
+              </th>
+              <th scope="col" className="num w-20">
+                Likely
+              </th>
             </tr>
           </thead>
           <tbody>
             {sections.map((section) => (
               <tr key={section.name}>
                 <th scope="row">{section.name}</th>
-                <td>{section.strong}</td>
-                <td>{section.likely}</td>
+                <td className="num">{section.strong}</td>
+                <td className="num">{section.likely}</td>
               </tr>
             ))}
           </tbody>

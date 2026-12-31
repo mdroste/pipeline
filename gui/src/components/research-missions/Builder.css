@@ -1,40 +1,15 @@
-/* Investigation setup's own parts: the tools and review columns, the limits
-   grid and checkable choices. The shared layout is tasks/BuilderShell.css. */
-.mission-builder-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ui-space-3);
-  align-items: start;
-}
-.mission-builder-card {
+/* Investigation setup's own parts: the stacks inside its tools and its
+   limits. The shared layout is tasks/BuilderShell.css. */
+.mission-tools,
+.mission-limits {
   display: grid;
   gap: var(--ui-space-3);
   min-width: 0;
 }
-.mission-builder-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-3);
-}
-.mission-builder p,
-.mission-builder h3 {
+.mission-builder p {
   margin: 0;
 }
-.mission-builder .mission-budget-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--ui-space-4);
+/* One of these labels takes two lines, so the fields line up at the bottom. */
+.mission-builder .mission-more-limits {
   align-items: end;
-}
-.mission-builder-path {
-  overflow-wrap: anywhere;
-}
-@container (max-width: 42rem) {
-  .mission-builder .mission-budget-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container (max-width: 34rem) {
-  .mission-builder-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

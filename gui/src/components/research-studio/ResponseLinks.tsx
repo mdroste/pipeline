@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   projectClient,
   type Checkpoint,
@@ -14,9 +14,10 @@ import {
 import { researchDraftInstruction } from "../../lib/researchContext";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import SourceDiff from "../file-workspace/SourceDiff";
-import { editStateLabel, runOutcomeLabel } from "../project-surface/shared";
-import ReportIssueLink from "../ReportIssueLink";
-import { Button, Notice, Select } from "../../ui";
+import { editStateLabel } from "../project-surface/shared";
+import { plural } from "../../lib/format";
+import { runOutcomeLabel } from "../../lib/workStatus";
+import { Button, Fold, Notice, Select } from "../../ui";
 import { useRevealOnError, type StudioProps } from "./shared";
 import { useStudioAction } from "./useStudioAction";
 
@@ -61,11 +62,7 @@ function ChangeEvidence({
     };
   }, [workspaceId, change.id, change.revision, path]);
   return (
-    <details>
-      <summary>
-        Inspect proposed change · {paths.length}{" "}
-        {paths.length === 1 ? "file" : "files"}
-      </summary>
+    <Fold title="Proposed change" detail={plural(paths.length, "file")}>
       <Select
         label="Change evidence file"
         size="sm"
@@ -75,20 +72,19 @@ function ChangeEvidence({
       />
       {error && (
         <Notice tone="error" role="alert" className="mt-2">
-          Couldn't show this change. {error}
+          Couldn’t show this change. {error}
         </Notice>
       )}
       {sides &&
         (sides.every((side) => !side || side.text != null) ? (
           <SourceDiff
-            path={path}
             before={sides[0]?.text ?? ""}
             after={sides[1]?.text ?? ""}
           />
         ) : (
-          <p>This file can't be shown as text. Open it in Assistant edits.</p>
+          <p>This file can’t be shown as text. Open it in Assistant edits.</p>
         ))}
-    </details>
+    </Fold>
   );
 }
 
@@ -111,6 +107,9 @@ export default function ResponseLinks({
 }) {
   const { busy, error, run } = useStudioAction();
   const errorRef = useRevealOnError(error);
+  // A task whose link was refused, as when the response changed elsewhere.
+  // Pressing the button again links it instead of making a second one.
+  const unlinked = useRef<{ response: string; task: string } | null>(null);
   const source = record.body.source;
   const clean =
     JSON.stringify(decision) === JSON.stringify(record.body.decision);
@@ -169,36 +168,39 @@ export default function ResponseLinks({
       {error && (
         <Notice ref={errorRef} tone="error" role="alert">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       <div className="flex flex-wrap gap-2">
         {decision.taskId ? (
           <Button onClick={() => onRelatedTarget?.("tasks", decision.taskId!)}>
-            Open revision task
+            Open action item
           </Button>
         ) : (
           <Button
             disabled={busy || !clean}
             onClick={() =>
               void run(async () => {
-                const task = await projectClient.mutate(workspaceId, {
-                  action: "createTask",
-                  objective: `Respond to comment ${decision.number}: ${decision.intendedResponse || source.comment?.text || source.finding?.title || "Investigate the finding"}\nSource response: ${record.id}, revision ${record.revision}`,
-                  anchorId: decision.evidenceAnchorIds[0] ?? null,
-                  expectedOutputs: [
-                    "Proposed manuscript change",
-                    "Response draft",
-                  ],
-                  expectedChecks: decision.resolvingCheck
-                    ? [decision.resolvingCheck]
-                    : [],
-                });
-                await save({ ...decision, taskId: task.id });
+                if (unlinked.current?.response !== record.id) {
+                  const task = await projectClient.mutate(workspaceId, {
+                    action: "createTask",
+                    objective: `Respond to comment ${decision.number}: ${decision.intendedResponse || source.comment?.text || source.finding?.title || "Investigate the finding"}\nSource response: ${record.id}, revision ${record.revision}`,
+                    anchorId: decision.evidenceAnchorIds[0] ?? null,
+                    expectedOutputs: [
+                      "Proposed manuscript change",
+                      "Response draft",
+                    ],
+                    expectedChecks: decision.resolvingCheck
+                      ? [decision.resolvingCheck]
+                      : [],
+                  });
+                  unlinked.current = { response: record.id, task: task.id };
+                }
+                await save({ ...decision, taskId: unlinked.current.task });
+                unlinked.current = null;
               })
             }
           >
-            Create linked revision task
+            Create action item
           </Button>
         )}
         {onAsk && (
@@ -206,23 +208,23 @@ export default function ResponseLinks({
             disabled={busy || !clean}
             onClick={() => void run(draftReply)}
           >
-            {linked?.body.state === "applied"
-              ? "Draft reply from accepted change"
-              : "Draft reply with selected evidence"}
+            Draft a reply
           </Button>
         )}
       </div>
       {!clean && (
-        <p className="text-xs">
-          Save the response decision before creating linked work or drafting a
-          reply.
-        </p>
+        <p className="text-ui-meta text-ink-muted">Save this response first.</p>
       )}
       {changes.map((change) => (
         <div key={change.id} className="my-2">
-          <Button onClick={() => onRelatedTarget?.("edits", change.id)}>
-            Assistant edits · {editStateLabel(change.body.state)}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => onRelatedTarget?.("edits", change.id)}>
+              Open in Assistant edits
+            </Button>
+            <span className="text-ui-meta text-ink-muted">
+              {editStateLabel(change.body.state)}
+            </span>
+          </div>
           <ChangeEvidence workspaceId={workspaceId} change={change} />
         </div>
       ))}
@@ -242,12 +244,11 @@ export default function ResponseLinks({
               )
             }
           >
-            Link accepted edit · {application.body.files.length}{" "}
-            {application.body.files.length === 1 ? "file" : "files"}
+            Link accepted edit · {plural(application.body.files.length, "file")}
           </Button>
         ))}
       {linked && (
-        <p className="text-xs">
+        <p className="text-ui-meta">
           Linked edit: {editStateLabel(linked.body.state)} ·{" "}
           {linked.body.files.map((file) => file.path).join(", ")}.{" "}
           {linked.body.checksValid
@@ -256,25 +257,15 @@ export default function ResponseLinks({
         </p>
       )}
       {check && (
-        <details>
-          <summary>Recorded check · {runOutcomeLabel(check.outcome)}</summary>
-          <p className="text-xs">
-            {check.command.join(" ")}. The result covers the listed inputs; it
-            does not by itself answer the objection.
+        <Fold title="Check" detail={runOutcomeLabel(check.outcome)}>
+          <p className="break-words font-mono text-ui-meta">
+            {check.command.join(" ")}
           </p>
-          <pre className="overflow-auto text-xs">
-            {JSON.stringify(
-              {
-                id: check.id,
-                inputs: check.inputManifest,
-                outputs: check.outputManifest,
-                validation: check.validation,
-              },
-              null,
-              2,
-            )}
-          </pre>
-        </details>
+          <p className="text-ui-meta">
+            The result covers this run’s inputs. It does not by itself answer
+            the objection.
+          </p>
+        </Fold>
       )}
     </section>
   );

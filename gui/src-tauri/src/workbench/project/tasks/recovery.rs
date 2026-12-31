@@ -5,7 +5,7 @@ use crate::workbench::project::git_process::git_path;
 use crate::workbench::project::{decode, err, put, record, root, ProjectRecord};
 use crate::workbench::{
     research,
-    store::{root_identity, Store, WorkbenchError, WorkbenchResult},
+    store::{is_copy, root_identity, Store, WorkbenchError, WorkbenchResult},
 };
 use std::{
     fs,
@@ -76,7 +76,7 @@ pub(in crate::workbench::project) fn recover_copy(
             "This copy has not moved. A replacement folder cannot be adopted as the original edit",
         ));
     }
-    if root_identity(&root(store, ws)?)? != c.root_identity {
+    if !store.is_folder(ws, &c.root_identity, &root(store, ws)?)? {
         return Err(WorkbenchError::conflict(
             "Restore the original project folder before recovering its edit",
         ));
@@ -161,7 +161,8 @@ pub(in crate::workbench::project) fn discard_settled_copy(
     }
     let target = private_root(store, ws, id, &c)?;
     if target != Path::new(&c.task_root)
-        || (target.try_exists().map_err(err)? && root_identity(&target)? != c.task_root_identity)
+        || (target.try_exists().map_err(err)?
+            && !is_copy(store.root_path(), &c.task_root_identity, &target)?)
     {
         return Err(WorkbenchError::conflict(
             "Recover the moved copy before removing it; a replaced folder cannot be removed",

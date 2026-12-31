@@ -23,7 +23,7 @@ it("offers the guide once on a first launch and not after it is closed", () => {
   });
 });
 
-it("keeps the guide's step and drops the earlier review-or-project choice", () => {
+it("keeps the guide’s step and drops the earlier review-or-project choice", () => {
   const parse = (record: object) => parseGetStarted(JSON.stringify(record));
   expect(parse({ step: 3, goal: "project" })).toEqual({
     version: 1,
@@ -62,7 +62,7 @@ it("comes back when Pipeline quit before the guide was closed", () => {
   expect(shouldOfferGetStarted()).toBe(false);
 });
 
-it("does not open over an existing installation's work", () => {
+it("does not open over an existing installation’s work", () => {
   localStorage.setItem("pipeline.ui.route", "#/projects");
   expect(shouldOfferGetStarted()).toBe(false);
   localStorage.clear();
@@ -117,7 +117,7 @@ it("opens the Welcome card once, then the guide, on a first launch", () => {
   expect(firstRunView()).toBeNull();
 });
 
-it("shows no Welcome card over an existing installation's work", () => {
+it("shows no Welcome card over an existing installation’s work", () => {
   localStorage.setItem("pipeline.ui.route", "#/projects");
   expect(firstRunView()).toBeNull();
 });

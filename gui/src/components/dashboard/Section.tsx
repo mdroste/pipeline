@@ -3,6 +3,9 @@
  * names a pinned scope; following the view needs no label. */
 import { open } from "@tauri-apps/plugin-shell";
 import EmptyState from "../../ui/EmptyState";
+import SectionHeading from "../../ui/SectionHeading";
+import Skeleton from "../../ui/Skeleton";
+import Tag from "../../ui/Tag";
 import { notify } from "../DialogService";
 import { isFiltered, modules, limitOf, type Board, type Tile } from "./layout";
 import type { Project } from "./data";
@@ -38,6 +41,9 @@ export type SectionEnv = {
   onConversation: (id: string) => void;
   change: (id: string, patch: Partial<Tile>) => void;
   setup: (item: Tile, session: string) => Promise<void>;
+  showSources: () => void;
+  /** Opens Customize on a section's settings. */
+  customize: (id: string) => void;
 };
 
 /** The projects a section reads, and the name of a scope it pins. */
@@ -76,22 +82,20 @@ export function SectionHead({ item, env }: { item: Tile; env: SectionEnv }) {
   const { pinned } = scopeOf(item, env.board, env.projects);
   return (
     <div className="dash-cardhead">
-      <h2>{modules[item.kind][0]}</h2>
-      {item.kind === "usage" ? (
-        <span className="dash-pill">Account &amp; reviews</span>
-      ) : item.kind === "chats" ? (
+      <SectionHeading level={2}>{modules[item.kind]}</SectionHeading>
+      {item.kind === "chats" ? (
         <Scope
           item={item}
           board={env.board}
           projects={env.projects}
           loading={env.loading && !env.projects.length}
+          size="sm"
+          className="dash-scope"
           change={(patch) => env.change(item.id, patch)}
         />
-      ) : pinned ? (
-        <span className="dash-pill">{pinned}</span>
-      ) : item.kind === "schedule" ? (
-        <span className="dash-meta">Local time</span>
-      ) : null}
+      ) : (
+        pinned && item.kind !== "usage" && <Tag>{pinned}</Tag>
+      )}
     </div>
   );
 }
@@ -115,11 +119,10 @@ export function SectionBody({ item, env }: { item: Tile; env: SectionEnv }) {
     !scoped.length &&
     item.kind !== "usage"
   )
-    return (
-      <EmptyState
-        compact
-        title={env.loading ? "Loading projects…" : "Project unavailable."}
-      />
+    return env.loading ? (
+      <Skeleton label="Loading projects…" lines={3} />
+    ) : (
+      <EmptyState compact title="Project unavailable." />
     );
   switch (item.kind) {
     case "chats":
@@ -157,7 +160,7 @@ export function SectionBody({ item, env }: { item: Tile; env: SectionEnv }) {
                     .join(" · ")}
                   onClick={() =>
                     void open(issue.url).catch(() =>
-                      notify("Couldn't open this issue."),
+                      notify("Couldn’t open this issue.", "error"),
                     )
                   }
                 />
@@ -192,12 +195,28 @@ export function SectionBody({ item, env }: { item: Tile; env: SectionEnv }) {
     case "reading":
       return <Reading {...props} />;
     case "tasks":
-      return <Tasks {...props} connections={env.connections} />;
+      return (
+        <Tasks
+          {...props}
+          connections={env.connections}
+          showSources={env.showSources}
+        />
+      );
     case "citations":
-      return <Citations {...props} connections={env.connections} />;
+      return (
+        <Citations
+          {...props}
+          connections={env.connections}
+          showSources={env.showSources}
+        />
+      );
     case "papers":
       return (
-        <NewPapers {...props} setup={(session) => env.setup(item, session)} />
+        <NewPapers
+          {...props}
+          setup={(session) => env.setup(item, session)}
+          customize={() => env.customize(item.id)}
+        />
       );
     case "review":
       return (

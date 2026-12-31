@@ -10,6 +10,7 @@
 //! Project records follow the same rule through `record_body`. The sender's status
 //! stays in `importedStatus`, `importedFrom` names the package's namespace, and the
 //! record's owner clears both when the researcher decides the same thing here.
+use super::selection::drop_places;
 use super::{str_of, text};
 use crate::workbench::research::{imported_mark, split_imported_mark};
 use serde_json::{json, Value};
@@ -57,8 +58,10 @@ pub(super) fn stamp(value: &Value, namespace: &str) -> Value {
     stamped
 }
 
-/// State of an application or checkpoint whose decision stayed with its sender.
-/// Nothing can act on it here: it is neither undone, recovered, nor interrupted.
+/// State of an application or checkpoint that stayed with its sender: one they
+/// decided, or an edit still open there, whose files are only on their computer.
+/// Nothing can act on it here: it is neither accepted, undone, recovered, nor
+/// interrupted.
 const IMPORTED_STATE: &str = "imported";
 /// Source identity a sender recorded as checked.
 const SENDER_REPORTED: &str = "sender_reported";
@@ -108,7 +111,11 @@ pub(super) fn record_body(kind: &str, value: &Value, namespace: &str) -> Value {
         }
         "checkpoint" => {
             let state = text(&body, "state");
-            if matches!(state.as_str(), "accepted" | "partially_accepted") {
+            if matches!(
+                state.as_str(),
+                "accepted" | "partially_accepted" | "isolated" | "review"
+            ) {
+                list_unchanged_files(&mut body);
                 body["state"] = json!(IMPORTED_STATE);
                 hold(&mut body, &state);
             }
@@ -118,11 +125,30 @@ pub(super) fn record_body(kind: &str, value: &Value, namespace: &str) -> Value {
     body
 }
 
+/// An `isolated` edit that nobody has checked for changes lists no files yet.
+/// Only the state tells that from an edit that deleted every file, so an edit
+/// that loses the state lists its files as they were.
+fn list_unchanged_files(checkpoint: &mut Value) {
+    let unlisted = checkpoint["proposed"]
+        .as_object()
+        .is_some_and(|files| files.is_empty());
+    if checkpoint["state"] == "isolated" && unlisted {
+        checkpoint["proposed"] = checkpoint["base"].clone();
+    }
+}
+
 /// Undoes `record_body` for comparison. The markers themselves never count.
 fn record_as_sent(kind: &str, body: &mut Value) {
-    let Some(status) = str_of(body, "importedStatus") else {
-        return;
-    };
+    if let Some(status) = str_of(body, "importedStatus") {
+        release(kind, body, status);
+    }
+    if kind == "checkpoint" {
+        list_unchanged_files(body);
+    }
+}
+
+/// Puts back the status `hold` took.
+fn release(kind: &str, body: &mut Value, status: String) {
     match kind {
         "binding" if body["confirmed"] == false => body["confirmed"] = json!(true),
         "literature" if body["checklist"]["identity"] == SENDER_REPORTED => {
@@ -166,6 +192,15 @@ fn unmarked(mut marked: &str) -> &str {
 pub(super) fn as_sent(kind: &str, value: &mut Value) {
     match kind {
         "execution" if value.get("command").is_some() => *value = super::receipt::portable(value),
+        // Packages from earlier versions hold the sender's full paths.
+        "paper" => {
+            let revisions = value.get_mut("revisions").and_then(Value::as_array_mut);
+            for revision in revisions.into_iter().flatten() {
+                if let Some(manifest) = revision.get_mut("dependencyManifest") {
+                    drop_places(manifest);
+                }
+            }
+        }
         "note" => restore(value, "origin", "state", "proposed"),
         "evidence" => restore(value, "assessor", "assessment", "not_checked"),
         "claim" => {

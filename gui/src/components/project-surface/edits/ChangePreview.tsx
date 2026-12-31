@@ -7,6 +7,7 @@ import {
   type ProjectRecord,
   type SnapshotPreview,
 } from "../../../lib/projectClient";
+import { formatBytes } from "../../../lib/format";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { Button, Notice, Spinner } from "../../../ui";
 import { muted } from "../shared";
@@ -96,7 +97,6 @@ export default function ChangePreview({
           key={path}
           before={sides[0]?.text ?? ""}
           after={sides[1]?.text ?? ""}
-          path={path}
           onAccept={
             canAccept &&
             current &&
@@ -124,7 +124,7 @@ export default function ChangePreview({
         <div className="grid grid-cols-2 gap-3">
           {sides.map((side, i) => (
             <div key={i}>
-              <h5 className="mb-2 text-xs">{i ? "Proposed" : "Before"}</h5>
+              <h5 className="mb-2 text-ui-meta">{i ? "Proposed" : "Before"}</h5>
               {side?.imageUrl ? (
                 <img
                   src={side.imageUrl}
@@ -133,7 +133,7 @@ export default function ChangePreview({
               ) : (
                 <p className={muted}>
                   {side
-                    ? `Binary or large file · ${side.size} bytes`
+                    ? `Binary or large file · ${formatBytes(side.size)}`
                     : "File absent"}
                 </p>
               )}

@@ -16,7 +16,7 @@ const user = (turnId: string | null, text = "Hi") =>
 const turn = (id: string, providerTurnId: string, terminalAt?: string) =>
   ({ id, providerTurnId, terminalAt: terminalAt ?? null }) as Turn;
 
-it("keeps a turn's messages apart and starts over for a new turn", () => {
+it("keeps a turn’s messages apart and starts over for a new turn", () => {
   let record: TurnText | null = addTurnText(null, "turn", "one", "Fir");
   record = addTurnText(record, "turn", "one", "st");
   record = addTurnText(record, "turn", "two", "Second");

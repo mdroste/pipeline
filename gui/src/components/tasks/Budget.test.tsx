@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { ChainPreview } from "./Budget";
+import { actionLimitWarnings, groupLimits } from "./Budget";
 import BudgetPreview from "../self-discovery/BudgetPreview";
 import { newDiscovery } from "../../lib/discoveryClient";
 import type { Chain } from "../../lib/taskTypes";
@@ -35,7 +35,7 @@ it("explains the milestone the action limit misses before starting", async () =>
     ),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/earliest project assessment is action 32/),
+    screen.getByText(/first idea is assessed at action 32/),
   ).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("discovery_budget_preview", {
     definition: expect.objectContaining({ candidateCount: 75, maxActions: 20 }),
@@ -77,8 +77,8 @@ it("explains which parent or group limit will actually apply", () => {
     description: "",
     limits: { maxActions: 1, actionTimeoutSecs: 90, deadlineHours: 1 },
     steps: [
-      { id: "a", label: "A", kind: "delay", seconds: 0 },
-      { id: "b", label: "B", kind: "delay", seconds: 0 },
+      { id: "a", label: "A", kind: "workspace", prompt: "Read" },
+      { id: "b", label: "B", kind: "workspace", prompt: "Write" },
     ],
   };
   const chain: Chain = {
@@ -86,13 +86,31 @@ it("explains which parent or group limit will actually apply", () => {
     limits,
     steps: [{ id: "g", label: "Local group", kind: "chain", chain: group }],
   };
-  render(<ChainPreview chain={chain} />);
+  expect(groupLimits(chain)).toEqual([
+    {
+      id: "g",
+      label: "Local group",
+      limits: { maxActions: 1, actionTimeoutSecs: 60, deadlineHours: 1 },
+      range: [2, 2],
+    },
+  ]);
+  expect(actionLimitWarnings(chain)).toEqual([
+    "“Local group” cannot finish within its action limit.",
+  ]);
+});
+
+it("leaves steps that only wait out of the action count", () => {
   expect(
-    screen.getByText(
-      /up to 1 action · 1 h from group entry · 60 s per active step/,
-    ),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText(/This group cannot finish within its action limit/),
-  ).toBeInTheDocument();
+    actionLimitWarnings({
+      schemaVersion: 1,
+      name: "Ask later",
+      description: "",
+      limits: { maxActions: 1, actionTimeoutSecs: 60, deadlineHours: 2 },
+      steps: [
+        { id: "wait", label: "Wait", kind: "delay", seconds: 60 },
+        { id: "answer", label: "Answer", kind: "input", prompt: "Ready?" },
+        { id: "ask", label: "Ask", kind: "workspace", prompt: "Read" },
+      ],
+    }),
+  ).toEqual([]);
 });

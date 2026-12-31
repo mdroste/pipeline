@@ -31,11 +31,13 @@ describe("shortcut labels", () => {
     );
     expect(shortcutLabel(shortcutKeys(false).back, false)).toBe("Alt+←");
     expect(shortcutLabel(shortcutKeys(true).settings, true)).toBe("⌘,");
+    expect(shortcutLabel(shortcutKeys(true).previousFile, true)).toBe("⌃⌘←");
+    expect(shortcutLabel(shortcutKeys(false).nextFile, false)).toBe("Alt+→");
   });
 });
 
 describe("commandForKey", () => {
-  it("reads the platform's modifier for New conversation and Settings", () => {
+  it("reads the platform’s modifier for New conversation and Settings", () => {
     expect(commandForKey(key("n", { metaKey: true }), true)).toBe(
       "newConversation",
     );
@@ -88,7 +90,7 @@ describe("commandForKey", () => {
 });
 
 describe("key combinations", () => {
-  it("orders modifiers the platform's way and names them for assistive technology", () => {
+  it("orders modifiers the platform’s way and names them for assistive technology", () => {
     expect(comboLabel(["mod", "shift", "enter"], true)).toBe("⇧⌘↩");
     expect(comboLabel(["mod", "shift", "enter"], false)).toBe(
       "Ctrl+Shift+Enter",

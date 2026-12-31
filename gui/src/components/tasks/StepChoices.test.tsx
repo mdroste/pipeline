@@ -55,15 +55,15 @@ function Editor({ step, at }: { step: Step; at: StepPlace | null }) {
   );
 }
 
-it("picks a check by name from the conversation's project", async () => {
+it("picks a command by name from the conversation’s project", async () => {
   render(
     <Editor
-      step={{ id: "c", label: "Run a check", kind: "check", profileId: "" }}
+      step={{ id: "c", label: "Run a command", kind: "check", profileId: "" }}
       at={place}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: /^Run a check/ }));
-  const field = await screen.findByRole("combobox", { name: "Check" });
+  fireEvent.click(screen.getByRole("button", { name: /^Run a command/ }));
+  const field = await screen.findByRole("combobox", { name: "Command" });
   await vi.waitFor(() => expect(field).toBeEnabled());
   expect(optionNames(field)).toEqual(["Rebuild tables", "Rebuild figures"]);
   await choose(field, /^Rebuild tables/);
@@ -74,16 +74,16 @@ it("picks a check by name from the conversation's project", async () => {
   expect(screen.queryByText("p1")).toBeNull();
 });
 
-it("says a check needs a project before one is chosen", () => {
+it("says a command needs a project before one is chosen", () => {
   render(
     <Editor
-      step={{ id: "c", label: "Run a check", kind: "check", profileId: "" }}
+      step={{ id: "c", label: "Run a command", kind: "check", profileId: "" }}
       at={null}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: /^Run a check/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Run a command/ }));
   expect(
-    screen.getByText("Choose a conversation in a project to see its checks."),
+    screen.getByText("Choose a conversation in a project to see its commands."),
   ).toBeVisible();
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
@@ -101,7 +101,7 @@ it("gives one step its own model and thinking, and takes them back", async () =>
   await choose(model, "Opus");
   await choose(screen.getByRole("combobox", { name: "Thinking" }), "High");
   expect(current.steps[0]).toMatchObject({ model: "opus", effort: "high" });
-  await choose(model, "The conversation's model");
+  await choose(model, "The conversation’s model");
   expect(current.steps[0]).not.toHaveProperty("model");
   expect(current.steps[0]).not.toHaveProperty("effort");
 });

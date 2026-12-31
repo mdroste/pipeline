@@ -4,6 +4,7 @@ import type { MapExhibit, ProjectMap } from "../../../lib/project-map/types";
 import type { FileLocation } from "../../../lib/fileLinks";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
 
 interface Use {
   output: string;
@@ -83,7 +84,7 @@ export default function ExhibitUses({
         if (!other.coverage.complete)
           partial.push(output + " was only partly read.");
       } catch (e) {
-        partial.push(output + " — " + workbenchErrorMessage(e));
+        partial.push(`${output}: ${workbenchErrorMessage(e)}`);
       }
       if (request !== token.current) return;
     }
@@ -96,7 +97,8 @@ export default function ExhibitUses({
       {[...uses, ...extra].map((u) => (
         <button
           key={u.output}
-          className="block map-mono text-left"
+          type="button"
+          className="map-path block text-left"
           onClick={() => onOpen(u.location)}
         >
           {u.output}
@@ -114,7 +116,7 @@ export default function ExhibitUses({
         </Button>
       )}
       {state === "done" && extra.length === 0 && (
-        <p className="text-ink-muted">No other outputs refer to this file.</p>
+        <EmptyState compact title="No other outputs refer to this file." />
       )}
       {notes.map((note) => (
         <p key={note} className="text-ink-muted">

@@ -23,3 +23,26 @@ it("keeps a closed panel in the page without reading as an open modal", () => {
     document.querySelector('[role="dialog"], [aria-modal="true"]'),
   ).toBeNull();
 });
+
+it("describes the dialog under its title and disables its actions while busy", () => {
+  const panel = (busy: boolean) => (
+    <OverviewDialog
+      title="Theory"
+      description="2 lemmas"
+      footer={<button>Save</button>}
+      open
+      busy={busy}
+      onClose={() => {}}
+    >
+      <p>Body</p>
+    </OverviewDialog>
+  );
+  const { rerender } = render(panel(false));
+  expect(
+    screen.getByRole("dialog", { name: "Theory" }),
+  ).toHaveAccessibleDescription("2 lemmas");
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  rerender(panel(true));
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Close panel" })).toBeEnabled();
+});

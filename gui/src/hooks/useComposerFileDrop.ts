@@ -68,7 +68,7 @@ export default function useComposerFileDrop({
     const attach = async (workspaceId: string, paths: string[]) => {
       const { sessionId, blocked, onBusy, onError } = latest.current;
       if (blocked || importing.current) {
-        notify("Wait for the current response or change to finish.", "info");
+        notify("Wait for the current answer or change to finish.", "info");
         return;
       }
       importing.current = true;
@@ -134,7 +134,7 @@ export default function useComposerFileDrop({
         onNeedsProject,
       } = latest.current;
       if (blocked || importing.current) {
-        notify("Wait for the current response or change to finish.", "info");
+        notify("Wait for the current answer or change to finish.", "info");
         return;
       }
       if (!workspaceId) {
@@ -177,11 +177,10 @@ export default function useComposerFileDrop({
         current.workspaceId === workspaceId &&
         current.sessionId === sessionId;
       if (attach) addContextObjectsWhenReady(workspaceId, sources);
-      if (sources.length)
+      // Attached files show above the message box, so only the others are said.
+      else if (sources.length)
         notify(
-          attach
-            ? `Added ${plural(sources.length, "file")} to this conversation.`
-            : `Added ${plural(sources.length, "file")} to the project.`,
+          `Added ${plural(sources.length, "file")} to the project.`,
           "success",
         );
       if (unreadable)

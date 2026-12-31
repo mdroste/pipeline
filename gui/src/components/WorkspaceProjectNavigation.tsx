@@ -5,7 +5,6 @@ import {
   workspaceSections,
   type WorkspaceDestination,
 } from "../lib/workspaceNavigation";
-import Tooltip from "../ui/Tooltip";
 
 export default function WorkspaceProjectNavigation({
   sections = workspaceSections,
@@ -29,27 +28,26 @@ export default function WorkspaceProjectNavigation({
       className="nav-slot nav-project-sections"
     >
       {sections.map((section) => (
-        <Tooltip key={section.id} label={section.description} side="right">
-          <button
-            type="button"
-            className="nav-child"
-            aria-label={
-              section.id === "reviews" && projectName
-                ? `Reviews · ${projectName}`
-                : undefined
-            }
-            disabled={disabled}
-            aria-current={
-              destination &&
-              workspaceDestinations[destination].section === section.id
-                ? "page"
-                : undefined
-            }
-            onClick={() => onNavigate(section.destination)}
-          >
-            <span className="nav-row-label">{section.label}</span>
-          </button>
-        </Tooltip>
+        <button
+          key={section.id}
+          type="button"
+          className="nav-child"
+          aria-label={
+            section.id === "reviews" && projectName
+              ? `Reviews · ${projectName}`
+              : undefined
+          }
+          disabled={disabled}
+          aria-current={
+            destination &&
+            workspaceDestinations[destination].section === section.id
+              ? "page"
+              : undefined
+          }
+          onClick={() => onNavigate(section.destination)}
+        >
+          <span className="nav-row-label">{section.label}</span>
+        </button>
       ))}
     </nav>
   );

@@ -16,7 +16,7 @@ export default class ResearchReaderBoundary extends Component<
         tone="error"
         role="alert"
         className="m-4"
-        title="Couldn't show this document."
+        title="Couldn’t show this document."
         action={
           <Button size="sm" onClick={() => this.setState({ failed: false })}>
             Retry

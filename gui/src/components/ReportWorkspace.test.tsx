@@ -188,7 +188,6 @@ describe("ReportWorkspace", () => {
     expect(
       screen.queryByRole("region", { name: "Report details" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/gpt-5\.6-sol/)).toBeVisible();
     expect(
       await screen.findByRole("heading", { name: "Referee Report" }),
     ).toBeVisible();
@@ -304,11 +303,11 @@ describe("ReportWorkspace", () => {
     );
 
     expect(
-      await screen.findByText("No final report was produced."),
+      await screen.findByText("This review has no final report."),
     ).toBeVisible();
     expect(
       screen.getByText(
-        /You can still read each reviewer’s full response in the saved outputs/i,
+        /You can still read each reviewer’s full response in Sources/i,
       ),
     ).toBeVisible();
     expect(
@@ -316,9 +315,7 @@ describe("ReportWorkspace", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText("Partial result")).toBeVisible();
 
-    await user.click(
-      screen.getByRole("button", { name: "Open saved outputs" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Open Sources" }));
     expect(screen.getByRole("tab", { name: "Sources" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -338,7 +335,7 @@ describe("ReportWorkspace", () => {
     expect(error.closest("ul")).toHaveClass("max-h-48", "overflow-auto");
   });
 
-  it("labels the run's recorded time as its start", async () => {
+  it("labels the run’s recorded time as its start", async () => {
     const user = userEvent.setup();
     render(<ReportWorkspace markdown="# Report" report={makeReport()} />);
     await user.click(await screen.findByRole("tab", { name: "Details" }));
@@ -348,19 +345,19 @@ describe("ReportWorkspace", () => {
   it("quarantines an apparent refusal in a historical report", async () => {
     render(
       <ReportWorkspace
-        markdown={"# Response\n\nI'm unable to provide the requested report."}
+        markdown={"# Response\n\nI’m unable to provide the requested report."}
         report={makeReport()}
       />,
     );
 
     expect(
-      await screen.findByText("No final report was produced."),
+      await screen.findByText("This review has no final report."),
     ).toBeVisible();
     expect(
       screen.getByText(/appears to have declined the review/i),
     ).toBeVisible();
     expect(
-      screen.queryByText("I'm unable to provide the requested report."),
+      screen.queryByText("I’m unable to provide the requested report."),
     ).not.toBeInTheDocument();
   });
 
@@ -368,9 +365,11 @@ describe("ReportWorkspace", () => {
     render(<ReportWorkspace markdown={"  \n\t"} report={makeReport()} />);
 
     expect(
-      await screen.findByText("No final report was produced."),
+      await screen.findByText("This review has no final report."),
     ).toBeVisible();
-    expect(screen.getByText(/report is empty/i)).toBeVisible();
+    expect(
+      screen.getByText("The saved responses are in Sources."),
+    ).toBeVisible();
   });
 
   it("keeps technical material behind the Sources tab", async () => {
@@ -551,13 +550,13 @@ describe("ReportWorkspace", () => {
     expect(screen.getByRole("radio", { name: "Wide" })).toBeChecked();
     expect(width).not.toBeChecked();
 
-    await user.click(screen.getByRole("button", { name: "Find in report" }));
+    await user.click(screen.getByRole("button", { name: "Find" }));
     expect(
       await screen.findByRole("textbox", { name: "Find in report" }),
     ).toHaveFocus();
   });
 
-  it("leaves out the report's own title and status line, which the header shows", async () => {
+  it("leaves out the report’s own title and status line, which the header shows", async () => {
     render(
       <ReportWorkspace
         markdown={
@@ -707,13 +706,13 @@ describe("ReportWorkspace", () => {
 
     render(<ReportWorkspace runId="broken_run" />);
 
-    expect(await screen.findByText(/Report limitations/)).toBeVisible();
+    expect(await screen.findByText("Limitations")).toBeVisible();
     expect(screen.getByRole("tab", { name: "Sources" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
     expect(
-      screen.queryByText("Could not open this report."),
+      screen.queryByText("Couldn’t open this report."),
     ).not.toBeInTheDocument();
     const preserved = await screen.findByRole("button", {
       name: "Technical · Codex",
@@ -875,7 +874,7 @@ describe("reports written since the quality ledger", () => {
     "<!-- PIPELINE RUN DETAILS END -->",
   ].join("\n");
 
-  it("keep the model's opening and every section, without run details", async () => {
+  it("keep the model’s opening and every section, without run details", async () => {
     render(<ReportWorkspace markdown={body} report={report(2)} />);
 
     expect(
@@ -896,7 +895,7 @@ describe("reports written since the quality ledger", () => {
           "",
           "---",
           "",
-          "I'll read the prompt first.",
+          "I’ll read the prompt first.",
           "",
           "## Findings",
           "",
@@ -943,7 +942,7 @@ describe("a report with no final text", () => {
       } as PipelineReport;
       render(<ReportWorkspace markdown={refusal} report={report} />);
 
-      await screen.findByText("No final report was produced.");
+      await screen.findByText("This review has no final report.");
       expect(screen.queryByText("Finished")).not.toBeInTheDocument();
       expect(screen.getByRole("banner")).toHaveTextContent("Partial result");
 

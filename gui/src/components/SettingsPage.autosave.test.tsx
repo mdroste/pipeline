@@ -166,7 +166,7 @@ describe("SettingsPage autosave", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t save settings: settings file is locked",
+      "Couldn’t save settings. settings file is locked",
     );
     await user.click(screen.getAllByRole("button", { name: "Retry" })[0]);
     await waitFor(() => expect(saveAttempts).toBe(2));
@@ -225,7 +225,7 @@ describe("SettingsPage autosave", () => {
     expect(await screen.findByText("Saved")).toBeInTheDocument();
   });
 
-  it("leaves the prompt about a pending save to the app's navigation guard", async () => {
+  it("leaves the prompt about a pending save to the app’s navigation guard", async () => {
     const user = userEvent.setup();
     mockLoad(makeSettings());
     const load = invoke.getMockImplementation()!;

@@ -34,6 +34,97 @@ fn turns_offer_bash_only_with_a_sandbox_root() {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_launcher_that_fails_inside_wsl_says_so() {
+    let start = |script: &str, record: std::path::PathBuf| {
+        let mut command = tokio::process::Command::new("/bin/sh");
+        command.arg("-c").arg(script).kill_on_drop(true);
+        let folders = transport::TurnFolders::stage(&mut [], None).unwrap();
+        let group = wsl::OwnedGroup::recorded_at(record);
+        transport::Process::attach(command, folders, None, Some(group)).unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let failing = "echo Traceback >&2; echo 'PermissionError: not permitted' >&2; exit 1";
+
+    let mut never = start(failing, folder.path().join("missing.json"));
+    let error = never.initialize(&[]).await.unwrap_err();
+    assert_eq!(
+        error,
+        "Pipeline could not start Claude Code inside WSL: PermissionError: not permitted"
+    );
+    never.stop().await;
+
+    // wsl.exe itself answers in UTF-16.
+    let refused = r"printf 'N\000o\000\r\000\n\000' >&2; exit 1";
+    let mut never = start(refused, folder.path().join("missing.json"));
+    let error = never.initialize(&[]).await.unwrap_err();
+    assert_eq!(error, "Pipeline could not start Claude Code inside WSL: No");
+    never.stop().await;
+
+    // Once the launcher has recorded its group, the failure is Claude Code's
+    // and nothing it wrote is repeated. The record names no process to stop.
+    let record = folder.path().join("wsl-group.json");
+    std::fs::write(&record, "{}").unwrap();
+    let mut started = start(failing, record);
+    let error = started.initialize(&[]).await.unwrap_err();
+    assert!(
+        !error.contains("WSL") && !error.contains("PermissionError"),
+        "{error}"
+    );
+    started.stop().await;
+}
+
+/// The system temporary folder stays readable to commands, so nothing Pipeline
+/// stages for itself may be there.
+#[test]
+fn commands_cannot_read_what_pipeline_stages() {
+    let sandbox = shell::sandbox(
+        std::path::Path::new("/research/project"),
+        &Default::default(),
+        false,
+    );
+    let denied: Vec<_> = sandbox["filesystem"]["denyRead"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| std::path::PathBuf::from(path.as_str().unwrap()))
+        .collect();
+    let refused = |path: &std::path::Path| denied.iter().any(|folder| path.starts_with(folder));
+
+    let mut args = ["--append-system-prompt", "Unpublished findings"].map(str::to_owned);
+    let turn = transport::TurnFolders::stage(&mut args, None).unwrap();
+    assert_eq!(args[0], "--append-system-prompt-file");
+    let instructions = std::path::PathBuf::from(&args[1]);
+    assert_eq!(
+        std::fs::read_to_string(&instructions).unwrap(),
+        "Unpublished findings"
+    );
+    assert!(refused(&instructions), "{}", instructions.display());
+
+    // A turn that may not write in its root starts in a folder of its own,
+    // which its commands can read and which holds nothing.
+    assert!(!refused(&turn.working), "{}", turn.working.display());
+    assert_eq!(std::fs::read_dir(&turn.working).unwrap().count(), 0);
+    let (private, working) = (turn.private.path().to_owned(), turn.working.clone());
+    drop(turn);
+    assert!(!private.exists() && !working.exists());
+
+    let root = tempfile::tempdir().unwrap();
+    let turn = transport::TurnFolders::stage(&mut [], Some(root.path())).unwrap();
+    assert_eq!(turn.working, root.path());
+    drop(turn);
+    assert!(root.path().exists());
+
+    for staged in [
+        crate::private_temp::dir("pipeline_run_inputs_").unwrap(),
+        crate::private_temp::dir("pipeline_step_context_").unwrap(),
+    ] {
+        assert!(refused(staged.path()), "{}", staged.path().display());
+    }
+    assert!(refused(&crate::private_temp::kept().unwrap()));
+}
+
 #[test]
 fn shell_sandbox_is_read_only_offline_and_fails_closed() {
     let root = std::path::Path::new("/research/project");
@@ -229,7 +320,7 @@ fn private_folder_turns_are_told_to_work_there() {
         + 1];
     assert!(prompt.contains("starts in this conversation's private working folder"));
     assert!(prompt.contains(&root.display().to_string()));
-    assert!(!prompt.contains("File edits need Allow edits access"));
+    assert!(!prompt.contains("File edits need File changes allowed"));
     let sandbox = shell::sandbox(&root, &effective.capabilities, false);
     assert_eq!(
         sandbox["filesystem"]["allowWrite"][0],

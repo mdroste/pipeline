@@ -57,7 +57,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-it("marks Pangram's passages in the paper and leaves human text alone", () => {
+it("marks Pangram’s passages in the paper and leaves human text alone", () => {
   render(<PangramReader report={report} />);
   expect(passage("The findings underscore its role.")).toHaveClass(
     "is-generated",
@@ -70,7 +70,7 @@ it("marks Pangram's passages in the paper and leaves human text alone", () => {
   ).toBeInTheDocument();
 });
 
-it("lists each section's two shares, and what wasn't checked", () => {
+it("lists each section’s two shares, and what wasn’t checked", () => {
   render(<PangramReader report={report} />);
   const contents = within(
     screen.getByRole("navigation", { name: "Table of contents" }),

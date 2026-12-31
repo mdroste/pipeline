@@ -1,9 +1,6 @@
 /* Findings: a quiet list of dense rows. On a wide report the list sits beside
    the selected finding; on a narrow one a row opens in place. The only accent
    is the selection indicator. */
-.finding-toolbar .ui-input {
-  min-height: var(--ui-control-height-sm);
-}
 .finding-list {
   display: flex;
   flex-direction: column;
@@ -31,7 +28,7 @@
 .finding-row-number {
   padding-top: 0.0625rem;
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   font-variant-numeric: tabular-nums;
   color: var(--ui-muted);
 }
@@ -52,7 +49,7 @@
   display: block;
   overflow-wrap: anywhere;
   font-size: var(--ui-text-body);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   color: var(--ui-text);
 }
 .finding-row-meta {
@@ -104,7 +101,7 @@
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-radius-xs);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   text-align: center;
   color: var(--ui-text);
 }

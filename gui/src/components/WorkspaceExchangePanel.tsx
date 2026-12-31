@@ -12,7 +12,17 @@ import { releaseClient } from "../lib/workbench/releaseClient";
 import { projectClient, type ProjectHome } from "../lib/projectClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { dateTimeLabel } from "../lib/time";
-import { Button, Checkbox, EmptyState, Notice, Select, TextField } from "../ui";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Fold,
+  Notice,
+  SectionHeading,
+  Select,
+  TextField,
+  Well,
+} from "../ui";
 import type {
   DraftWorkflow,
   ExchangeConflict,
@@ -23,10 +33,11 @@ import type {
   ExchangeTarget,
   RecipeRun,
 } from "../lib/workbench/releaseTypes";
-import { formatBytes } from "../lib/format";
+import { formatBytes, plural } from "../lib/format";
 
+/** The record kinds a package can hold, in the words of their checkboxes. */
 const RECORD_KINDS: Array<[string, string]> = [
-  ["task", "Tasks"],
+  ["task", "Action items"],
   ["anchor", "Saved selections"],
   ["response", "Findings and referee responses"],
   ["theory", "Theory notes"],
@@ -57,6 +68,96 @@ const kindCounts = (counts: Record<string, number>) =>
     ([kind, n]) => `${KIND_COUNT_LABELS[kind] ?? "Other items"}: ${n}`,
   );
 const exportedAt = (value: string) => dateTimeLabel(value) || value;
+
+/** What a package includes besides record kinds. */
+type Extra =
+  | "includeNotes"
+  | "includeSources"
+  | "includeLedger"
+  | "allPapers"
+  | "includeCompiledPdfs"
+  | "allCompletedRuns";
+const EXTRA_LABELS: Record<Extra, string> = {
+  includeNotes: "Research notes",
+  includeSources: "Sources",
+  includeLedger: "Claims and evidence",
+  allPapers: "All papers",
+  includeCompiledPdfs: "Paper files",
+  allCompletedRuns: "All completed runs",
+};
+/** Every item, in the few groups most researchers choose from. */
+const GROUPS: Array<{ label: string; extras: Extra[]; kinds: string[] }> = [
+  {
+    label: "Notes and sources",
+    extras: ["includeNotes", "includeSources", "includeLedger"],
+    kinds: [
+      "literature",
+      "bibliography",
+      "anchor",
+      "task",
+      "theory",
+      "check",
+      "direction",
+    ],
+  },
+  {
+    label: "Papers and reviews",
+    extras: ["allPapers", "includeCompiledPdfs"],
+    kinds: ["response"],
+  },
+  {
+    label: "Results",
+    extras: ["allCompletedRuns"],
+    kinds: ["experiment", "specification", "binding", "series", "build"],
+  },
+  { label: "Edits", extras: [], kinds: ["checkpoint", "application"] },
+];
+const RECORD_KIND_LABELS = new Map(RECORD_KINDS);
+
+/** What an import did, in a sentence for each count that isn't zero. */
+function importSummary(
+  report: {
+    new: number;
+    remapped: number;
+    updated: number;
+    identical: number;
+    conflicts: number;
+    blobs: number;
+  },
+  into: string,
+) {
+  const added = report.new + report.remapped;
+  return (
+    [
+      (added || into) && `Imported ${plural(added, "new item")}${into}.`,
+      report.updated && `Updated ${plural(report.updated, "item")}.`,
+      report.identical &&
+        `Skipped ${plural(report.identical, "identical item")}.`,
+      report.conflicts && `${plural(report.conflicts, "conflict")} to review.`,
+      report.blobs && `Saved ${plural(report.blobs, "file")}.`,
+    ]
+      .filter(Boolean)
+      .join(" ") || "Nothing new to import."
+  );
+}
+
+/** What an import would do, leaving out what it wouldn't. */
+function importOutlook(preview: ExchangeImportPreview) {
+  return (
+    [
+      preview.new && `${preview.new} new`,
+      preview.updated &&
+        `${preview.updated} updated (changed only by the sender)`,
+      preview.remapped &&
+        `${preview.remapped} kept separate from another copy here`,
+      preview.identical && `${preview.identical} identical (skipped)`,
+      preview.conflicts.length &&
+        `${plural(preview.conflicts.length, "conflict")} to review, with your versions kept`,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Nothing to import."
+  );
+}
 const DEFAULT_KINDS = [
   "task",
   "anchor",
@@ -90,12 +191,13 @@ export default function WorkspaceExchangePanel({
 }: Props) {
   const syncs = !!useDropboxSync().status?.config?.enabled;
   const [kinds, setKinds] = useState<string[]>(DEFAULT_KINDS);
-  const [includeNotes, setIncludeNotes] = useState(true);
-  const [includeSources, setIncludeSources] = useState(true);
-  const [includeLedger, setIncludeLedger] = useState(true);
-  const [includePdfs, setIncludePdfs] = useState(true);
-  const [allPapers, setAllPapers] = useState(true);
-  const [allExecutions, setAllExecutions] = useState(false);
+  const [extras, setExtras] = useState<Extra[]>([
+    "includeNotes",
+    "includeSources",
+    "includeLedger",
+    "includeCompiledPdfs",
+    "allPapers",
+  ]);
   const [preview, setPreview] = useState<ExchangePreview | null>(null);
   const [inspection, setInspection] = useState<ExchangeInspection | null>(null);
   const [targetKind, setTargetKind] = useState<
@@ -127,12 +229,18 @@ export default function WorkspaceExchangePanel({
     project: { id: string; name: string } | null = null,
   ) => setStatusLine({ notice: text, importedProject: project });
   // A preview describes one selection; any change to it clears the preview.
-  const choose =
-    <T,>(set: (value: T) => void) =>
-    (value: T) => {
-      set(value);
-      setPreview(null);
+  const include = (
+    items: { extras?: Extra[]; kinds?: string[] },
+    on: boolean,
+  ) => {
+    const change = <T,>(list: T[], chosen: T[] = []) => {
+      const rest = list.filter((item) => !chosen.includes(item));
+      return on ? [...rest, ...chosen] : rest;
     };
+    setExtras((old) => change(old, items.extras));
+    setKinds((old) => change(old, items.kinds));
+    setPreview(null);
+  };
 
   // Run choices and a draft built from them belong to one conversation.
   useEffect(() => {
@@ -177,13 +285,13 @@ export default function WorkspaceExchangePanel({
   }, [workspaceId, sessionId, onError]);
 
   const selection: ExchangeSelection = {
-    includeNotes,
+    includeNotes: extras.includes("includeNotes"),
     recordKinds: kinds,
-    allPapers,
-    allCompletedRuns: allExecutions,
-    includeSources,
-    includeLedger,
-    includeCompiledPdfs: includePdfs,
+    allPapers: extras.includes("allPapers"),
+    allCompletedRuns: extras.includes("allCompletedRuns"),
+    includeSources: extras.includes("includeSources"),
+    includeLedger: extras.includes("includeLedger"),
+    includeCompiledPdfs: extras.includes("includeCompiledPdfs"),
   };
   const toggle = (
     list: string[],
@@ -209,56 +317,62 @@ export default function WorkspaceExchangePanel({
   return (
     <div className="space-y-5">
       <section>
-        <h3 className="ui-section-label">
-          Project exchange (coauthor package)
-        </h3>
-        <p className="mt-1 text-xs text-ink-muted">
+        <SectionHeading level={3} look="label">
+          Share project
+        </SectionHeading>
+        <p className="mt-1 text-ui-meta text-ink-muted">
           Share selected research and the supporting files it needs in a{" "}
           <code>.pwex</code> package. It excludes conversations, sign-in
-          details, command profiles, and raw input data.
+          details, saved commands, and raw input data.
         </p>
-        <div className="mt-2 grid grid-cols-2 gap-1 text-xs md:grid-cols-3">
-          {RECORD_KINDS.map(([key, label]) => (
-            <Checkbox
-              key={key}
-              label={label}
-              checked={kinds.includes(key)}
-              onChange={(checked) =>
-                toggle(kinds, choose(setKinds), key, checked)
-              }
-            />
-          ))}
-          <Checkbox
-            label="Research notes"
-            checked={includeNotes}
-            onChange={choose(setIncludeNotes)}
-          />
-          <Checkbox
-            label="Sources"
-            checked={includeSources}
-            onChange={choose(setIncludeSources)}
-          />
-          <Checkbox
-            label="Claims and evidence"
-            checked={includeLedger}
-            onChange={choose(setIncludeLedger)}
-          />
-          <Checkbox
-            label="All papers"
-            checked={allPapers}
-            onChange={choose(setAllPapers)}
-          />
-          <Checkbox
-            label="All completed runs"
-            checked={allExecutions}
-            onChange={choose(setAllExecutions)}
-          />
-          <Checkbox
-            label="Paper files"
-            checked={includePdfs}
-            onChange={choose(setIncludePdfs)}
-          />
+        <div className="mt-3 grid grid-cols-2 gap-1 text-ui-meta">
+          {GROUPS.map((group) => {
+            const chosen =
+              group.extras.filter((key) => extras.includes(key)).length +
+              group.kinds.filter((key) => kinds.includes(key)).length;
+            const all = group.extras.length + group.kinds.length;
+            return (
+              <Checkbox
+                key={group.label}
+                label={group.label}
+                checked={chosen === all}
+                indeterminate={chosen > 0 && chosen < all}
+                onChange={(checked) => include(group, checked)}
+              />
+            );
+          })}
         </div>
+        <Fold title="Choose individual items" className="mt-2">
+          {GROUPS.map((group) => (
+            <div
+              key={group.label}
+              role="group"
+              aria-label={`Items in ${group.label}`}
+            >
+              <SectionHeading level={4} look="label">
+                {group.label}
+              </SectionHeading>
+              <div className="mt-1 grid grid-cols-2 gap-1 text-ui-meta md:grid-cols-3">
+                {group.extras.map((key) => (
+                  <Checkbox
+                    key={key}
+                    label={EXTRA_LABELS[key]}
+                    checked={extras.includes(key)}
+                    onChange={(checked) => include({ extras: [key] }, checked)}
+                  />
+                ))}
+                {group.kinds.map((key) => (
+                  <Checkbox
+                    key={key}
+                    label={RECORD_KIND_LABELS.get(key)}
+                    checked={kinds.includes(key)}
+                    onChange={(checked) => include({ kinds: [key] }, checked)}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </Fold>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -283,9 +397,7 @@ export default function WorkspaceExchangePanel({
               onAction(async () => {
                 const path = await save({
                   defaultPath: "project-exchange.pwex",
-                  filters: [
-                    { name: "Project exchange package", extensions: ["pwex"] },
-                  ],
+                  filters: [{ name: "Shared project", extensions: ["pwex"] }],
                 });
                 if (!path) return;
                 const report = await releaseClient.exportProjectExchange(
@@ -294,7 +406,7 @@ export default function WorkspaceExchangePanel({
                   selection,
                 );
                 setNotice(
-                  `Exported ${report.objectCount} records and ${report.blobCount} files (${formatBytes(report.bytes)}) to ${displayPath(report.path)}.`,
+                  `Exported ${plural(report.objectCount, "record")} and ${plural(report.blobCount, "file")} (${formatBytes(report.bytes)}) to ${displayPath(report.path)}.`,
                 );
               })
             }
@@ -303,10 +415,11 @@ export default function WorkspaceExchangePanel({
           </Button>
         </div>
         {preview && (
-          <div className="mt-2 rounded border p-2 text-xs">
+          <Well className="mt-2 text-ui-meta">
             <p>
-              {preview.objects.length} records including linked material ·{" "}
-              {preview.blobCount} files, {formatBytes(preview.blobBytes)}
+              {plural(preview.objects.length, "record")} including linked
+              material · {plural(preview.blobCount, "file")},{" "}
+              {formatBytes(preview.blobBytes)}
             </p>
             <ul className="mt-1 list-inside list-disc text-ink-muted">
               {kindCounts(
@@ -320,8 +433,8 @@ export default function WorkspaceExchangePanel({
             </ul>
             {preview.externalReferences.length > 0 && (
               <Notice tone="warning" className="mt-2">
-                {preview.externalReferences.length} referenced items are not
-                included: raw data, missing files, or files above the size
+                {plural(preview.externalReferences.length, "referenced item")}{" "}
+                not included: raw data, missing files, or files above the size
                 limit.
               </Notice>
             )}
@@ -330,7 +443,7 @@ export default function WorkspaceExchangePanel({
                 {l}
               </p>
             ))}
-          </div>
+          </Well>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button
@@ -340,9 +453,7 @@ export default function WorkspaceExchangePanel({
               onAction(async () => {
                 const path = await open({
                   multiple: false,
-                  filters: [
-                    { name: "Project exchange package", extensions: ["pwex"] },
-                  ],
+                  filters: [{ name: "Shared project", extensions: ["pwex"] }],
                 });
                 if (typeof path !== "string") return;
                 const i = await releaseClient.inspectProjectExchange(path);
@@ -367,13 +478,13 @@ export default function WorkspaceExchangePanel({
           </Button>
         </div>
         {inspection && (
-          <div className="mt-2 space-y-2 rounded border p-2 text-xs">
+          <Well className="mt-2 space-y-2 text-ui-meta">
             <p>
               “{inspection.workspaceName}” exported{" "}
               {exportedAt(inspection.createdAt)}
               {inspection.ownExport ? " from this computer" : ""} ·{" "}
               {kindCounts(inspection.counts).join(", ")} ·{" "}
-              {inspection.blobCount} stored file(s),{" "}
+              {plural(inspection.blobCount, "stored file")},{" "}
               {formatBytes(inspection.blobBytes)}
             </p>
             {inspection.workspaceRoot && (
@@ -396,7 +507,7 @@ export default function WorkspaceExchangePanel({
             ) : (inspection.sameProjectInto ?? []).includes(workspaceId) ? (
               <p className="text-ink-muted">
                 This package comes from the same project on another of the
-                sender's computers, which this project imported before, so it
+                sender’s computers, which this project imported before, so it
                 merges into it by default. Items changed on either side are
                 listed for review.
               </p>
@@ -514,7 +625,7 @@ export default function WorkspaceExchangePanel({
                         ? ` into “${target.name}”`
                         : "";
                     setNotice(
-                      `Imported ${report.new + report.remapped} new item(s)${into}; ${report.updated} updated; ${report.identical} identical; ${report.conflicts} conflict(s) recorded for review; ${report.blobs} file contents saved.`,
+                      importSummary(report, into),
                       target.kind === "newWorkspace"
                         ? { id: report.workspaceId, name: target.name }
                         : null,
@@ -539,15 +650,9 @@ export default function WorkspaceExchangePanel({
               </Button>
             </div>
             {importPreview && previewMatchesTarget && (
-              <p>
-                {importPreview.new} new · {importPreview.updated} updated
-                (changed only by the sender) · {importPreview.remapped} kept
-                separate from another copy here · {importPreview.identical}{" "}
-                identical (skipped) · {importPreview.conflicts.length}{" "}
-                conflict(s) will be recorded and local versions kept.
-              </p>
+              <p>{importOutlook(importPreview)}</p>
             )}
-          </div>
+          </Well>
         )}
         <WorkspaceExchangeConflicts
           workspaceId={workspaceId}
@@ -563,17 +668,17 @@ export default function WorkspaceExchangePanel({
       )}
 
       <section>
-        <h3 className="ui-section-label">
+        <SectionHeading level={3} look="label">
           Create a workflow from saved research steps
-        </h3>
-        <p className="mt-1 text-xs text-ink-muted">
-          Create a workflow from completed tasks and saved research procedures.
-          Save it, then import it in the workflow designer to check it and
-          preview a run. Complete any listed local analyses separately.
+        </SectionHeading>
+        <p className="mt-1 text-ui-meta text-ink-muted">
+          Create a workflow from completed action items and saved research
+          steps. Save it, then import it in the workflow designer to check it
+          and preview a run. Complete any listed local analyses separately.
         </p>
-        <div className="mt-2 grid gap-2 text-xs md:grid-cols-2">
+        <div className="mt-2 grid gap-2 text-ui-meta md:grid-cols-2">
           <div>
-            <p className="font-medium">Completed tasks</p>
+            <p className="font-medium">Completed action items</p>
             {completedTasks.map((t) => (
               <Checkbox
                 key={t.id}
@@ -585,7 +690,7 @@ export default function WorkspaceExchangePanel({
               />
             ))}
             {!completedTasks.length && (
-              <EmptyState compact title="No completed tasks yet." />
+              <EmptyState compact title="No completed action items yet." />
             )}
           </div>
           <div>
@@ -608,7 +713,7 @@ export default function WorkspaceExchangePanel({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <TextField
             hideLabel
-            label="Draft review name"
+            label="Workflow name"
             className="min-w-0"
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
@@ -630,7 +735,7 @@ export default function WorkspaceExchangePanel({
               )
             }
           >
-            Draft review
+            Draft workflow
           </Button>
           <Button
             size="sm"
@@ -644,7 +749,7 @@ export default function WorkspaceExchangePanel({
                 });
                 if (!saved) return;
                 setNotice(
-                  `Saved the draft review “${draft.name}”. Import it from Reviews → Workflow designer to check and preview it.`,
+                  `Saved the draft workflow “${draft.name}”. Import it from Reviews → Workflow designer to check and preview it.`,
                 );
               })
             }
@@ -653,10 +758,10 @@ export default function WorkspaceExchangePanel({
           </Button>
         </div>
         {draft && (
-          <div className="mt-2 rounded border p-2 text-xs">
+          <Well className="mt-2 text-ui-meta">
             <p>
-              {draft.name} · {draft.steps.length} drafted step
-              {draft.steps.length === 1 ? "" : "s"} plus consolidation
+              {draft.name} · {plural(draft.steps.length, "drafted step")} plus
+              consolidation
             </p>
             <ul className="list-inside list-disc">
               {draft.steps.map((s) => (
@@ -669,7 +774,7 @@ export default function WorkspaceExchangePanel({
               <Notice
                 tone="warning"
                 className="mt-2"
-                title="Complete these steps separately before running the review."
+                title="Complete these steps separately before running the workflow."
               >
                 <ul className="list-inside list-disc">
                   {draft.unsupported.map((u) => (
@@ -683,10 +788,10 @@ export default function WorkspaceExchangePanel({
                 {n}
               </p>
             ))}
-          </div>
+          </Well>
         )}
       </section>
-      <p role="status" className="text-xs">
+      <p role="status" className="text-ui-meta">
         {notice}
         {importedProject && (
           <>

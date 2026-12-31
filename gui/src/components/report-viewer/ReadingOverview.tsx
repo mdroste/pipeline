@@ -11,6 +11,7 @@ import {
   type ReadingSection,
 } from "../../lib/reading";
 import type { EditReading } from "../../lib/reviewTypes";
+import { plural } from "../../lib/format";
 import Button from "../../ui/Button";
 
 /** Passages of fewer words aren't judged (`MIN_WORDS` in v3/verdicts.rs). */
@@ -19,8 +20,6 @@ const MIN_WORDS = 40;
 /** "Sentences checked in 40 of the 177 paragraphs that read as AI. Not judged:
  *  82 passages under 40 words." and what got no answer. */
 function leftOut(reading: EditReading): string {
-  const passages = (count: number) =>
-    `${count} ${count === 1 ? "passage" : "passages"}`;
   const short = countVerdict(reading, "short");
   const unread = countVerdict(reading, "unread");
   // Only so many paragraphs go on to the reader of sentences.
@@ -29,8 +28,9 @@ function leftOut(reading: EditReading): string {
     sentences &&
       sentences.checked < sentences.ai &&
       `Sentences checked in ${sentences.checked} of the ${sentences.ai} paragraphs that read as AI.`,
-    short && `Not judged: ${passages(short)} under ${MIN_WORDS} words.`,
-    unread && `Not read: ${passages(unread)}.`,
+    short &&
+      `Not judged: ${plural(short, "passage")} under ${MIN_WORDS} words.`,
+    unread && `Not read: ${plural(unread, "passage")}.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -42,7 +42,7 @@ export function readingTotal(reading: EditReading): string {
   const ai = countVerdict(reading, "ai");
   const judged = ai + countVerdict(reading, "clear");
   if (!judged) return "No paragraph could be judged.";
-  return `${ai} of ${judged} ${judged === 1 ? "paragraph" : "paragraphs"} ${ai === 1 ? "reads" : "read"} as AI.`;
+  return `${ai} of ${plural(judged, "paragraph")} ${ai === 1 ? "reads" : "read"} as AI.`;
 }
 
 export default function ReadingOverview({
@@ -71,14 +71,20 @@ export default function ReadingOverview({
   return (
     <div className="reading-overview">
       {sections.length > 0 && (
-        <table className="reading-table">
+        <table className="ui-table reading-table">
           <thead>
             <tr>
               <th scope="col">Section</th>
-              <th scope="col">Reads as AI</th>
-              <th scope="col">Sentences to edit</th>
-              <th scope="col">No clear signs</th>
-              <th scope="col">Decided</th>
+              {[
+                "Reads as AI",
+                "Sentences to edit",
+                "No clear signs",
+                "Decided",
+              ].map((name) => (
+                <th key={name} scope="col" className="num">
+                  {name}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -103,10 +109,10 @@ export default function ReadingOverview({
                       name
                     )}
                   </th>
-                  <td>{ai}</td>
-                  <td>{sentenceEdits(section)}</td>
-                  <td>{clear}</td>
-                  <td>
+                  <td className="num">{ai}</td>
+                  <td className="num">{sentenceEdits(section)}</td>
+                  <td className="num">{clear}</td>
+                  <td className="num">
                     {isRewriting(section, decisions)
                       ? "Rewriting"
                       : cards.filter((card) => isDecided(card, decisions))

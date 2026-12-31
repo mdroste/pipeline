@@ -1,17 +1,23 @@
-import { Icon } from "../../ui/icons";
-import Button from "../../ui/Button";
-import IconButton from "../../ui/IconButton";
-import Select from "../../ui/Select";
-import { memo, useId, useState } from "react";
+import { memo, useRef, useState } from "react";
 import {
   workflowProfileClient,
   type CalibrationDraft,
 } from "../../lib/workflowProfileClient";
 import type { InputSlot, VarSpec } from "../../lib/workflowTypes";
-import useDraftText from "../../hooks/useDraftText";
-import Dialog from "../../ui/Dialog";
-import Checkbox from "../../ui/Checkbox";
+import { plural } from "../../lib/format";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import useDraftText from "../../hooks/useDraftText";
+import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
+import Dialog from "../../ui/Dialog";
+import Fold from "../../ui/Fold";
+import IconButton from "../../ui/IconButton";
+import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
+import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
+import { Icon } from "../../ui/icons";
+import useShownWhenSet from "./useShownWhenSet";
 
 function CalibrateSection({
   onAppend,
@@ -25,7 +31,6 @@ function CalibrateSection({
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const textareaId = useId();
   const closeDraft = () => setDraft(null);
 
   const run = async () => {
@@ -43,19 +48,16 @@ function CalibrateSection({
   };
 
   return (
-    <div>
-      <label className="text-sm font-medium text-ink">
-        Calibrate from feedback
-      </label>
-      <p className="text-xs text-ink-muted mt-0.5 mb-2 leading-relaxed">
-        Use rejections saved in earlier reports to draft an instruction for the
-        synthesis step. Dismissing a project finding leaves review instructions
-        unchanged.
-      </p>
+    <div className="space-y-2">
+      <SectionHeading level={4}>Calibrate from feedback</SectionHeading>
       <Button size="sm" onClick={run} disabled={loading}>
         {loading ? "Drafting…" : "Draft from my rejected findings"}
       </Button>
-      {error && <p className="text-xs text-danger mt-1.5">{error}</p>}
+      {error && (
+        <Notice variant="inline" tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
 
       <Dialog
         open={draft !== null}
@@ -65,18 +67,13 @@ function CalibrateSection({
         description={
           draft && (
             <>
-              From {draft.rejected_count} rejected issue
-              {draft.rejected_count === 1 ? "" : "s"}. Will be appended to step{" "}
-              <span className="font-medium">{draft.target_label}</span>. Edit
-              before applying.
+              From {plural(draft.rejected_count, "rejected finding")}. Goes at
+              the end of the prompt for “{draft.target_label}”.
             </>
           )
         }
         footer={
           <>
-            <p className="mr-auto text-ui-meta text-ink-muted">
-              Save the workflow to keep this change.
-            </p>
             <Button onClick={closeDraft}>Cancel</Button>
             <Button
               variant="primary"
@@ -87,21 +84,19 @@ function CalibrateSection({
               }}
               disabled={!text.trim()}
             >
-              Append &amp; keep
+              Add to prompt
             </Button>
           </>
         }
       >
-        <label htmlFor={textareaId} className="sr-only">
-          Calibration instruction
-        </label>
-        <textarea
-          id={textareaId}
+        <TextField
+          label="Calibration instruction"
+          hideLabel
+          multiline
           data-autofocus
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(event) => setText(event.target.value)}
           rows={6}
-          className="ui-input w-full"
         />
       </Dialog>
     </div>
@@ -115,19 +110,45 @@ function CommaListInput({
   values,
   parse,
   onCommit,
-  ...inputProps
+  ...field
 }: {
   values: string[];
   parse: (item: string) => string;
   onCommit: (values: string[]) => void;
-  "aria-label": string;
-  placeholder: string;
-  className: string;
+  label: string;
+  hideLabel?: boolean;
+  placeholder?: string;
 }) {
   const draft = useDraftText(values.join(", "), (text) =>
     onCommit(text.split(",").map(parse).filter(Boolean)),
   );
-  return <input {...inputProps} {...draft} />;
+  return <TextField {...field} {...draft} />;
+}
+
+/** A number that can be left empty. It commits on blur or Enter, and only when
+ *  its text changed, so a stored value is never rounded by being shown. */
+function OptionalNumber({
+  value,
+  onCommit,
+  ...field
+}: {
+  value: string;
+  onCommit: (value: number | undefined) => void;
+  label: string;
+  hideLabel?: boolean;
+  step?: "any";
+  className?: string;
+}) {
+  const element = useRef<HTMLInputElement>(null);
+  const draft = useDraftText(value, (text) => {
+    if (element.current?.validity.badInput) return;
+    if (!text.trim()) return onCommit(undefined);
+    const parsed = Number(text);
+    if (Number.isFinite(parsed)) onCommit(Math.max(0, parsed));
+  });
+  return (
+    <TextField {...field} ref={element} type="number" min={0} {...draft} />
+  );
 }
 
 /** `${prefix}1`, `${prefix}2`, … : the first one no other row uses. */
@@ -138,69 +159,210 @@ function unusedKey(prefix: string, keys: string[]) {
 }
 
 /**
- * A key field that commits on blur or Enter, so a half-typed key never
- * renames anything. A blank key or one another row uses is refused.
+ * A name field that commits on blur or Enter, so a half-typed name never
+ * renames anything. A blank name or one another row uses is refused.
  */
 function KeyInput({
+  label,
   value,
   others,
   onCommit,
-  ...inputProps
 }: {
+  label: string;
   value: string;
   others: string[];
   onCommit: (key: string) => void;
-  "aria-label": string;
-  className: string;
 }) {
   const [error, setError] = useState("");
-  const errorId = useId();
   const draft = useDraftText(
     value,
     (key) => {
-      if (!key) setError("Enter a key.");
+      if (!key) setError("Enter a name.");
       else if (others.includes(key)) setError(`“${key}” is already used.`);
       else onCommit(key);
     },
     { normalize: (text) => text.replace(/[^a-zA-Z0-9_]/g, "") },
   );
   return (
-    <>
-      <input
-        {...inputProps}
-        {...draft}
-        onChange={(event) => {
-          setError("");
-          draft.onChange(event);
-        }}
-        placeholder="key"
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-      />
-      {error && (
-        <span id={errorId} role="alert" className="text-ui-meta text-danger">
-          {error}
-        </span>
-      )}
-    </>
+    <TextField
+      label={label}
+      hideLabel
+      inputClassName="font-mono"
+      error={error && <span role="alert">{error}</span>}
+      {...draft}
+      onChange={(event) => {
+        setError("");
+        draft.onChange(event);
+      }}
+    />
   );
 }
 
 const trimItem = (item: string) => item.trim();
 const extensionItem = (item: string) =>
   item.trim().toLowerCase().replace(/^\./, "");
+/** Sizes are stored in bytes and entered in MB, 1000 × 1000 as in Finder. */
+const MB = 1_000_000;
+
+/** The remove button that ends each row of both tables. */
+function RemoveCell({
+  label,
+  className,
+  onRemove,
+}: {
+  label: string;
+  className: string;
+  onRemove: () => void;
+}) {
+  return (
+    <td className={`w-10 ${className}`}>
+      <IconButton size="sm" onClick={onRemove} label={label}>
+        <Icon name="close" />
+      </IconButton>
+    </td>
+  );
+}
 
 // --- Extra named inputs (profile-level) ---
 //
 // Additional inputs beyond the primary one; each is extracted at run time and
-// available for selection by each step. When text is selected, {input:key}
+// available for selection by each step. When text is selected, {input:name}
 // resolves to the step-private staged path.
+
+const SENSITIVITY = [
+  { value: "", label: "Internal" },
+  { value: "public", label: "Public" },
+  { value: "confidential", label: "Confidential" },
+  { value: "secret", label: "Secret" },
+];
+
+function ExtraInputRow({
+  slot,
+  number,
+  others,
+  advanced,
+  onUpdate,
+  onRemove,
+}: {
+  slot: InputSlot;
+  number: number;
+  others: string[];
+  advanced: boolean;
+  onUpdate: (patch: Partial<InputSlot>) => void;
+  onRemove: () => void;
+}) {
+  const name = slot.label || slot.key || String(number);
+  // An empty value means internal; a saved "internal" reads the same.
+  const sensitivity =
+    slot.sensitivity === "internal" ? "" : (slot.sensitivity ?? "");
+  const showsSensitivity = useShownWhenSet(
+    advanced,
+    sensitivity !== "",
+    slot.key,
+  );
+  const cell = `align-middle ${showsSensitivity ? "border-b-0" : ""}`;
+  return (
+    <>
+      <tr>
+        <td className={`w-36 ${cell}`}>
+          <KeyInput
+            label={`Extra input ${number} name`}
+            value={slot.key}
+            others={others}
+            onCommit={(key) => onUpdate({ key })}
+          />
+        </td>
+        <td className={cell}>
+          <TextField
+            label={`Extra input ${number} label`}
+            hideLabel
+            value={slot.label ?? ""}
+            onChange={(event) => onUpdate({ label: event.target.value })}
+          />
+        </td>
+        <td className={`w-32 ${cell}`}>
+          <Select
+            label={`Extra input ${number} kind`}
+            className="w-full"
+            value={slot.mode ?? "document"}
+            onChange={(mode) => onUpdate({ mode })}
+            options={[
+              { value: "document", label: "Document" },
+              { value: "folder", label: "Folder" },
+            ]}
+          />
+        </td>
+        <td className={cell}>
+          <CommaListInput
+            label={`File types for ${name}`}
+            hideLabel
+            values={slot.extensions ?? []}
+            parse={extensionItem}
+            onCommit={(extensions) => onUpdate({ extensions })}
+            placeholder="pdf, docx"
+          />
+        </td>
+        <td className={`w-32 ${cell}`}>
+          <OptionalNumber
+            label={`Largest size for ${name}, in MB`}
+            hideLabel
+            step="any"
+            value={slot.max_bytes ? String(slot.max_bytes / MB) : ""}
+            onCommit={(size) =>
+              onUpdate({ max_bytes: Math.round((size ?? 0) * MB) })
+            }
+          />
+        </td>
+        <td className={`w-20 ${cell}`}>
+          <Checkbox
+            label={`Require extra input ${name}`}
+            hideLabel
+            checked={!!slot.required}
+            onChange={(required) => onUpdate({ required })}
+          />
+        </td>
+        <RemoveCell
+          label={`Remove extra input ${name}`}
+          className={cell}
+          onRemove={onRemove}
+        />
+      </tr>
+      {showsSensitivity && (
+        <tr>
+          <td colSpan={7} className="py-0">
+            <Fold
+              variant="row"
+              title="Sensitivity"
+              detail={
+                SENSITIVITY.find((level) => level.value === sensitivity)?.label
+              }
+            >
+              <Select
+                size="sm"
+                label={`Sensitivity for ${name}`}
+                className="w-48"
+                value={sensitivity}
+                onChange={(next) =>
+                  onUpdate({ sensitivity: next as InputSlot["sensitivity"] })
+                }
+                options={SENSITIVITY}
+              />
+            </Fold>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
 
 function ExtraInputsEditor({
   slots,
+  advanced = true,
   onChange,
 }: {
   slots: InputSlot[];
+  /** The editor's detail level. */
+  advanced?: boolean;
   onChange: (s: InputSlot[]) => void;
 }) {
   const update = (i: number, patch: Partial<InputSlot>) =>
@@ -220,104 +382,49 @@ function ExtraInputsEditor({
       },
     ]);
 
-  const inputClass =
-    "py-1 px-2 border border-line-strong rounded text-xs text-ink bg-raised";
-
   return (
-    <div>
-      <label className="block text-ui-label font-medium text-ink mb-1">
-        Extra inputs
-      </label>
-      <p className="text-ui-meta text-ink-muted mb-2 leading-relaxed">
-        Give a rubric, response letter or prior report its own field in New
-        review. Each step can read the source, its text at{" "}
-        <code className="font-mono">{"{input:key}"}</code>, or both. For
-        background files that vary by review, use Optional documents in New
-        review.
-      </p>
-      <div className="space-y-2">
-        {slots.map((s, i) => (
-          <div
-            key={i}
-            className="flex flex-wrap items-center gap-1.5 p-2 border border-line rounded"
-          >
-            <KeyInput
-              aria-label={`Extra input ${i + 1} key`}
-              value={s.key}
-              others={slots.filter((_, j) => j !== i).map((o) => o.key)}
-              onCommit={(key) => update(i, { key })}
-              className={`${inputClass} w-24 font-mono`}
-            />
-            <input
-              aria-label={`Extra input ${i + 1} label`}
-              value={s.label ?? ""}
-              onChange={(e) => update(i, { label: e.target.value })}
-              placeholder="label"
-              className={`${inputClass} flex-1 min-w-[6rem]`}
-            />
-            <Select
-              size="sm"
-              label={`Extra input ${i + 1} mode`}
-              value={s.mode ?? "document"}
-              onChange={(mode) => update(i, { mode })}
-              options={[
-                { value: "document", label: "document" },
-                { value: "folder", label: "folder" },
-              ]}
-            />
-            <Checkbox
-              label="Required"
-              aria-label={`Require extra input ${s.label || s.key || i + 1}`}
-              checked={!!s.required}
-              onChange={(checked) => update(i, { required: checked })}
-            />
-            <CommaListInput
-              aria-label={`Allowed extensions for ${s.label || s.key || i + 1}`}
-              values={s.extensions ?? []}
-              parse={extensionItem}
-              onCommit={(extensions) => update(i, { extensions })}
-              placeholder="extensions: pdf, docx"
-              className={`${inputClass} min-w-[10rem] flex-1`}
-            />
-            <input
-              type="number"
-              min={0}
-              aria-label={`Maximum bytes for ${s.label || s.key || i + 1}`}
-              value={s.max_bytes || ""}
-              onChange={(e) =>
-                update(i, { max_bytes: Number(e.target.value) || 0 })
-              }
-              placeholder="max bytes"
-              className={`${inputClass} w-28`}
-            />
-            <Select
-              size="sm"
-              label={`Sensitivity for ${s.label || s.key || i + 1}`}
-              value={s.sensitivity ?? ""}
-              onChange={(sensitivity) =>
-                update(i, {
-                  sensitivity: sensitivity as InputSlot["sensitivity"],
-                })
-              }
-              options={[
-                { value: "", label: "internal" },
-                { value: "public", label: "public" },
-                { value: "confidential", label: "confidential" },
-                { value: "secret", label: "secret" },
-              ]}
-            />
-            <IconButton
-              type="button"
-              onClick={() => remove(i)}
-              label={`Remove extra input ${s.label || s.key || i + 1}`}
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
-        ))}
+    <div className="space-y-2">
+      <div className="space-y-1">
+        <SectionHeading level={4}>Extra inputs</SectionHeading>
+        <p className="text-ui-meta text-ink-muted">
+          Each gets its own field in New review. Prompts read its text as{" "}
+          <code className="font-mono">{"{input:name}"}</code>.
+        </p>
       </div>
-      <Button size="sm" onClick={add} className="mt-2">
-        <Icon name="plus" className="h-3.5 w-3.5" />
+      {slots.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="ui-table min-w-[42rem]" aria-label="Extra inputs">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Label</th>
+                <th scope="col">Kind</th>
+                <th scope="col">File types</th>
+                <th scope="col">Largest size (MB)</th>
+                <th scope="col">Required</th>
+                <th scope="col">
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {slots.map((slot, i) => (
+                <ExtraInputRow
+                  key={i}
+                  slot={slot}
+                  number={i + 1}
+                  others={slots.filter((_, j) => j !== i).map((o) => o.key)}
+                  advanced={advanced}
+                  onUpdate={(patch) => update(i, patch)}
+                  onRemove={() => remove(i)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Button size="sm" onClick={add}>
+        <Icon name="plus" />
         Add input
       </Button>
     </div>
@@ -327,13 +434,163 @@ function ExtraInputsEditor({
 // --- Run-time variables (profile-level) ---
 //
 // Declared variables turn a profile into a template: the Run action prompts for
-// values, and steps reference them as {var:key}.
+// values, and steps reference them as {var:name}.
+
+/** "At least 2 characters, a pattern", or nothing when any answer is fine. */
+function checksDetail(validation: VarSpec["validation"]): string {
+  const { min_length: min, max_length: max, pattern } = validation ?? {};
+  const parts = [
+    min != null && `at least ${plural(min, "character")}`,
+    max != null && `at most ${plural(max, "character")}`,
+    pattern && "a pattern",
+  ].filter(Boolean);
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function OptionRow({
+  option,
+  number,
+  others,
+  advanced,
+  onUpdate,
+  onRemove,
+}: {
+  option: VarSpec;
+  number: number;
+  others: string[];
+  advanced: boolean;
+  onUpdate: (patch: Partial<VarSpec>) => void;
+  onRemove: () => void;
+}) {
+  const name = option.label || option.key || String(number);
+  const checks = checksDetail(option.validation);
+  const showsChecks = useShownWhenSet(advanced, checks !== "", option.key);
+  const choices = option.kind === "choice";
+  const cell = `align-middle ${showsChecks || choices ? "border-b-0" : ""}`;
+  const validate = (patch: VarSpec["validation"]) =>
+    onUpdate({ validation: { ...option.validation, ...patch } });
+  return (
+    <>
+      <tr>
+        <td className={`w-36 ${cell}`}>
+          <KeyInput
+            label={`Option ${number} name`}
+            value={option.key}
+            others={others}
+            onCommit={(key) => onUpdate({ key })}
+          />
+        </td>
+        <td className={cell}>
+          <TextField
+            label={`Option ${number} label`}
+            hideLabel
+            value={option.label ?? ""}
+            onChange={(event) => onUpdate({ label: event.target.value })}
+          />
+        </td>
+        <td className={`w-28 ${cell}`}>
+          <Select
+            label={`Option ${number} kind`}
+            className="w-full"
+            value={option.kind ?? "text"}
+            onChange={(kind) => onUpdate({ kind })}
+            options={[
+              { value: "text", label: "Text" },
+              { value: "choice", label: "Choice" },
+              { value: "file", label: "File" },
+            ]}
+          />
+        </td>
+        <td className={cell}>
+          <TextField
+            label={`Option ${number} default`}
+            hideLabel
+            value={option.default ?? ""}
+            onChange={(event) => onUpdate({ default: event.target.value })}
+          />
+        </td>
+        <td className={`w-20 ${cell}`}>
+          <Checkbox
+            label={`Require option ${name}`}
+            hideLabel
+            checked={!!option.required}
+            onChange={(required) => onUpdate({ required })}
+          />
+        </td>
+        <td className={`w-20 ${cell}`}>
+          <Checkbox
+            label={`Keep option ${name} secret`}
+            hideLabel
+            checked={!!option.secret}
+            disabled={option.kind === "file"}
+            onChange={(secret) => onUpdate({ secret })}
+          />
+        </td>
+        <RemoveCell
+          label={`Remove option ${name}`}
+          className={cell}
+          onRemove={onRemove}
+        />
+      </tr>
+      {(showsChecks || choices) && (
+        <tr>
+          <td colSpan={7} className="pt-0">
+            {choices && (
+              <CommaListInput
+                label={`Choices for ${name}, separated by commas`}
+                values={option.choices ?? []}
+                parse={trimItem}
+                onCommit={(next) => onUpdate({ choices: next })}
+              />
+            )}
+            {showsChecks && (
+              <Fold
+                variant="row"
+                title="Length and pattern"
+                detail={checks || "Any answer"}
+              >
+                <div className="grid grid-cols-[8rem_8rem_1fr] gap-3">
+                  <OptionalNumber
+                    label="Shortest"
+                    value={String(option.validation?.min_length ?? "")}
+                    onCommit={(length) =>
+                      validate({ min_length: length && Math.round(length) })
+                    }
+                  />
+                  <OptionalNumber
+                    label="Longest"
+                    value={String(option.validation?.max_length ?? "")}
+                    onCommit={(length) =>
+                      validate({ max_length: length && Math.round(length) })
+                    }
+                  />
+                  <TextField
+                    label="Pattern (regular expression)"
+                    inputClassName="font-mono"
+                    value={option.validation?.pattern ?? ""}
+                    onChange={(event) =>
+                      validate({ pattern: event.target.value })
+                    }
+                  />
+                </div>
+              </Fold>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
 
 function VariablesEditor({
   variables,
+  advanced = true,
   onChange,
 }: {
   variables: VarSpec[];
+  /** The editor's detail level. */
+  advanced?: boolean;
   onChange: (v: VarSpec[]) => void;
 }) {
   const update = (i: number, patch: Partial<VarSpec>) =>
@@ -353,145 +610,56 @@ function VariablesEditor({
       },
     ]);
 
-  const inputClass =
-    "py-1 px-2 border border-line-strong rounded text-xs text-ink bg-raised";
-
   return (
-    <div>
-      <label className="text-sm font-medium text-ink">Variables</label>
-      <p className="text-xs text-ink-muted mt-0.5 mb-2">
-        Values Start review asks for, substituted into prompts as{" "}
-        <code className="font-mono">{"{var:key}"}</code>.
-      </p>
-      <div className="space-y-2">
-        {variables.map((v, i) => (
-          <div
-            key={i}
-            className="flex flex-wrap items-center gap-1.5 p-2 border border-line rounded"
-          >
-            <KeyInput
-              aria-label={`Variable ${i + 1} key`}
-              value={v.key}
-              others={variables.filter((_, j) => j !== i).map((o) => o.key)}
-              onCommit={(key) => update(i, { key })}
-              className={`${inputClass} w-24 font-mono`}
-            />
-            <input
-              aria-label={`Variable ${i + 1} label`}
-              value={v.label ?? ""}
-              onChange={(e) => update(i, { label: e.target.value })}
-              placeholder="label"
-              className={`${inputClass} flex-1 min-w-[6rem]`}
-            />
-            <Select
-              size="sm"
-              label={`Variable ${i + 1} type`}
-              value={v.kind ?? "text"}
-              onChange={(kind) => update(i, { kind })}
-              options={[
-                { value: "text", label: "text" },
-                { value: "choice", label: "choice" },
-                { value: "file", label: "file" },
-              ]}
-            />
-            <input
-              aria-label={`Variable ${i + 1} default`}
-              value={v.default ?? ""}
-              onChange={(e) => update(i, { default: e.target.value })}
-              placeholder="default"
-              className={`${inputClass} w-24`}
-            />
-            <Checkbox
-              label="Required"
-              checked={!!v.required}
-              onChange={(checked) => update(i, { required: checked })}
-            />
-            <Checkbox
-              label="Secret"
-              checked={!!v.secret}
-              disabled={v.kind === "file"}
-              onChange={(checked) => update(i, { secret: checked })}
-            />
-            <IconButton
-              type="button"
-              onClick={() => remove(i)}
-              label={`Remove variable ${v.label || v.key || i + 1}`}
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-            {v.kind === "choice" && (
-              <CommaListInput
-                aria-label={`Variable ${v.label || v.key || i + 1} choices`}
-                values={v.choices ?? []}
-                parse={trimItem}
-                onCommit={(choices) => update(i, { choices })}
-                placeholder="choices, comma-separated"
-                className={`${inputClass} w-full`}
-              />
-            )}
-            <div className="grid w-full grid-cols-[6rem_6rem_1fr] gap-1.5">
-              <input
-                type="number"
-                min={0}
-                aria-label={`Minimum length for ${v.label || v.key || i + 1}`}
-                value={v.validation?.min_length ?? ""}
-                onChange={(e) =>
-                  update(i, {
-                    validation: {
-                      ...v.validation,
-                      min_length:
-                        e.target.value === ""
-                          ? undefined
-                          : Number(e.target.value),
-                    },
-                  })
-                }
-                placeholder="min length"
-                className={inputClass}
-              />
-              <input
-                type="number"
-                min={0}
-                aria-label={`Maximum length for ${v.label || v.key || i + 1}`}
-                value={v.validation?.max_length ?? ""}
-                onChange={(e) =>
-                  update(i, {
-                    validation: {
-                      ...v.validation,
-                      max_length:
-                        e.target.value === ""
-                          ? undefined
-                          : Number(e.target.value),
-                    },
-                  })
-                }
-                placeholder="max length"
-                className={inputClass}
-              />
-              <input
-                aria-label={`Validation pattern for ${v.label || v.key || i + 1}`}
-                value={v.validation?.pattern ?? ""}
-                onChange={(e) =>
-                  update(i, {
-                    validation: { ...v.validation, pattern: e.target.value },
-                  })
-                }
-                placeholder="optional regular expression"
-                className={`${inputClass} font-mono`}
-              />
-            </div>
-          </div>
-        ))}
+    <div className="space-y-2">
+      <div className="space-y-1">
+        <SectionHeading level={4}>Review options</SectionHeading>
+        <p className="text-ui-meta text-ink-muted">
+          Asked for before a review starts. Prompts read each one as{" "}
+          <code className="font-mono">{"{var:name}"}</code>.
+        </p>
       </div>
-      <Button size="sm" onClick={add} className="mt-2">
-        <Icon name="plus" className="h-3.5 w-3.5" />
-        Add variable
+      {variables.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="ui-table min-w-[42rem]" aria-label="Review options">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Label</th>
+                <th scope="col">Kind</th>
+                <th scope="col">Default</th>
+                <th scope="col">Required</th>
+                <th scope="col">Secret</th>
+                <th scope="col">
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {variables.map((option, i) => (
+                <OptionRow
+                  key={i}
+                  option={option}
+                  number={i + 1}
+                  others={variables
+                    .filter((_, j) => j !== i)
+                    .map((other) => other.key)}
+                  advanced={advanced}
+                  onUpdate={(patch) => update(i, patch)}
+                  onRemove={() => remove(i)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Button size="sm" onClick={add}>
+        <Icon name="plus" />
+        Add option
       </Button>
     </div>
   );
 }
-
-// --- Artifact access and advanced execution rules ---
 
 export const MemoizedCalibrateSection = memo(CalibrateSection);
 export const MemoizedExtraInputsEditor = memo(ExtraInputsEditor);

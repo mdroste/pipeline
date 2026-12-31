@@ -3,7 +3,9 @@
 //!
 //! The App Server process starts lazily and serves every run, so calls never
 //! compete for one credential home. It stops after five minutes without use and
-//! the next call starts it again.
+//! the next call starts it again. If it closes during a review, the next call
+//! replaces it, but never while a call or its cleanup still holds the old one.
+//! Threads kept for later calls end with it and are loaded again.
 //! Each call submits exactly one turn on a thread of its own, unless it corrects
 //! a rejected answer: then it continues the finished thread that wrote the answer
 //! (`attempt.rs`). Reviewers who start from the same material fork the thread that
@@ -27,6 +29,7 @@ mod web;
 pub(crate) use attempt::KeptThread;
 pub use connection::{shutdown, workflow_codex_connection_status};
 pub use invocation::call_codex;
+pub(crate) use invocation::TIMED_OUT;
 pub(crate) use shared::SharedThreads;
 
 #[cfg(test)]

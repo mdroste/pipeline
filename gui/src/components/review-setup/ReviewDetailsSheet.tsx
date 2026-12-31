@@ -1,37 +1,38 @@
 import type { ReviewLaunchSummary } from "../../hooks/app/useReviewLaunch";
 import RunPreview from "../RunPreview";
 import ReviewWorkflowSteps from "./ReviewWorkflowSteps";
+import { Fact, Facts } from "../../ui/Facts";
 import Sheet from "../../ui/Sheet";
 import Spinner from "../../ui/Spinner";
 import Notice from "../../ui/Notice";
 import Button from "../../ui/Button";
 
-/** Review details: the side sheet behind New review's "Details". With a
- *  prepared plan it lists what will run, what each step reads, the providers
- *  and the estimate, and offers the start; before that it shows the workflow's
- *  steps and what is still needed. */
+/** Review details: the side sheet behind New review's "Details". It lists the
+ *  steps and what each reads throughout. A prepared review adds the estimate,
+ *  the models and providers, and the start; before that it says what is still
+ *  needed. */
 export default function ReviewDetailsSheet({
   summary,
-  designName,
+  workflowName,
   reason,
   queued,
   busy,
   error,
   refreshKey,
-  inputMode,
-  hasInput,
   onConfigure,
+  onLimits,
+  onPrivacy,
 }: {
   summary: ReviewLaunchSummary;
-  designName: string | null;
+  workflowName: string | null;
   reason: string | null;
   queued: boolean;
   busy: boolean;
   error?: string | null;
   refreshKey: number;
-  inputMode: string;
-  hasInput: boolean;
   onConfigure: (stageId?: string) => void;
+  onLimits?: () => void;
+  onPrivacy: () => void;
 }) {
   const prepared = summary.prepared;
   const estimate = summary.estimate;
@@ -48,7 +49,7 @@ export default function ReviewDetailsSheet({
         <RunPreview
           busy={busy}
           error={error}
-          designName={designName ?? undefined}
+          workflowName={workflowName ?? undefined}
           authorNote={prepared.snapshot.authorNote}
           matchWriting={
             prepared.snapshot.matchWriting === true &&
@@ -68,6 +69,9 @@ export default function ReviewDetailsSheet({
           queued={queued}
           confirmReasons={summary.confirming ? summary.confirmReasons : []}
           onCancel={summary.onCloseDetails}
+          onLimits={onLimits}
+          onPrivacy={onPrivacy}
+          onConfigure={onConfigure}
           onRun={summary.onStartPrepared}
         />
       ) : (
@@ -84,7 +88,7 @@ export default function ReviewDetailsSheet({
                 </Button>
               }
             >
-              A connection this review needs isn't ready.
+              A connection this review needs isn’t ready.
             </Notice>
           ) : estimate?.status === "failed" ? (
             <Notice
@@ -95,7 +99,7 @@ export default function ReviewDetailsSheet({
                 </Button>
               }
             >
-              Couldn't estimate this review. {estimate.message}
+              Couldn’t estimate this review. {estimate.message}
             </Notice>
           ) : (
             <p className="text-ui-label text-ink-muted">
@@ -103,19 +107,19 @@ export default function ReviewDetailsSheet({
                 "The estimate and what will be sent appear here once the review is prepared. Start review prepares it and asks you to confirm."}
             </p>
           )}
-          {designName && (
-            <p className="text-ui-label">
-              <span className="text-ink-muted">Workflow · </span>
-              {designName}
-            </p>
+          {workflowName && (
+            <Facts>
+              <Fact label="Workflow">{workflowName}</Fact>
+            </Facts>
           )}
           <ReviewWorkflowSteps
             refreshKey={refreshKey}
-            inputMode={inputMode}
-            hasInput={hasInput}
             disabled={busy}
             onConfigure={onConfigure}
           />
+          <Button size="sm" variant="link" disabled={busy} onClick={onPrivacy}>
+            Data and privacy
+          </Button>
         </div>
       )}
     </Sheet>

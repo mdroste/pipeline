@@ -351,7 +351,7 @@ fn rebuildable_pages(dir: &Path, manifest: &RunManifest) -> Option<RebuildablePa
     });
     for candidate in candidates {
         let pdf = dir.join(&candidate.rel_path);
-        let first = tempfile::tempdir().ok()?;
+        let first = crate::private_temp::dir("pipeline-page-").ok()?;
         let Ok(page) = crate::pipeline::extract::render_retained_pdf_page(&pdf, first.path(), 1)
         else {
             continue;
@@ -359,7 +359,7 @@ fn rebuildable_pages(dir: &Path, manifest: &RunManifest) -> Option<RebuildablePa
         if read_plain(&page).as_ref() != Some(&stored_pages[0]) {
             continue;
         }
-        let all = tempfile::tempdir().ok()?;
+        let all = crate::private_temp::dir("pipeline-pages-").ok()?;
         let Ok(rendered) =
             crate::pipeline::extract::render_retained_pdf_pages(&pdf, all.path(), count)
         else {

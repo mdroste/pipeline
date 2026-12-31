@@ -1,7 +1,7 @@
-// Overview's short summary of response coverage: referee comments with no
-// reply first, each a way into the Responses view, which holds the full list
-// and the replies. Read from the response records and the edits applied for
-// them; nothing here is typed in.
+// Overview's short summary of response coverage, shown while a referee
+// comment has no reply: those first, each a way into the Responses view, which
+// holds the full list and the replies. Read from the response records and the
+// edits applied for them; nothing here is typed in.
 
 import {
   COVERAGE_LABEL,
@@ -22,7 +22,7 @@ export default function OverviewResponses({
   onAction: (action: OverviewAction) => void;
 }) {
   const { rows, unanswered } = coverage;
-  if (!rows.length) return null;
+  if (!unanswered) return null;
   const addressed = rows.filter((row) => row.state === "addressed").length;
   // Comments with no reply first, then in the referee's order.
   const shown = [
@@ -40,9 +40,7 @@ export default function OverviewResponses({
     <OverviewSection
       title="Responses"
       label="Response coverage"
-      meta={`${addressed} of ${rows.length} addressed${
-        unanswered ? ` · ${unanswered} with no reply` : ""
-      }`}
+      meta={`${addressed} of ${rows.length} addressed · ${unanswered} with no reply`}
       seeAll={{ label: "All responses", onClick: () => open() }}
       className="map-responses"
     >

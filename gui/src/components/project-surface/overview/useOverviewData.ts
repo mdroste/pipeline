@@ -299,7 +299,7 @@ export function useOverviewData(props: OverviewProps) {
       if (!embeddedDialogs) saveAttentionPreferences(workspaceId, next);
       setPreferences(next);
     } catch {
-      props.reportError("Couldn't save the priority.");
+      props.reportError("Couldn’t save the priority.");
     }
   };
   const acknowledge = () => {
@@ -311,7 +311,7 @@ export function useOverviewData(props: OverviewProps) {
       );
       return true;
     } catch {
-      props.reportError("Couldn't mark these changes seen.");
+      props.reportError("Couldn’t mark these changes seen.");
       return false;
     }
   };

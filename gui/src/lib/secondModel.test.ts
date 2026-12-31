@@ -18,7 +18,7 @@ import type {
   TranscriptItem,
 } from "./workbench/sessionTypes";
 
-it("reads the second model only when it differs from the conversation's own", () => {
+it("reads the second model only when it differs from the conversation’s own", () => {
   expect(secondModel({ secondModel: { runtime: "claude" } })).toBe("claude");
   expect(
     secondModel({ runtime: "claude", secondModel: { runtime: "codex" } }),
@@ -127,7 +127,7 @@ it("shows a second opinion without the request that asked for it", () => {
   );
 });
 
-it("keeps the second model's model and thinking only once they are chosen", () => {
+it("keeps the second model’s model and thinking only once they are chosen", () => {
   expect(
     secondModelSetting({
       secondModel: { runtime: "claude", model: "opus", effort: "high" },
@@ -177,7 +177,7 @@ it("names every answer by its model family, as the native history does", () => {
   expect(assistantLabel(undefined)).toBe("ChatGPT");
   // Connections stay apart where they are choices.
   expect(secondModelChoices("codex").map((choice) => choice.label)).toContain(
-    "Claude Code (API)",
+    "Claude Code with Console billing",
   );
   expect(answerModel({ model: " opus " })).toBe("opus");
   expect(answerModel({ runtime: "codex" })).toBe("");

@@ -2,12 +2,13 @@
 //!
 //! A replication package can hold gigabytes of data, so a folder is copied
 //! selectively where a document is copied whole. The copy leaves out hidden
-//! entries, generated folders, symlinks, and special files, and whatever does
-//! not fit: any file over the per-file cap, then the
-//! largest files until the rest meet the file count and total size limits, so
-//! code and documentation survive next to large data. Nothing here fails a
-//! run: everything left out is recorded beside the copy, where the inventory,
-//! the quality notes, and the replication check read it.
+//! entries, generated folders, installed packages, symlinks, and special
+//! files, and whatever does not fit: any file over the per-file cap, then
+//! files past the count and total size limits. Code and documentation are
+//! kept first, and the smallest files first within each kind, so both survive
+//! next to large data and next to thousands of small files. Nothing here
+//! fails a run: everything left out is recorded beside the copy, where the
+//! inventory, the quality notes, and the replication check read it.
 //!
 //! `commands::reuse_artifacts` performs the copy from this plan.
 
@@ -20,12 +21,50 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const CODE_EXTENSIONS: &[&str] = &[
+    "do", "ado", "r", "rmd", "qmd", "py", "ipynb", "m", "jl", "sh", "sas", "sps", "mod", "inc",
+];
+
+/// Whether the file at `path` is code. The copy keeps code first, and the
+/// replication check reads the same files.
+pub(crate) fn is_code(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            CODE_EXTENSIONS
+                .iter()
+                .any(|code| extension.eq_ignore_ascii_case(code))
+        })
+}
+
 /// Generated folders a copy leaves out. The inventory and fan-out globs skip
 /// the same list, so they cover exactly what the copy holds. A package's own
 /// code often lives in `build`, `dist`, or `target`, so those stay, and the
 /// size limits bound them like any other folder.
 pub(crate) const GENERATED_DIRS: &[&str] =
     &[".git", "node_modules", "__pycache__", ".venv", "venv"];
+
+/// What `python -m venv` and the tools like it write into the folder they are
+/// given. The names differ between platforms only in case.
+const VENV_ENTRIES: &[&str] = &[
+    "pyvenv.cfg",
+    "bin",
+    "scripts",
+    "lib",
+    "lib64",
+    "include",
+    "share",
+    "etc",
+];
+
+/// Documentation, LaTeX, and program files the replication check does not
+/// read. Kept after code and before data. Text and PDF files are not here: a
+/// package can hold thousands of logs, draws, or plots in them.
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "rst", "docx", "tex", "sty", "cls", "bib", "mata", "sql", "c", "h", "cpp",
+    "hpp", "f", "f90", "java", "bat", "ps1",
+];
 
 /// Recorded at the root of a copy that left something out. Hidden, so fan-out
 /// and inventories never treat it as package content, and no selected folder
@@ -56,12 +95,17 @@ pub(crate) struct OmittedFile {
 /// Everything a folder copy left out.
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FolderOmissions {
-    /// Files over a size limit, largest first. Bounded, so the record stays
-    /// small however many files a folder holds.
+    /// Files past a size or count limit: code first, then the largest.
+    /// Bounded, so the record stays small however many files a folder holds.
     pub(crate) too_large: Vec<OmittedFile>,
     pub(crate) too_large_count: usize,
     pub(crate) too_large_bytes: u64,
-    /// Generated folders such as `.git` and `node_modules`.
+    /// How many of them are code. Written only when there are any, so records
+    /// without this field read and fingerprint as before.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) too_large_code: usize,
+    /// Generated folders such as `.git` and `node_modules`, and folders of
+    /// installed packages.
     pub(crate) folders: Vec<String>,
     pub(crate) folder_count: usize,
     pub(crate) hidden: usize,
@@ -72,6 +116,10 @@ pub(crate) struct FolderOmissions {
     pub(crate) incomplete: bool,
     /// This copy's file limit, when it was lower than usual and cost files.
     pub(crate) shared_file_limit: Option<usize>,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// One folder's planned copy: root-relative files, and what stays behind.
@@ -93,9 +141,47 @@ pub(crate) fn plan_folder_copy(
     plan_within(root, max_files, MAX_INVENTORY_ENTRIES, stop)
 }
 
+/// What a limit costs last: 0 for code and for the README that says how to
+/// run it, 1 for other documentation, and 2 for everything else.
+pub(super) fn keep_order(path: &str) -> u8 {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if is_code(path) || name.to_ascii_lowercase().starts_with("readme") {
+        return 0;
+    }
+    let documents = DOCUMENT_EXTENSIONS
+        .iter()
+        .any(|extension| super::ext_eq(Path::new(name), extension));
+    if documents {
+        1
+    } else {
+        2
+    }
+}
+
+/// Whether `relative`, which holds `entries`, came from a package manager. An
+/// installed Python or R environment holds thousands of code files that are
+/// not the package's own, under any folder name.
+fn holds_installed_packages(relative: &Path, entries: &[fs::DirEntry]) -> bool {
+    if relative.ends_with("site-packages") || relative.ends_with("renv/library") {
+        return true;
+    }
+    let names = || entries.iter().map(fs::DirEntry::file_name);
+    names().any(|name| name == "conda-meta")
+        || (names().any(|name| name == "pyvenv.cfg")
+            // An environment made inside a folder of scripts does not take
+            // the scripts with it. Its packages are in `site-packages`.
+            && names().all(|name| {
+                let name = name.to_string_lossy();
+                name.starts_with('.')
+                    || VENV_ENTRIES
+                        .iter()
+                        .any(|known| name.eq_ignore_ascii_case(known))
+            }))
+}
+
 /// A directory's listing, cut off at `limit` entries. One directory can hold
 /// millions, so this runs before anything collects or sorts them.
-fn read_listing<T>(
+pub(super) fn read_listing<T>(
     listing: impl Iterator<Item = T>,
     limit: usize,
     stop: &impl Fn() -> bool,
@@ -117,7 +203,7 @@ fn plan_within(
     stop: impl Fn() -> bool,
 ) -> Result<FolderPlan, String> {
     let mut omissions = FolderOmissions::default();
-    let mut candidates: Vec<(u64, PathBuf)> = Vec::new();
+    let mut candidates: Vec<(u8, u64, PathBuf)> = Vec::new();
     let mut stack = vec![PathBuf::new()];
     let mut examined_entries = 0usize;
     let mut examined_dirs = 0usize;
@@ -146,6 +232,11 @@ fn plan_within(
         // One past what is left, so a scan that reaches the limit knows it did.
         let room = max_entries.saturating_sub(examined_entries) + 1;
         let mut entries = read_listing(entries.flatten(), room, &stop)?;
+        // The folder selected is what the researcher wants read, whatever it is.
+        if !relative.as_os_str().is_empty() && holds_installed_packages(&relative, &entries) {
+            omissions.record_folder(&relative);
+            continue;
+        }
         entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             if stop() {
@@ -174,7 +265,9 @@ fn plan_within(
                 stack.push(path);
             } else if file_type.is_file() {
                 match entry.metadata() {
-                    Ok(metadata) => candidates.push((metadata.len(), path)),
+                    Ok(metadata) => {
+                        candidates.push((keep_order(&display_path(&path)), metadata.len(), path));
+                    }
                     Err(_) => omissions.unreadable += 1,
                 }
             } else {
@@ -183,15 +276,16 @@ fn plan_within(
         }
     }
 
-    // Smallest first: a limit then costs a package its largest files, never
-    // its code and documentation.
+    // Code and documentation first, so that no number of small data files
+    // costs a package its code. Then smallest first, so that a size limit
+    // costs it the fewest files.
     candidates.sort();
     let mut plan = FolderPlan {
         omissions,
         ..Default::default()
     };
     let mut left_out = Vec::new();
-    for (bytes, path) in candidates {
+    for (_, bytes, path) in candidates {
         if bytes <= MAX_FOLDER_COPY_FILE_BYTES
             && plan.files.len() < max_files
             && plan.bytes.saturating_add(bytes) <= MAX_FOLDER_COPY_BYTES
@@ -199,10 +293,12 @@ fn plan_within(
             plan.bytes += bytes;
             plan.files.push(path);
         } else {
-            left_out.push((bytes, path));
+            let code = is_code(&display_path(&path));
+            left_out.push((code, bytes, path));
         }
     }
-    for (bytes, path) in left_out.iter().rev() {
+    left_out.sort();
+    for (_, bytes, path) in left_out.iter().rev() {
         plan.omissions.record_too_large(path, *bytes);
     }
     if plan.omissions.too_large_count > 0 && max_files < MAX_FOLDER_COPY_FILES {
@@ -242,11 +338,12 @@ impl FolderPlan {
         let total = self.bytes.saturating_add(omissions.too_large_bytes);
         let files = self.files.len() + omissions.too_large_count;
         Some(format!(
-            "{name} holds {} in {}. {} {} will be left out. Their names and sizes are listed, but the review can't open them.",
+            "{name} holds {} in {}. {} {} will be left out{}. Their names and sizes are listed, but the review can't open them.",
             size_label(total),
             count_label(files, "file"),
             copy_limits(omissions.file_limit()),
             omissions.too_large_label(),
+            omissions.code_label(),
         ))
     }
 }
@@ -309,6 +406,7 @@ impl FolderOmissions {
         self.too_large_count += 1;
         self.too_large_bytes = self.too_large_bytes.saturating_add(bytes);
         let path = display_path(path);
+        self.too_large_code += usize::from(is_code(&path));
         if self.too_large.len() < MAX_INVENTORY_FILES && path.len() <= MAX_LISTED_PATH_BYTES {
             self.too_large.push(OmittedFile { path, bytes });
         }
@@ -324,6 +422,15 @@ impl FolderOmissions {
             count_label(self.too_large_count, "file"),
             size_label(self.too_large_bytes)
         )
+    }
+
+    /// Follows a count of files left out. A review that can't open the code
+    /// is a different matter from one that can't open the data.
+    fn code_label(&self) -> String {
+        match self.too_large_code {
+            0 => String::new(),
+            count => format!(", including {}", count_label(count, "code file")),
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -346,8 +453,9 @@ impl FolderOmissions {
                 examples.push_str(&format!(", and {} more", thousands(others)));
             }
             notes.push(format!(
-                "{} left out of the review's copy of this folder. {} Their names and sizes are listed, but they can't be opened: {examples}.",
+                "{} left out of the review's copy of this folder{}. {} Their names and sizes are listed, but they can't be opened: {examples}.",
                 self.too_large_label(),
+                self.code_label(),
                 copy_limits(self.file_limit()),
             ));
         }
@@ -508,6 +616,121 @@ mod tests {
 
         assert_eq!(plan.files.len(), MAX_INVENTORY_FILES);
         assert_eq!(plan.omissions.too_large_count, 3);
+    }
+
+    #[test]
+    fn thousands_of_small_data_files_do_not_cost_a_package_its_code() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("draws")).unwrap();
+        for index in 0..(MAX_FOLDER_COPY_FILES + 100) {
+            fs::write(dir.path().join(format!("draws/{index:05}.csv")), "1").unwrap();
+        }
+        sparse(&dir.path().join("code/main.do"), 10 * 1024);
+        sparse(&dir.path().join("README.pdf"), 90 * 1024);
+        sparse(&dir.path().join("paper/paper.tex"), 80 * 1024);
+
+        let plan = plan_folder_copy(dir.path(), MAX_FOLDER_COPY_FILES, || false).unwrap();
+
+        assert_eq!(plan.files.len(), MAX_FOLDER_COPY_FILES);
+        for kept in ["code/main.do", "README.pdf", "paper/paper.tex"] {
+            assert!(plan.files.contains(&PathBuf::from(kept)), "{kept}");
+        }
+        assert_eq!(plan.omissions.too_large_count, 103);
+        assert_eq!(plan.omissions.too_large_code, 0);
+        let notice = plan.notice(dir.path()).unwrap();
+        assert!(!notice.contains("code file"), "{notice}");
+    }
+
+    #[test]
+    fn code_that_is_left_out_is_counted_and_named_first() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..4 {
+            sparse(
+                &dir.path().join(format!("code/{index}.do")),
+                1024 * (index + 1),
+            );
+        }
+        sparse(&dir.path().join("panel.dta"), 5 * MB);
+
+        let plan = plan_folder_copy(dir.path(), 2, || false).unwrap();
+
+        assert_eq!(
+            plan.files,
+            [PathBuf::from("code/0.do"), PathBuf::from("code/1.do")]
+        );
+        let listed: Vec<&str> = plan
+            .omissions
+            .too_large
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(listed, ["code/3.do", "code/2.do", "panel.dta"]);
+        for text in [
+            plan.notice(dir.path()).unwrap(),
+            plan.omissions.notes().remove(0),
+        ] {
+            assert!(text.contains(", including 2 code files."), "{text}");
+        }
+        // A record from before code was counted still reads, and a record with
+        // no code in it is written as it always was.
+        let mut record = serde_json::to_value(&plan.omissions).unwrap();
+        record.as_object_mut().unwrap().remove("too_large_code");
+        let earlier: FolderOmissions = serde_json::from_value(record.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&earlier).unwrap(), record);
+    }
+
+    #[test]
+    fn installed_packages_are_left_out_under_any_name_and_scripts_beside_them_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in [
+            "main.py",
+            // A virtual environment of its own, and one made among scripts.
+            "env/pyvenv.cfg",
+            "env/bin/activate_this.py",
+            "env/lib/python3.12/site-packages/numpy/core.py",
+            "code/pyvenv.cfg",
+            "code/estimate.py",
+            "code/Lib/site-packages/pandas/frame.py",
+            "tools/conda/conda-meta/history",
+            "tools/conda/lib/python3.12/os.py",
+            "renv/library/R-4.4/dplyr/R/dplyr.R",
+            "renv/activate.R",
+            "library/helpers.R",
+        ] {
+            sparse(&dir.path().join(file), 10);
+        }
+
+        let plan = plan_folder_copy(dir.path(), MAX_FOLDER_COPY_FILES, || false).unwrap();
+
+        let mut kept = plan.files.clone();
+        kept.sort();
+        assert_eq!(
+            kept,
+            [
+                "code/estimate.py",
+                "code/pyvenv.cfg",
+                "library/helpers.R",
+                "main.py",
+                "renv/activate.R",
+            ]
+            .map(PathBuf::from)
+        );
+        let mut folders = plan.omissions.folders.clone();
+        folders.sort();
+        assert_eq!(
+            folders,
+            [
+                "code/Lib/site-packages",
+                "env",
+                "renv/library",
+                "tools/conda"
+            ]
+        );
+        assert!(plan.notice(dir.path()).is_none());
+
+        // An environment that was itself selected is read like any folder.
+        let env = plan_folder_copy(&dir.path().join("env"), 10, || false).unwrap();
+        assert!(env.files.contains(&PathBuf::from("bin/activate_this.py")));
     }
 
     #[test]

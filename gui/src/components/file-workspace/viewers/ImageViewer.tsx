@@ -6,18 +6,22 @@ import type {
   ImagePreview,
 } from "../../../lib/fileWorkspaceClient";
 import { formatBytes } from "../../../lib/format";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { couldnt } from "../../../lib/workbenchError";
 import { copyImage } from "../../../lib/clipboard";
-import ReportIssueLink from "../../ReportIssueLink";
 import { notify } from "../../DialogService";
 import { ContextMenu, useContextMenu } from "../../../ui/ContextMenu";
-import { MenuGroups, MenuItem } from "../../../ui/Menu";
+import { MenuGroups, MenuItem, MenuLabel } from "../../../ui/Menu";
 import Notice from "../../../ui/Notice";
 import Spinner from "../../../ui/Spinner";
+import { ViewerToolbar } from "../PaneTools";
+import ZoomControls from "../ZoomControls";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 16;
 const clamp = (value: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+const percent = (scale: number) => `${Math.round(scale * 100)}%`;
+/** The fixed sizes in the zoom menu, beside Fit and Actual size. */
+const SIZES = [0.5, 0.75, 1.5, 2, 4];
 
 interface ImageProps {
   src: string;
@@ -68,35 +72,55 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
   if (failed)
     return (
       <Notice tone="error" role="alert" className="file-pane-notice">
-        Couldn't show this image. Reload it, or open it externally.
-        <ReportIssueLink />
+        Couldn’t show this image. Reload it, or open it externally.
       </Notice>
     );
   const width = natural ? natural.w * scale : undefined;
   const height = natural ? natural.h * scale : undefined;
   return (
     <div className="file-image">
-      <div className="file-toolbar" role="toolbar" aria-label="Image view">
-        <button aria-label="Zoom out" onClick={() => nudge(1 / 1.25)}>
-          −
-        </button>
-        <span aria-live="polite">{Math.round(scale * 100)}%</span>
-        <button aria-label="Zoom in" onClick={() => nudge(1.25)}>
-          +
-        </button>
-        <button aria-pressed={zoom === null} onClick={() => setZoom(null)}>
-          Fit
-        </button>
-        <button aria-pressed={zoom === 1} onClick={() => setZoom(1)}>
-          Actual size
-        </button>
-        <button onClick={rotate}>Rotate</button>
+      <ViewerToolbar
+        label="Image view"
+        menu={[
+          <MenuLabel>Image</MenuLabel>,
+          <MenuItem shortcut="R" onSelect={rotate}>
+            Rotate clockwise
+          </MenuItem>,
+        ]}
+      >
+        <ZoomControls
+          zoom={zoom === null ? `Fit · ${percent(scale)}` : percent(scale)}
+          menuLabel="Image zoom"
+          sizes={[
+            [
+              {
+                label: "Fit",
+                chosen: zoom === null,
+                choose: () => setZoom(null),
+              },
+              {
+                label: "Actual size",
+                chosen: zoom === 1,
+                choose: () => setZoom(1),
+              },
+            ],
+            SIZES.map((size) => ({
+              label: percent(size),
+              chosen: zoom === size,
+              choose: () => setZoom(size),
+            })),
+          ]}
+          onStep={(direction) => nudge(1.25 ** direction)}
+        />
+        <span className="sr-only" aria-live="polite">
+          {percent(scale)}
+        </span>
         <span className="file-image-facts">
           {natural ? `${natural.w} × ${natural.h} · ` : ""}
           {formatBytes(bytes)}
           {note ? ` · ${note}` : ""}
         </span>
-      </div>
+      </ViewerToolbar>
       <div
         ref={frame}
         className="file-image-frame"
@@ -193,7 +217,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
                 Actual size
               </MenuItem>,
               <MenuItem shortcut="R" onSelect={rotate}>
-                Rotate
+                Rotate clockwise
               </MenuItem>,
             ],
             [
@@ -205,7 +229,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
                       notify(
                         copied
                           ? "Copied image."
-                          : "Couldn't copy this image. Open it externally instead.",
+                          : "Couldn’t copy this image. Open it externally instead.",
                         copied ? "success" : "error",
                       ),
                     );
@@ -237,17 +261,13 @@ export function ConvertedImage({
     setPreview(null);
     setError("");
     if (!adapter.imagePreview) {
-      setError("This image type can't be shown here. Open it externally.");
+      setError("This image type can’t be shown here. Open it externally.");
       return;
     }
     adapter
       .imagePreview(file.path)
       .then((value) => live && setPreview(value))
-      .catch(
-        (e) =>
-          live &&
-          setError(`Couldn't show this image. ${workbenchErrorMessage(e)}`),
-      );
+      .catch((e) => live && setError(couldnt("show this image", e)));
     return () => {
       live = false;
     };
@@ -256,7 +276,6 @@ export function ConvertedImage({
     return (
       <Notice tone="error" role="alert" className="file-pane-notice">
         {error}
-        <ReportIssueLink />
       </Notice>
     );
   if (!preview) return <Spinner label="Converting image…" />;

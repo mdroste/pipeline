@@ -16,7 +16,7 @@ import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import Notice from "../../ui/Notice";
-import ReportIssueLink from "../ReportIssueLink";
+import TextField from "../../ui/TextField";
 import "./WaitingQuestions.css";
 
 /** A late answer renews the run deadline, never an elapsed group deadline. */
@@ -117,13 +117,20 @@ export default function WaitingQuestions({
       onBusy(false);
     }
   }
+  // Whichever comes first: the question's own timeout, the run's deadline
+  // (unless a late answer renews it), or a group's.
+  const answerBy = Math.min(
+    receipt.wakeAt ?? Infinity,
+    timing.late ? Infinity : run.deadlineAt,
+    timing.groupDeadline,
+  );
   // A sibling can temporarily block the entire run. Keep drafts mounted
   // through recovery, but do not display an action the store will reject.
   if (!timing.allowed) return null;
   return (
     <form
       className="task-questions"
-      aria-label="Pending input"
+      aria-label="Question from the automation"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -156,49 +163,43 @@ export default function WaitingQuestions({
           </>
         )}
       </div>
-      <label className="task-field">
-        {receipt.label}
-        <textarea
-          key={key}
-          ref={field}
-          className="ui-input"
-          aria-describedby={detailsId}
-          value={draft?.value ?? ""}
-          disabled={busy}
-          onChange={(e) =>
-            save({ value: e.target.value, operationId: crypto.randomUUID() })
-          }
-          rows={3}
-        />
-      </label>
-      <div className="task-muted" id={detailsId}>
-        {receipt.wakeAt != null && <>Timeout {taskTime(receipt.wakeAt)} · </>}
-        {timing.late ? (
+      <TextField
+        key={key}
+        multiline
+        ref={field}
+        label={receipt.label}
+        aria-describedby={detailsId}
+        value={draft?.value ?? ""}
+        disabled={busy}
+        onChange={(e) =>
+          save({ value: e.target.value, operationId: crypto.randomUUID() })
+        }
+        rows={3}
+      />
+      <div className="ui-muted" id={detailsId}>
+        {timing.late && (
           <>
-            The deadline has passed. Providing input continues this automation
-            with a new {run.chain.limits.deadlineHours}-hour deadline.
+            The deadline has passed. Answering continues this automation with a
+            new {run.chain.limits.deadlineHours}-hour deadline.{" "}
           </>
-        ) : (
-          <>Run deadline {taskTime(run.deadlineAt)}</>
         )}
-        {Number.isFinite(timing.groupDeadline) && (
-          <> · Group deadline {taskTime(timing.groupDeadline)}</>
-        )}
+        {Number.isFinite(answerBy) && <>Answer by {taskTime(answerBy)}.</>}
         {run.state === "paused" && (
-          <> · The automation stays paused until you resume it.</>
+          <> The automation stays paused until you resume it.</>
         )}
       </div>
       {draft?.error && (
-        <Notice tone="error" role="alert">
-          {draft.error} <ReportIssueLink />
+        <Notice variant="inline" tone="error" role="alert">
+          {draft.error}
         </Notice>
       )}
       <Button
         type="submit"
         variant="primary"
+        className="justify-self-start"
         disabled={busy || !draft?.value.trim()}
       >
-        Provide input
+        Send answer
       </Button>
     </form>
   );

@@ -44,7 +44,7 @@ const foldersCard = (
   <ProjectFolders api={api} folders={folders} folderSettings={() => null} />
 );
 
-describe("a project's folders", () => {
+describe("a project’s folders", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.invoke.mockResolvedValue({ id: "new" });
@@ -76,7 +76,7 @@ describe("a project's folders", () => {
     });
   });
 
-  it("shows why a folder can't be added", async () => {
+  it("shows why a folder can’t be added", async () => {
     mocks.open.mockResolvedValue("/work/other");
     mocks.invoke.mockRejectedValue({
       message: "The project “Other” already uses this folder.",

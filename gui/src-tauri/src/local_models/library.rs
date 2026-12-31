@@ -5,9 +5,12 @@
 //! programs can use them and nothing is downloaded twice. That folder belongs
 //! to everyone, so Pipeline removes only what its own record says it
 //! downloaded, and copes when another program has removed a file first.
+//!
+//! A version is known by its file. Its label is what a person calls it, and can
+//! change when the publisher adds another version that would share it.
 
-use super::download::{fetch, partial, File, Handle, STOPPED};
-use super::hub::{self, versions::Piece, Version};
+use super::download::{check_room, fetch, partial, File, Handle, STOPPED};
+use super::hub::{self, versions, versions::Piece, Version};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -57,6 +60,42 @@ impl Item {
     fn is(&self, model: &str, label: &str) -> bool {
         self.model == model && self.label == label
     }
+    pub fn file(&self) -> String {
+        versions::file(&self.pieces)
+    }
+}
+
+/// The jobs that hold one version of a model: those with its file, or, when
+/// the publisher has renamed the file, those with its label.
+fn jobs_of(items: &[Item], model: &str, file: &str, label: &str) -> Vec<String> {
+    let jobs = |which: &dyn Fn(&Item) -> bool| -> Vec<String> {
+        let own = items.iter().filter(|item| item.model == model);
+        own.filter(|item| which(item))
+            .map(|item| item.job.clone())
+            .collect()
+    };
+    let same_file = jobs(&|item| item.file() == file);
+    if same_file.is_empty() {
+        jobs(&|item| item.label == label)
+    } else {
+        same_file
+    }
+}
+
+/// The version a label names: the one the publisher offers under it now, or
+/// the one a download was recorded under it for.
+pub fn version_named<'a>(versions: &'a [Version], model: &str, label: &str) -> Option<&'a Version> {
+    versions
+        .iter()
+        .find(|version| version.label == label)
+        .or_else(|| {
+            let recorded = items(|list| {
+                let own = list.iter().find(|item| item.is(model, label));
+                own.map(Item::file)
+            });
+            let file = recorded.ok()??;
+            versions.iter().find(|version| version.file() == file)
+        })
 }
 
 /// An item with how far it is, for the screen.
@@ -246,9 +285,13 @@ fn on_disk(item: &Item) -> u64 {
 pub fn add(model: &str, revision: &str, version: &Version) -> Result<(), String> {
     let root = shared()?;
     change_queue(|list| {
+        let jobs = jobs_of(list, model, &version.file(), &version.label);
+        if jobs.is_empty() {
+            refuse_same_name(list, model, version)?;
+        }
         if let Some(pending) = list
             .iter_mut()
-            .find(|item| item.is(model, &version.label) && item.state != State::Done)
+            .find(|item| jobs.contains(&item.job) && item.state != State::Done)
         {
             if pending.revision != revision {
                 return Err("Another revision of this model is unfinished. Resume or cancel it in Downloads before installing this revision.".into());
@@ -261,7 +304,7 @@ pub fn add(model: &str, revision: &str, version: &Version) -> Result<(), String>
         }
         if let Some(existing) = list
             .iter_mut()
-            .find(|item| item.is(model, &version.label) && item.revision == revision)
+            .find(|item| jobs.contains(&item.job) && item.revision == revision)
         {
             if !present(&root, existing) {
                 // Reuse this job and its receipts. The downloader verifies existing
@@ -284,6 +327,22 @@ pub fn add(model: &str, revision: &str, version: &Version) -> Result<(), String>
         }
         Ok(())
     })
+}
+
+/// A model is listed and chosen by its file's name without the folder, so the
+/// second of two files with one name would arrive and never be seen.
+fn refuse_same_name(list: &[Item], model: &str, version: &Version) -> Result<(), String> {
+    fn name(pieces: &[Piece]) -> Option<&str> {
+        pieces.first()?.name.rsplit('/').next()
+    }
+    let same = |item: &&Item| item.model == model && name(&item.pieces) == name(&version.pieces);
+    match list.iter().find(same) {
+        Some(other) => Err(format!(
+            "This version’s file has the same name as the one in {0}, so Pipeline couldn’t tell them apart. Remove {0} first.",
+            other.label
+        )),
+        None => Ok(()),
+    }
 }
 
 pub fn resume(job: &str) -> Result<(), String> {
@@ -383,13 +442,15 @@ fn finish(done: &Item, result: Result<(), String>) -> Result<(), String> {
                 item.state = State::Done;
                 item.problem = None;
                 // The copy this one updates goes only now that it is complete.
-                let older = |item: &Item| {
-                    item.is(&done.model, &done.label)
-                        && item.revision != done.revision
-                        && item.state == State::Done
-                };
-                replaced = list.iter().filter(|item| older(item)).cloned().collect();
-                list.retain(|item| !older(item));
+                let others: Vec<Item> = list
+                    .iter()
+                    .filter(|item| item.revision != done.revision && item.state == State::Done)
+                    .cloned()
+                    .collect();
+                let older = jobs_of(&others, &done.model, &done.file(), &done.label);
+                replaced = others;
+                replaced.retain(|item| older.contains(&item.job));
+                list.retain(|item| !older.contains(&item.job));
             }
             // Paused by the researcher, which already changed its state.
             Err(reason) if reason == STOPPED => item.state = State::Paused,
@@ -409,13 +470,24 @@ async fn download(item: &Item, handle: &Handle) -> Result<(), String> {
     let root = shared()?;
     let folder = home(&root, &item.model);
     let token = token().unwrap_or_default();
+    // All of it, before the first file: each file is checked again on its own,
+    // which alone would fill the disk with parts of a model that can't fit.
+    let missing = missing(&folder, item);
+    if missing > 0 {
+        check_room(&root, missing)?;
+    }
     let mut before = 0;
     for piece in &item.pieces {
         if handle.is_stopped() {
             return Err(STOPPED.into());
         }
-        if let Some(own) = lock(&RUNNING).as_mut() {
-            own.before = before;
+        {
+            // Together, so the finished file is never counted twice.
+            let mut running = lock(&RUNNING);
+            handle.next_file();
+            if let Some(own) = running.as_mut() {
+                own.before = before;
+            }
         }
         let blob = folder.join("blobs").join(&piece.sha256);
         let staged = stage(&blob, item);
@@ -473,6 +545,20 @@ async fn download(item: &Item, handle: &Handle) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Bytes still to come for the pieces that aren't in the shared folder yet.
+fn missing(folder: &Path, item: &Item) -> u64 {
+    let left = |piece: &Piece| {
+        let blob = folder.join("blobs").join(&piece.sha256);
+        if std::fs::symlink_metadata(&blob).is_ok() {
+            return 0;
+        }
+        let part = std::fs::metadata(partial(&stage(&blob, item)));
+        let have = part.map_or(0, |about| about.len());
+        piece.bytes.saturating_sub(have)
+    };
+    item.pieces.iter().map(left).fold(0, u64::saturating_add)
 }
 
 fn home(root: &Path, model: &str) -> PathBuf {
@@ -697,7 +783,8 @@ fn linked(folder: &Path, blob: &Path, depth: u32) -> bool {
 }
 
 /// Asks the publisher about each finished download, and marks the ones with
-/// newer files. Runs only when the researcher asks.
+/// newer files. Runs only when the researcher asks. A model that can't be
+/// checked is named at the end and doesn't keep the others from being checked.
 pub async fn look_for_updates() -> Result<(), String> {
     let token = token().unwrap_or_default();
     let mut models: Vec<String> = items(|list| {
@@ -706,16 +793,37 @@ pub async fn look_for_updates() -> Result<(), String> {
     })?;
     models.sort();
     models.dedup();
+    let mut problems = Vec::new();
     for model in models {
-        let page = hub::page(&model, &token).await?;
+        let page = match hub::page(&model, &token).await {
+            Ok(page) => page,
+            // The next model would get the same answer, perhaps after a wait.
+            Err(reason) if [hub::UNREACHABLE, hub::TOO_MANY].contains(&reason.as_str()) => {
+                problems.push(reason);
+                break;
+            }
+            Err(reason) => {
+                problems.push(format!("Couldn’t check {model}. {reason}"));
+                continue;
+            }
+        };
         items(|list| {
             for item in list.iter_mut().filter(|item| item.model == model) {
-                let now = page.versions.iter().find(|one| one.label == item.label);
+                let file = item.file();
+                let mut offered = page.versions.iter();
+                let now = offered
+                    .clone()
+                    .find(|one| one.file() == file)
+                    .or_else(|| offered.find(|one| one.label == item.label));
                 item.update = now.is_some_and(|now| changed(&item.pieces, &now.pieces));
             }
         })?;
     }
-    Ok(())
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join(" "))
+    }
 }
 
 fn changed(own: &[Piece], now: &[Piece]) -> bool {

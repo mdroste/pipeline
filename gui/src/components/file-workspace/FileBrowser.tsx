@@ -1,8 +1,9 @@
 // The folder tree beside the file tabs. Folders load one at a time, so a project
 // of any size opens at once (useFileTree reads, remembers and polls them).
-// Adapters without `list` get a tree of their fixed paths. Each change goes through the adapter's owner, and the tree holds no
-// file contents. Its one search box finds files by name and opens the first
-// match on Enter; FileSearchResults lists matches found inside files. Actions
+// Adapters without `list` get a tree of their fixed paths. Each change goes
+// through the adapter's owner, and the tree holds no file contents. Its one
+// search box finds files by name and opens the first match on Enter;
+// FileSearchResults lists matches found inside files. Actions
 // on a row live in that row's menu (FileMenuItems), opened by its three-dot
 // button, a right-click, or the context-menu key; a search result has the same
 // menu, and empty space has one for the top folder. With `onFileDrag`, a file
@@ -16,7 +17,7 @@ import type {
 } from "../../lib/fileWorkspaceClient";
 import { formatBytes } from "../../lib/format";
 import { baseName, parentFolder } from "../../lib/fileTree";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { isMac } from "../../lib/platform";
 import { keepsNativeMenu } from "../../lib/nativeContextMenu";
 import { scriptAdapter } from "../../lib/analysisSetup";
@@ -24,6 +25,7 @@ import { copyText } from "../../lib/clipboard";
 import type { ProjectFileDrag } from "../../lib/appEvents";
 import type { FileLocation } from "../../lib/fileLinks";
 import {
+  Button,
   ContextMenu,
   EmptyState,
   IconButton,
@@ -32,6 +34,8 @@ import {
   MenuItem,
   MenuSeparator,
   Notice,
+  TextField,
+  Tooltip,
   isContextMenuKey,
   useContextMenu,
 } from "../../ui";
@@ -41,13 +45,14 @@ import { useFileBrowserActions } from "./useFileBrowserActions";
 import SelectionLockMenu from "./SelectionLockMenu";
 import FileIcon from "./FileIcon";
 import FileMenuItems from "./FileMenuItems";
-import ReportIssueLink from "../ReportIssueLink";
 import SearchResults, { LockMark, lockDescription } from "./FileSearchResults";
 import useFileTree from "./useFileTree";
 import { dragFileOut } from "./fileDrag";
-import Tooltip from "../../ui/Tooltip";
+import { fileStepForKey } from "./useFileHistory";
+import { comboLabel } from "../app/shortcuts";
 
 const MAX_FILTERED = 200;
+const FIND_KEY = comboLabel(["mod", "P"]);
 const MORE_ITEMS =
   "This folder has more than 5,000 items, so only the first 5,000 are listed, folders first. Open the folder on your computer to see the rest.";
 
@@ -125,9 +130,7 @@ export default memo(function FileBrowser({
     }
     next.add(path);
     setExpanded(next);
-    void read(path).catch((e) =>
-      setError(`Couldn't open ${path}. ${workbenchErrorMessage(e)}`),
-    );
+    void read(path).catch((e) => setError(couldnt(`open ${path}`, e)));
   };
   const workingRoot =
     scope && !scope.checkpointId && !scope.revisionId
@@ -197,7 +200,7 @@ export default memo(function FileBrowser({
       if (run === searchRun.current) setFound(result);
     } catch (e) {
       if (run === searchRun.current)
-        setError(`Couldn't search inside files. ${workbenchErrorMessage(e)}`);
+        setError(couldnt("search inside files", e));
     } finally {
       if (run === searchRun.current) setSearching(false);
     }
@@ -274,6 +277,8 @@ export default memo(function FileBrowser({
     entry: FileListEntry,
     index: number,
   ) => {
+    // Files itself steps through the visited files with these keys.
+    if (fileStepForKey(event.nativeEvent)) return;
     if (selectionKey(entry.path, event)) return;
     const go = (next: number) => {
       const row = rows[next];
@@ -366,68 +371,74 @@ export default memo(function FileBrowser({
       }}
     >
       <div className="file-browser-tools">
-        <label className="file-search">
-          <Icon name="search" className="h-3.5 w-3.5" />
-          <input
-            ref={searchRef}
-            aria-label="Find a file"
-            placeholder="Find a file"
-            value={filter}
-            onChange={(e) => {
-              setSelected("");
-              setFilter(e.target.value);
-              setFound(null);
-              searchRun.current++;
-              setSearching(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && filter) {
-                e.stopPropagation();
-                setFilter("");
+        {/* Around the field, so the key shows on hover and not while typing. */}
+        <Tooltip label={FIND_KEY}>
+          <div className="min-w-0 flex-1">
+            <TextField
+              type="search"
+              ref={searchRef}
+              label="Find a file"
+              hideLabel
+              inputClassName="ui-input--sm"
+              placeholder="Find a file"
+              value={filter}
+              onChange={(e) => {
+                setSelected("");
+                setFilter(e.target.value);
                 setFound(null);
                 searchRun.current++;
                 setSearching(false);
-              } else if (e.key === "Enter") {
-                if (filtered[0]) chooseMatch(filtered[0]);
-                else void searchContents();
-              }
-            }}
-          />
-          {!filter && <kbd>{isMac ? "⌘P" : "Ctrl+P"}</kbd>}
-        </label>
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && filter) {
+                  e.stopPropagation();
+                  setFilter("");
+                  setFound(null);
+                  searchRun.current++;
+                  setSearching(false);
+                } else if (e.key === "Enter") {
+                  if (filtered[0]) chooseMatch(filtered[0]);
+                  else void searchContents();
+                }
+              }}
+            />
+          </div>
+        </Tooltip>
         {canAdd && (
           <>
             <IconButton
               ref={addButton}
               size="sm"
-              label="Add to this folder"
-              tooltip={addMenu ? null : "New file, new folder, or add files"}
+              label="New or add files"
+              tooltip={addMenu ? null : undefined}
               tooltipSide="bottom"
               aria-haspopup="menu"
               aria-expanded={addMenu}
               onClick={() => setAddMenu(!addMenu)}
             >
-              <Icon name="plus" className="h-4 w-4" />
+              <Icon name="plus" />
             </IconButton>
             <Menu
               open={addMenu}
               onClose={() => setAddMenu(false)}
               anchorRef={addButton}
-              label="Add to this folder"
+              label="New or add files"
             >
               {adapter.createFile && (
-                <MenuItem onSelect={() => void createFile()}>New file</MenuItem>
+                <MenuItem onSelect={() => void createFile()}>
+                  New file…
+                </MenuItem>
               )}
               {adapter.createFolder && (
                 <MenuItem onSelect={() => void createFolder()}>
-                  New folder
+                  New folder…
                 </MenuItem>
               )}
               {adapter.importFiles && (
                 <>
                   <MenuSeparator />
                   <MenuItem onSelect={() => void addFiles()}>
-                    Add files
+                    Add files…
                   </MenuItem>
                 </>
               )}
@@ -443,7 +454,6 @@ export default memo(function FileBrowser({
           onDismiss={() => setError("")}
         >
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {filter.trim() ? (
@@ -453,7 +463,7 @@ export default memo(function FileBrowser({
               const status = lockDescription(locks.protection(path));
               return (
                 <li key={path}>
-                  <Tooltip label={path}>
+                  <Tooltip label={status ? `${path} · ${status}` : path}>
                     <button
                       className="file-match"
                       aria-label={path}
@@ -480,7 +490,7 @@ export default memo(function FileBrowser({
                       <span className="file-browser-name">
                         {baseName(path)}
                       </span>
-                      <LockMark description={status} />
+                      <LockMark description={status} tooltip={false} />
                       <span className="file-match-folder">
                         {parentFolder(path)}
                       </span>
@@ -492,17 +502,18 @@ export default memo(function FileBrowser({
           </ul>
           {!filtered.length && (
             <div className="file-status">
-              <EmptyState compact title="No file names match." />
+              <EmptyState compact title="No matches." />
             </div>
           )}
           {adapter.search && (
-            <button
-              className="file-browser-search"
+            <Button
+              size="sm"
+              variant="quiet"
               disabled={searching || filter.trim().length < 2}
               onClick={() => void searchContents()}
             >
               {searching ? "Searching…" : "Search inside files"}
-            </button>
+            </Button>
           )}
           {found && (
             <SearchResults
@@ -575,19 +586,17 @@ export default memo(function FileBrowser({
                   className="file-browser-mark"
                   data-open={folder && open}
                 >
-                  {folder && (
-                    <Icon name="chevron-right" className="h-3.5 w-3.5" />
-                  )}
+                  {folder && <Icon size="sm" name="chevron-right" />}
                 </span>
                 {folder ? (
                   <span className="file-icon" data-type="folder">
-                    <Icon name="folder" className="h-4 w-4" />
+                    <Icon size="md" name="folder" />
                   </span>
                 ) : entry.kind === "file" ? (
                   <FileIcon name={entry.name} />
                 ) : (
                   <span className="file-icon">
-                    <Icon name="link" className="h-4 w-4" />
+                    <Icon size="md" name="link" />
                   </span>
                 )}
                 <span className="file-browser-name">{entry.name}</span>
@@ -595,9 +604,12 @@ export default memo(function FileBrowser({
                   description={lockDescription(locks.protection(entry.path))}
                 />
                 {folder && open && listings[entry.path]?.truncated && (
-                  <span className="file-browser-note" title={MORE_ITEMS}>
-                    First 5,000 items
-                  </span>
+                  <Tooltip label={MORE_ITEMS}>
+                    {/* An empty title keeps the row’s from showing as well. */}
+                    <span className="file-browser-note" title="">
+                      First 5,000 items
+                    </span>
+                  </Tooltip>
                 )}
                 {
                   // Keyboard and screen reader users reach this menu with the
@@ -614,7 +626,7 @@ export default memo(function FileBrowser({
                       if (row) openRowMenu(entry.path, row, null);
                     }}
                   >
-                    <Icon name="more" className="h-4 w-4" />
+                    <Icon size="md" name="more" />
                   </button>
                 }
               </li>
@@ -624,7 +636,7 @@ export default memo(function FileBrowser({
       )}
       {selection.selected.size > 1 && (
         <p className="file-status" role="status">
-          {selection.selected.size} selected
+          {selection.selected.size.toLocaleString()} selected
         </p>
       )}
       {!filter.trim() && listings[""]?.truncated && (
@@ -671,7 +683,7 @@ export default memo(function FileBrowser({
                 (() =>
                   void onAddToDocuments(menuPath).catch((e) =>
                     setError(
-                      `Couldn't add ${baseName(menuPath)} to Documents. ${workbenchErrorMessage(e)}`,
+                      couldnt(`add ${baseName(menuPath)} to Documents`, e),
                     ),
                   )),
               run:
@@ -697,30 +709,26 @@ export default memo(function FileBrowser({
           (menuKind === "file" || menuKind === "folder") &&
           locks.paths && (
             <MenuItem
-              icon={<Icon name="lock" className="h-4 w-4" />}
+              icon={<Icon size="md" name="lock" />}
               disabled={Boolean(lockedFolder && !direct)}
               description={
                 direct && lockedFolder
-                  ? "Still protected by folder · " + lockedFolder
+                  ? "Still locked by folder " + lockedFolder
                   : undefined
               }
               onSelect={() => {
                 setError("");
                 void locks
                   .set(direct ?? menuPath, !direct)
-                  .catch((e) =>
-                    setError(
-                      `Couldn't change the lock. ${workbenchErrorMessage(e)}`,
-                    ),
-                  );
+                  .catch((e) => setError(couldnt("change the lock", e)));
               }}
             >
               {direct
                 ? lockedFolder
-                  ? "Remove direct lock"
+                  ? `Unlock this ${menuKind}`
                   : "Unlock for assistants"
                 : lockedFolder
-                  ? "Locked by " + lockedFolder
+                  ? "Locked by folder " + lockedFolder
                   : "Lock for assistants"}
             </MenuItem>
           )}
@@ -769,7 +777,7 @@ export default memo(function FileBrowser({
                       void copyText(adapter.absolutePath!(""), "folder path")
                     }
                   >
-                    Copy folder path
+                    Copy path
                   </MenuItem>
                 ),
               ],

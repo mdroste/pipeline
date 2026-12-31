@@ -1,19 +1,23 @@
+// Reviews in Trash, above the list while Trash is open: the same ruled rows as
+// Review history's table, each with Restore and Delete permanently.
 import type { TrashedRun } from "../../lib/reviewTypes";
 import { copyText } from "../../lib/clipboard";
-import { dateTimeLabel } from "../../lib/time";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import {
   Button,
   ContextMenu,
+  EmptyState,
   MenuGroups,
   MenuItem,
+  SectionHeading,
   Skeleton,
+  Tooltip,
   useContextMenu,
 } from "../../ui";
 
 interface Props {
   runs: TrashedRun[];
   loading: boolean;
-  refresh: () => Promise<void>;
   restore: (run: TrashedRun) => Promise<void>;
   remove: (run: TrashedRun) => Promise<void>;
 }
@@ -24,7 +28,6 @@ const trashedName = (run: TrashedRun) =>
 export default function ReviewHistoryTrash({
   runs,
   loading,
-  refresh,
   restore,
   remove,
 }: Props) {
@@ -32,68 +35,65 @@ export default function ReviewHistoryTrash({
   const target = menu.target;
   return (
     <section
-      id="report-trash"
       aria-labelledby="report-trash-title"
-      className="mb-[var(--ui-section-gap)] rounded-ui-md border border-line bg-sunken px-4 py-3"
+      className="mb-[var(--ui-section-gap)]"
     >
-      <div className="mb-2 flex flex-wrap items-center gap-3">
-        <h2 id="report-trash-title" className="text-sm font-medium text-ink">
-          Trash
-        </h2>
-        <span className="text-xs text-ink-muted">
-          Restore reports or delete them permanently. Pipeline deletes them
-          permanently after 30 days in Trash.
-        </span>
-        <Button
-          size="sm"
-          variant="quiet"
-          className="ml-auto"
-          onClick={() => void refresh()}
-        >
-          Refresh
-        </Button>
-      </div>
-      {loading ? (
+      <SectionHeading level={2} id="report-trash-title" className="mb-2">
+        Trash
+      </SectionHeading>
+      {loading && runs.length === 0 ? (
         <Skeleton label="Loading Trash…" lines={2} />
       ) : runs.length === 0 ? (
-        <p className="text-xs text-ink-muted">Trash is empty.</p>
+        <EmptyState compact title="Trash is empty." />
       ) : (
-        <ul className="max-h-40 space-y-1 overflow-auto">
-          {runs.map((run) => (
-            <li
-              key={run.run_id}
-              onContextMenu={menu.onContextMenu(run)}
-              className="flex items-center gap-3 rounded-ui-sm border border-line bg-surface px-3 py-2"
-            >
-              <div className="min-w-0 flex-1">
-                <p
-                  className="truncate text-sm text-ink"
-                  title={trashedName(run)}
-                >
-                  {trashedName(run)}
-                </p>
-                <p className="text-xs text-ink-muted">
-                  Moved {dateTimeLabel(run.deleted_at) || run.deleted_at}
-                </p>
-              </div>
-              <Button size="sm" onClick={() => void restore(run)}>
-                Restore
-              </Button>
-              <Button
-                size="sm"
-                variant="quiet"
-                className="text-danger"
-                onClick={() => void remove(run)}
-              >
-                Delete permanently…
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <div className="max-h-64 overflow-auto">
+          <table
+            aria-labelledby="report-trash-title"
+            className="ui-table review-history-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Review</th>
+                <th scope="col">Moved to Trash</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.run_id} onContextMenu={menu.onContextMenu(run)}>
+                  <td className="review-history-name">{trashedName(run)}</td>
+                  <td className="review-history-muted whitespace-nowrap">
+                    <Tooltip label={dateTimeLabel(run.deleted_at)}>
+                      <time dateTime={run.deleted_at}>
+                        {relativeTime(run.deleted_at) || run.deleted_at}
+                      </time>
+                    </Tooltip>
+                  </td>
+                  <td className="review-history-actions-cell">
+                    <div className="review-history-actions">
+                      <Button size="sm" onClick={() => void restore(run)}>
+                        Restore
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => void remove(run)}
+                      >
+                        Delete permanently…
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <ContextMenu
         menu={menu}
-        label={`Actions for ${target ? trashedName(target) : "report"}`}
+        label={`Actions for ${target ? trashedName(target) : "review"}`}
       >
         {target && (
           <MenuGroups

@@ -1,24 +1,27 @@
+import { API_BILLING } from "../lib/connections";
 import {
   conversationProviders,
   providerName,
   isApiProvider,
   type ConversationProvider,
 } from "../lib/workspaceProviders";
-import { describeSelection, effortLabel } from "../lib/modelSelection";
+import { describeSelection } from "../lib/modelSelection";
+import { effortLabel } from "../lib/thinkingLevels";
 import type { SecondChoice } from "../lib/secondModel";
 import ModelIdField from "./ModelIdField";
 import SecondModelSettings from "./workspace/SecondModelSettings";
 import { useEffect, useRef, useState } from "react";
+import Fold from "../ui/Fold";
 import Popover from "../ui/Popover";
 import Select from "../ui/Select";
 import WorkspaceModelList from "./WorkspaceModelList";
+import { ThinkingRow } from "./ThinkingSelect";
 import "./WorkspaceModelPicker.css";
 import Button from "../ui/Button";
 import Skeleton from "../ui/Skeleton";
-import { Icon } from "../ui/icons";
 import { openChatgptUsage } from "../lib/chatgptNotes";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
-import { dateLabel, dateTimeLabel } from "../lib/time";
+import { dateLabel, dateTimeLabel, timeLabel } from "../lib/time";
 import AccessControl, {
   AccessChoices,
   currentAccess,
@@ -49,19 +52,20 @@ export function loadClaudeUsage(): Promise<ClaudeRateLimit | null> {
 const accountLine = (account: WorkspaceAccountState) => {
   if (account.status === "signedOut") return "Not signed in to ChatGPT";
   if (account.status === "unsupported")
-    return "Pipeline can't use your ChatGPT plan yet";
+    return "Pipeline can’t use your ChatGPT plan yet";
   return "Using ChatGPT plan";
 };
 
-const clockTime = (at: Date) =>
-  at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** The time of a report, with its day when that is not today. */
+const reportedAt = (at: number) =>
+  dateLabel(at) === dateLabel(Date.now()) ? timeLabel(at) : dateTimeLabel(at);
 
 const resetsText = (resetsAt: number | null) => {
   if (!resetsAt) return "";
   // The account services report seconds; tolerate milliseconds.
   const at = new Date(resetsAt < 1e12 ? resetsAt * 1000 : resetsAt);
   const soon = at.getTime() - Date.now() < 24 * 60 * 60 * 1000;
-  return ` · resets ${soon ? clockTime(at) : dateLabel(at)}`;
+  return ` · resets ${soon ? timeLabel(at) : dateLabel(at)}`;
 };
 
 const CLAUDE_WINDOWS: Record<string, string> = {
@@ -70,6 +74,8 @@ const CLAUDE_WINDOWS: Record<string, string> = {
   seven_day_opus: "weekly Opus ",
   seven_day_sonnet: "weekly Sonnet ",
 };
+
+const sentence = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** `null` when there is no report, or its window has already reset. */
 export const claudeUsageLine = (
@@ -198,40 +204,30 @@ function AccountDetails({
   return (
     <>
       {runtime === "claude" && loadClaudeUsage && (
-        <details className="workspace-model-account">
-          <summary>
-            Claude usage
-            <Icon name="chevron-down" className="h-3.5 w-3.5" />
-          </summary>
+        <Fold title="Claude usage" className="px-3">
           {claudeUsage === undefined ? (
-            <Skeleton label="Loading usage" lines={1} className="mt-2" />
+            <Skeleton label="Loading usage" lines={1} />
           ) : claudeUsage ? (
-            <>
+            <ul className="space-y-1 text-ui-meta text-ink-muted">
               {(claudeUsage.windows ?? [claudeUsage]).map((window, index) => (
-                <div className="mt-0.5" key={window.rateLimitType ?? index}>
-                  <div>
-                    {claudeUsageLine(window) ??
-                      `${CLAUDE_WINDOWS[window.rateLimitType ?? ""] ?? ""}usage needs updating`}
-                  </div>
-                  <div className="text-ui-meta text-ink-muted">
-                    Reported by Claude Code at{" "}
-                    {dateTimeLabel(window.observedAt)}.
-                  </div>
-                </div>
+                <li key={window.rateLimitType ?? index}>
+                  {claudeUsageLine(window) ??
+                    sentence(
+                      `${CLAUDE_WINDOWS[window.rateLimitType ?? ""] ?? ""}usage needs updating`,
+                    )}
+                  {` · as of ${reportedAt(window.observedAt)}`}
+                </li>
               ))}
-              <div className="mt-0.5 text-ui-meta text-ink-muted">
-                Other Claude sessions may have used more since these reports.
-              </div>
-            </>
+            </ul>
           ) : (
-            <div className="mt-0.5 text-ui-meta text-ink-muted">
-              Usage will appear after Claude’s next reply.
-            </div>
+            <p className="text-ui-meta text-ink-muted">
+              Usage will appear after Claude’s next answer.
+            </p>
           )}
-        </details>
+        </Fold>
       )}
       {runtime === "codex" && loadAccount && account && (
-        <div className="workspace-model-account workspace-model-plan">
+        <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2.5 text-ui-meta text-ink-muted">
           <span>{accountLine(account)}</span>
           {account.status === "chatgpt" && (
             <Button variant="link" size="sm" onClick={openChatgptUsage}>
@@ -275,7 +271,8 @@ function ModelPanel({
             disabled={disabled}
             options={[...conversationProviders]}
             onChange={(value) => onRuntimeChange(value as ConversationProvider)}
-            className="workspace-model-provider"
+            size="sm"
+            className="max-w-3/4"
           />
         ) : (
           <span className="text-ui-meta text-ink-muted">
@@ -284,9 +281,7 @@ function ModelPanel({
         )}
       </div>
       {isApiProvider(runtime) && runtime !== "local" && (
-        <p className="px-3 pb-2 text-ui-meta text-ink-muted">
-          Billed per call through your saved connection.
-        </p>
+        <p className="px-3 pb-2 text-ui-meta text-ink-muted">{API_BILLING}</p>
       )}
       {disabled && <BusyNote />}
       {isApiProvider(runtime) && (
@@ -325,17 +320,13 @@ function ThinkingChoice({
 }) {
   return (
     <div className="border-t border-line px-3 py-2.5">
-      <div className="workspace-model-thinking">
-        <span className="text-ui-label font-medium">Thinking</span>
-        <Select
-          label="Thinking"
-          className="workspace-model-effort"
-          value={effort}
-          disabled={disabled || !selection.supported.length}
-          onChange={(value) => onChange(model, value)}
-          options={selection.effortOptions}
-        />
-      </div>
+      <ThinkingRow
+        value={effort}
+        levels={selection.levels}
+        unset={selection.unsetThinking}
+        disabled={disabled || !selection.supported.length}
+        onChange={(value) => onChange(model, value)}
+      />
       {selection.thinkingHint && (
         <p className="mt-2 text-ui-meta text-ink-muted">
           {selection.thinkingHint}

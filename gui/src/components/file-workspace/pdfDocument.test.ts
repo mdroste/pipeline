@@ -30,7 +30,7 @@ function twoPages() {
   );
 }
 
-it("lets PDF.js release only previews outside the current reader's page buffer", async () => {
+it("lets PDF.js release only previews outside the current reader’s page buffer", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {

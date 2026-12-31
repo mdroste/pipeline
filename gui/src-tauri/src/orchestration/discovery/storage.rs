@@ -392,7 +392,7 @@ pub fn select(s: &Store, p: &mut Portfolio, expected: &str, ids: Vec<u32>, op: &
         })
     {
         return Err(
-            "Choose distinct projects from the current shortlist within the paper limit".into(),
+            "Choose different ideas from the current shortlist, up to the number of papers".into(),
         );
     }
     // The elapsed clock stopped at the shortlist, so the time left to develop

@@ -255,3 +255,37 @@ fn only_a_turn_nothing_runs_is_closed_as_interrupted() {
     assert!(turns.reconcile(&store, &session).unwrap());
     assert_eq!(state(), "interrupted");
 }
+
+#[tokio::test]
+async fn a_message_added_to_a_reply_stays_below_it_after_a_reload() {
+    let _turn = exclusive_turn_state().await;
+    let turns = turns();
+    let (store, session, turn) = running(&turns, "added").await;
+    let reply = format!("{}-assistant-0", turn.id);
+    turn.unsaved.append(&reply, "Table 2 is");
+    let events = RecordedEvents::default();
+    let added = Added {
+        turn: turn.clone(),
+        suffix: "user-1".into(),
+        text: "And Table 3?".into(),
+    };
+    added.record(&events).await.unwrap();
+    let whole = turn.text_event(reply.clone(), "agentMessage", "Table 2 is wrong.", None);
+    turn.emit(&events, whole).await.unwrap();
+    turn.unsaved.saved(&reply);
+    turns.settle(&events, &turn, Ok(()), None).await;
+    let items = store.conversation_snapshot(&session).unwrap().items;
+    let texts: Vec<_> = items
+        .iter()
+        .map(|item| item.payload["text"].clone())
+        .collect();
+    assert_eq!(
+        texts,
+        ["Which table is wrong?", "Table 2 is wrong.", "And Table 3?"]
+    );
+    // The page on screen has the reply already and learns nothing new.
+    let events = events.events.lock().unwrap();
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, NormalizedEvent::ItemStarted { .. })));
+}

@@ -117,10 +117,8 @@ it("imports dropped files into the project and attaches the readable ones", asyn
       ],
     },
   ]);
-  expect(mocks.notify).toHaveBeenCalledWith(
-    "Added 1 file to this conversation.",
-    "success",
-  );
+  // The attached file shows above the message box; only the other one is said.
+  expect(mocks.notify).toHaveBeenCalledOnce();
   expect(mocks.notify).toHaveBeenCalledWith(
     "1 file saved to the project, but the text could not be read.",
     "info",
@@ -152,7 +150,7 @@ it("declines drops without a project or while a response is running", async () =
   view.rerender(<Harness blocked />);
   await emit({ type: "drop", x: 5, y: 5, paths: ["/tmp/paper.md"] });
   expect(mocks.notify).toHaveBeenLastCalledWith(
-    expect.stringMatching(/Wait for the current response/),
+    expect.stringMatching(/Wait for the current answer/),
     "info",
   );
   expect(mocks.importPaper).not.toHaveBeenCalled();
@@ -174,7 +172,7 @@ const drag = (
     }),
   );
 
-it("attaches a file dragged from the project's file list", async () => {
+it("attaches a file dragged from the project’s file list", async () => {
   render(<Harness />);
   over("pane");
   await drag("move");
@@ -226,7 +224,7 @@ it("declines a dragged project file while a response is running", async () => {
   over("pane");
   await drag("drop");
   expect(mocks.notify).toHaveBeenLastCalledWith(
-    expect.stringMatching(/Wait for the current response/),
+    expect.stringMatching(/Wait for the current answer/),
     "info",
   );
   expect(mocks.captureSourceContext).not.toHaveBeenCalled();

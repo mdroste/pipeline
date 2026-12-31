@@ -55,8 +55,8 @@ describe("ModelOverrides", () => {
     const { rerender } = render(
       <ModelOverrides {...props} step={step("sequential")} />,
     );
-    await user.click(screen.getByRole("button", { name: /Model overrides/ }));
-    const thinking = screen.getByLabelText("codex cli effort override");
+    await user.click(screen.getByText("Model overrides"));
+    const thinking = screen.getByLabelText("codex cli thinking");
     expect(thinking).toHaveTextContent("High (default)");
     await user.click(thinking);
     expect(
@@ -98,6 +98,29 @@ describe("ModelOverrides", () => {
       />,
     );
     expect(thinking).toHaveTextContent("Low (step)");
+    // One for the provider as a whole comes before it, as in a run.
+    rerender(
+      <ModelOverrides
+        {...props}
+        step={{
+          ...step("sequential"),
+          effort: "low",
+          effort_overrides: { codex: "high" },
+        }}
+      />,
+    );
+    expect(thinking).toHaveTextContent("High (step)");
+    rerender(
+      <ModelOverrides
+        {...props}
+        settings={{
+          ...settings,
+          default_sequential_effort_overrides: { "codex:cli": "low" },
+        }}
+        step={{ ...step("sequential"), effort_overrides: { codex: "high" } }}
+      />,
+    );
+    expect(thinking).toHaveTextContent("High (step)");
   });
 
   it("lists the phase default agents for a step without its own agents", async () => {
@@ -117,7 +140,7 @@ describe("ModelOverrides", () => {
         onChange={onChange}
       />,
     );
-    await user.click(screen.getByRole("button", { name: /Model overrides/ }));
+    await user.click(screen.getByText("Model overrides"));
     expect(
       screen.getByRole("combobox", { name: "codex cli model override" }),
     ).toBeInTheDocument();
@@ -167,16 +190,16 @@ describe("ModelOverrides", () => {
         onChange={onChange}
       />,
     );
-    await user.click(screen.getByRole("button", { name: /Model overrides/ }));
+    await user.click(screen.getByText("Model overrides"));
     const model = screen.getByRole("combobox", {
       name: "codex cli model override",
     });
     const labels = await selectOptionLabels(user, model);
-    expect(labels.slice(1)).toEqual(["Fast — model-a", "B"]);
+    expect(labels.slice(1)).toEqual(["Fast (model-a)", "B"]);
     await user.click(model);
     expect(
       screen.getByRole("group", { name: "Stable roles" }),
-    ).toHaveTextContent("Fast — model-a");
+    ).toHaveTextContent("Fast (model-a)");
     expect(
       screen.getByRole("group", { name: "Pin exact model" }),
     ).toHaveTextContent("B");

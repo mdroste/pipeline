@@ -421,7 +421,7 @@ describe("Tooltip and IconButton", () => {
     fireEvent.click(button);
     expect(click).toHaveBeenCalledOnce();
   });
-  it("stays away while the button's own menu is open", () => {
+  it("stays away while the button’s own menu is open", () => {
     vi.useFakeTimers();
     const trigger = (open: boolean, popup: "menu" | undefined) => (
       <IconButton label="More" aria-haspopup={popup} aria-expanded={open}>
@@ -449,7 +449,7 @@ describe("Tooltip and IconButton", () => {
     rerender(trigger(true, undefined));
     expect(screen.getByRole("tooltip")).toBeInTheDocument();
   });
-  it("keeps the child's own handlers and ref", () => {
+  it("keeps the child’s own handlers and ref", () => {
     const enter = vi.fn();
     const ref = { current: null as HTMLButtonElement | null };
     render(
@@ -512,7 +512,7 @@ describe("Tooltip and IconButton", () => {
 });
 
 describe("PageHeader", () => {
-  it("shows the page's name, purpose, and main action", () => {
+  it("shows the page’s name, purpose, and main action", () => {
     render(
       <PageHeader
         title="Projects"

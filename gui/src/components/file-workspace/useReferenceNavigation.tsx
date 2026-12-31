@@ -1,5 +1,7 @@
 // Shared by Files and the manuscript editor. The owner opens a file and
 // keeps its own history. This hook only asks for text within that scope.
+// Its three commands are menu items, for the pane's ⋯ menu and the editor's
+// right-click menu; the panel under the text shows only while it has something.
 import {
   useEffect,
   useId,
@@ -19,7 +21,12 @@ import {
   type ReferencePosition,
   type ReferenceSource,
 } from "../../lib/manuscriptReferences";
-import { Select, Spinner, Tooltip } from "../../ui";
+import { plural } from "../../lib/format";
+import { Button, Fold, IconButton, MenuItem, Select, Spinner } from "../../ui";
+import { Icon } from "../../ui/icons";
+import { comboLabel, shortcutHint } from "../app/shortcuts";
+import { sourceOffset, sourceText } from "./sourceLineEndings";
+import { fileStepForKey } from "./useFileHistory";
 import "./referenceNavigation.css";
 
 export interface ReferenceNavigation {
@@ -37,16 +44,19 @@ export interface ReferenceNavigation {
 }
 
 type Mode = "preview" | "definition" | "uses";
+const COMMANDS: { mode: Mode; label: string; keys: string[] }[] = [
+  { mode: "preview", label: "Preview reference", keys: ["alt", "F12"] },
+  { mode: "definition", label: "Go to definition", keys: ["F12"] },
+  { mode: "uses", label: "Find uses", keys: ["shift", "F12"] },
+];
 
 function currentPosition(view: EditorView, path: string): ReferencePosition {
   const { state, scrollDOM } = view;
   const { anchor, head } = state.selection.main;
-  const offset = (n: number) =>
-    n + (state.doc.lineAt(n).number - 1) * (state.lineBreak.length - 1);
   return {
     path,
-    start: offset(anchor),
-    end: offset(head),
+    start: sourceOffset(state, anchor),
+    end: sourceOffset(state, head),
     line: state.doc.lineAt(head).number,
     scroll: { top: scrollDOM.scrollTop, left: scrollDOM.scrollLeft },
   };
@@ -101,7 +111,7 @@ export function useReferenceNavigation(
     if (!editor) return;
     const id = ++generation.current;
     const origin = currentPosition(editor, nav.path);
-    const text = editor.state.sliceDoc();
+    const text = sourceText(editor.state);
     const snapshot = new Map([[nav.path, text]]);
     consulted.current = snapshot;
     setLoading(true);
@@ -146,7 +156,12 @@ export function useReferenceNavigation(
       void lookup(
         event.altKey ? "preview" : event.shiftKey ? "uses" : "definition",
       );
-    } else if (event.altKey && event.key === "ArrowLeft" && nav.back) back();
+    } else if (
+      nav.back &&
+      ((event.altKey && event.key === "ArrowLeft") ||
+        fileStepForKey(event.nativeEvent) === "back")
+    )
+      back();
     else if (event.key === "Escape" && (preview || loading)) {
       close();
       view.current?.focus();
@@ -156,56 +171,50 @@ export function useReferenceNavigation(
   };
   const result = preview?.result;
   const hits = result && (preview.uses ? result.uses : result.definitions);
+  const goBack = nav.showBack && nav.back ? back : undefined;
+  const open = preview || loading;
   return {
     onKeyDown,
-    controls: (
+    items: COMMANDS.map(({ mode, label, keys }) => (
+      <MenuItem
+        key={mode}
+        shortcut={comboLabel(keys)}
+        onSelect={() => {
+          void lookup(mode);
+          // The menu hands focus to its button. Escape closes the preview from
+          // the text, so go back there.
+          requestAnimationFrame(() => view.current?.focus());
+        }}
+      >
+        {label}
+      </MenuItem>
+    )),
+    panel: (open || goBack) && (
       <div className="reference-tools">
         <div className="reference-actions">
-          {nav.showBack && nav.back && (
-            <Tooltip label="Back (Alt+Left)">
-              <button type="button" onClick={back}>
-                Back
-              </button>
-            </Tooltip>
-          )}
-          <Tooltip label="Preview reference (Alt+F12)">
-            <button type="button" onClick={() => void lookup("preview")}>
-              Preview reference
-            </button>
-          </Tooltip>
-          <Tooltip label="Go to definition (F12)">
-            <button type="button" onClick={() => void lookup("definition")}>
-              Go to definition
-            </button>
-          </Tooltip>
-          <Tooltip label="Find uses (Shift+F12)">
-            <button type="button" onClick={() => void lookup("uses")}>
-              Find uses
-            </button>
-          </Tooltip>
-          {(preview || loading) && (
-            <button
-              type="button"
-              onClick={() => {
-                close();
-                view.current?.focus();
-              }}
+          {goBack && (
+            <Button
+              size="xs"
+              variant="quiet"
+              tooltip={shortcutHint("previousFile")}
+              onClick={goBack}
             >
-              Close preview
-            </button>
+              Back
+            </Button>
           )}
-        </div>
-        {loading && (
-          <p>
-            <Spinner inline label="Reading manuscript…" />
-          </p>
-        )}
-        {preview && (
-          <section aria-label="Reference preview">
+          {loading && <Spinner inline label="Loading manuscript…" />}
+          {preview && (
+            <span role="status">
+              {result && hits
+                ? `${result.hit.key} · ${plural(hits.length, preview.uses ? "use" : "definition")} found`
+                : "Place the caret on a label, citation, included file or Quarto identifier."}
+            </span>
+          )}
+          {preview && (
             <div className="reference-root">
               <span id={manuscriptLabel}>Manuscript</span>
               <Select
-                size="sm"
+                size="xs"
                 labelledBy={manuscriptLabel}
                 value={nav.root}
                 onChange={(root) => {
@@ -220,54 +229,54 @@ export function useReferenceNavigation(
                 ].map((p) => ({ value: p, label: p }))}
               />
             </div>
+          )}
+          {open && (
+            <IconButton
+              size="xs"
+              className="reference-close"
+              label="Close preview"
+              tooltip="Close preview (Esc)"
+              onClick={() => {
+                close();
+                view.current?.focus();
+              }}
+            >
+              <Icon name="close" />
+            </IconButton>
+          )}
+        </div>
+        {preview && (
+          <section aria-label="Reference preview">
             {preview.index.warnings.length > 0 && (
-              <details>
-                <summary>
-                  Partial index · {preview.index.warnings.length}{" "}
-                  {preview.index.warnings.length === 1 ? "issue" : "issues"}
-                </summary>
+              <Fold
+                title="Partial index"
+                detail={plural(preview.index.warnings.length, "issue")}
+              >
                 {preview.index.warnings.map((note) => (
                   <p key={note}>{note}</p>
                 ))}
-              </details>
+              </Fold>
             )}
-            {result && hits ? (
-              <>
-                <p role="status">
-                  {result.hit.key} · {hits.length}{" "}
-                  {preview.uses
-                    ? hits.length === 1
-                      ? "use"
-                      : "uses"
-                    : hits.length === 1
-                      ? "definition"
-                      : "definitions"}{" "}
-                  found
-                </p>
-                {hits.slice(0, 100).map((hit) => (
-                  <div
-                    className="reference-hit"
-                    key={JSON.stringify([hit.path, hit.start])}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => jump(hit, preview.origin)}
-                    >
-                      {hit.path}:{hit.line}
-                      {preview.index.sources.get(hit.path)?.draft &&
-                        " · Unsaved draft"}
-                    </button>
-                    <pre>{referencePreview(preview.index, hit)}</pre>
-                  </div>
-                ))}
-                {hits.length > 100 && <p>Showing the first 100 matches.</p>}
-              </>
-            ) : (
-              <p role="status">
-                Place the caret on a label, citation, included file or Quarto
-                identifier.
-              </p>
-            )}
+            {hits?.slice(0, 100).map((hit) => (
+              <div
+                className="reference-hit"
+                key={JSON.stringify([hit.path, hit.start])}
+              >
+                <Button
+                  size="sm"
+                  variant="link"
+                  align="start"
+                  className="whitespace-normal"
+                  onClick={() => jump(hit, preview.origin)}
+                >
+                  {hit.path}:{hit.line}
+                  {preview.index.sources.get(hit.path)?.draft &&
+                    " · Unsaved draft"}
+                </Button>
+                <pre>{referencePreview(preview.index, hit)}</pre>
+              </div>
+            ))}
+            {hits && hits.length > 100 && <p>Showing the first 100 matches.</p>}
           </section>
         )}
       </div>

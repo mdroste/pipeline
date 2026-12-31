@@ -1,6 +1,7 @@
 //! Native Workspace command runner. Rust owns the filtered proxy and bounded
 //! process lifecycle; the pinned MXC Rust library applies Seatbelt, Bubblewrap,
 //! or Windows ProcessContainer policy. An unavailable sandbox is a hard error.
+//! On Linux, `trial` finds out whether the system allows it.
 use super::store::{WorkbenchError, WorkbenchResult};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -15,6 +16,8 @@ mod process;
 mod proxy;
 #[cfg(test)]
 mod tests;
+#[cfg(any(target_os = "linux", test))]
+mod trial;
 #[cfg(windows)]
 mod windows;
 
@@ -25,15 +28,21 @@ pub struct ShellStatus {
     reason: Option<String>,
 }
 
-#[tauri::command(async)]
-pub fn workbench_shell_status() -> ShellStatus {
+#[tauri::command]
+pub async fn workbench_shell_status() -> ShellStatus {
     let reason = unavailable_reason();
+    #[cfg(target_os = "linux")]
+    let reason = match reason {
+        None => trial::check().await,
+        missing => missing,
+    };
     ShellStatus {
         available: reason.is_none(),
         reason,
     }
 }
 
+/// What this computer lacks for commands, from checks quick enough for every turn.
 fn unavailable_reason() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
@@ -66,6 +75,34 @@ fn unavailable_reason() -> Option<String> {
 
 pub(crate) fn available() -> bool {
     unavailable_reason().is_none()
+}
+
+/// An API model's tools, without commands once a trial has found that this
+/// system can't confine them. It never waits. The harness keeps commands on its
+/// own list: that list is part of the fingerprint that decides whether a
+/// conversation goes on or starts over, and a trial can end, or go better the
+/// next time, in the middle of a conversation.
+pub(crate) fn shown(tools: Vec<Value>, network: bool) -> Vec<Value> {
+    shown_if(tools, || {
+        #[cfg(target_os = "linux")]
+        {
+            trial::allows(network)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = network;
+            true
+        }
+    })
+}
+
+/// `allowed` is asked only about a list with commands on it.
+fn shown_if(mut tools: Vec<Value>, allowed: impl FnOnce() -> bool) -> Vec<Value> {
+    let is_command = |tool: &Value| tool["name"] == "shell";
+    if tools.iter().any(is_command) && !allowed() {
+        tools.retain(|tool| !is_command(tool));
+    }
+    tools
 }
 pub(crate) fn cancel_all() {
     process::cancel_all();
@@ -180,10 +217,7 @@ async fn run_reading(
     } else {
         None
     };
-    let scratch = tempfile::Builder::new()
-        .prefix("pipeline-command-")
-        .tempdir()
-        .map_err(|e| e.to_string())?;
+    let scratch = crate::private_temp::scratch("pipeline-command-").map_err(|e| e.to_string())?;
     let request = policy::request_reading(
         cwd,
         writable,

@@ -453,14 +453,20 @@ fn delete_project_in(dir: &Path, id: &str) -> Result<(), String> {
         .canonicalize()
         .map_err(|error| format!("Failed to resolve project Trash: {error}"))?;
     let destination = trash.join(id);
-    if destination.exists() {
+    if ["project.json", "ledger.json", TRASHED_BEFORE_SPLIT]
+        .iter()
+        .any(|name| destination.join(name).exists())
+    {
         return Err(
             "A trashed copy of this project already exists; restore or permanently delete it first"
                 .to_string(),
         );
     }
-    fs::create_dir(&destination)
-        .map_err(|error| format!("Failed to create project Trash entry: {error}"))?;
+    // The folder of an earlier copy stays when it held other files.
+    if !fs::symlink_metadata(&destination).is_ok_and(|entry| entry.is_dir()) {
+        fs::create_dir(&destination)
+            .map_err(|error| format!("Failed to create project Trash entry: {error}"))?;
+    }
     if let Err(error) = fs::rename(&source, destination.join("project.json")) {
         let _ = fs::remove_dir(&destination);
         return Err(format!("Failed to move project to Trash: {error}"));
@@ -564,8 +570,12 @@ fn restore_trashed_project_in(dir: &Path, id: &str) -> Result<(), String> {
             .and_then(|()| fs::rename(&trashed_copy, copy))
             .map_err(|error| format!("Failed to restore project issue ledger: {error}"))?;
     }
-    fs::remove_dir(&canonical)
-        .map_err(|error| format!("Failed to finish project restore: {error}"))?;
+    // The project is back. What else is in the folder is the system's own, which
+    // can go, or something put there by hand, which stays with its folder.
+    for name in [".DS_Store", "Thumbs.db"] {
+        let _ = fs::remove_file(canonical.join(name));
+    }
+    let _ = fs::remove_dir(&canonical);
     validate_project(&project)?;
     sync_dir(dir)?;
     sync_dir(&trash)
@@ -689,6 +699,28 @@ mod tests {
         assert!(list_trashed_projects_from(root.path()).unwrap().is_empty());
         ledger::delete_ledger_from(root.path(), &project.id).unwrap();
         assert!(!copy.exists());
+    }
+
+    #[test]
+    fn other_files_in_a_trash_folder_block_neither_restoring_nor_trashing_again() {
+        let root = tempfile::tempdir().unwrap();
+        let id = create_project_in(root.path(), "Restorable", "").unwrap().id;
+        delete_project_in(root.path(), &id).unwrap();
+        let folder = project_trash_dir(root.path()).unwrap().join(&id);
+        fs::write(folder.join(".DS_Store"), b"view").unwrap();
+        restore_trashed_project_in(root.path(), &id).unwrap();
+        assert!(!folder.exists());
+
+        delete_project_in(root.path(), &id).unwrap();
+        fs::write(folder.join("note.txt"), b"mine").unwrap();
+        restore_trashed_project_in(root.path(), &id).unwrap();
+        assert_eq!(list_projects_from(root.path()).unwrap().projects.len(), 1);
+        assert_eq!(fs::read(folder.join("note.txt")).unwrap(), b"mine");
+        assert!(list_trashed_projects_from(root.path()).unwrap().is_empty());
+
+        delete_project_in(root.path(), &id).unwrap();
+        assert_eq!(list_trashed_projects_from(root.path()).unwrap().len(), 1);
+        assert_eq!(fs::read(folder.join("note.txt")).unwrap(), b"mine");
     }
 
     #[test]

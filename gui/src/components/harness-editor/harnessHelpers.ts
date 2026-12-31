@@ -11,6 +11,11 @@ import type {
   InstructionSection,
   ModuleAvailability,
 } from "../../lib/workbench/harnessTypes";
+import {
+  ACCESS_LEVELS,
+  FILE_CHANGES_ALLOWED,
+  FILE_CHANGES_CHOICES,
+} from "../../lib/assistantAccess";
 import { plural } from "../../lib/format";
 
 /** What a profile's switches choose. Saved profiles and automations still list
@@ -30,25 +35,17 @@ const MODULE_KIND_ORDER: ModuleKind[] = ["context_provider", "tool", "recipe"];
 const MODULE_KIND_LABELS: Record<ModuleKind, string> = {
   context_provider: "Context",
   tool: "Tools",
-  recipe: "Recipes",
-};
-
-const MODULE_KIND_HINTS: Record<ModuleKind, string> = {
-  context_provider: "Source material included with each message.",
-  tool: "Tools the assistant can use. Each use is recorded.",
-  recipe: "Saved instructions for specific research tasks.",
+  recipe: "Guided tasks",
 };
 
 export function groupModules(modules: HarnessModule[]): Array<{
   kind: ModuleKind;
   label: string;
-  hint: string;
   modules: HarnessModule[];
 }> {
   return MODULE_KIND_ORDER.map((kind) => ({
     kind,
     label: MODULE_KIND_LABELS[kind],
-    hint: MODULE_KIND_HINTS[kind],
     modules: modules.filter((module) => module.kind === kind),
   })).filter((group) => group.modules.length > 0);
 }
@@ -60,37 +57,28 @@ export function groupModules(modules: HarnessModule[]): Array<{
 export interface ModuleBundle {
   id: string;
   label: string;
-  description: string;
   modules: string[];
 }
 
-const BUNDLE_DEFINITIONS: Array<
-  Omit<ModuleBundle, "modules"> & { modules: string[] }
-> = [
+const BUNDLE_DEFINITIONS: ModuleBundle[] = [
   {
     id: "minimal",
     label: "Instructions only",
-    description:
-      "Use the profile’s instructions. The assistant can still read the project’s papers when asked.",
     modules: [],
   },
   {
     id: "read",
     label: "Include the manuscript",
-    description: "Sends the project’s manuscript and notes with every message.",
     modules: ["paper_context"],
   },
   {
     id: "ledger",
-    label: "Manuscript & findings",
-    description:
-      "Also lets the assistant suggest notes and sources for you to review.",
+    label: "Manuscript and findings",
     modules: ["paper_context", "research_ledger", "evidence_inspector"],
   },
   {
     id: "execution",
-    label: "Manuscript, findings & analyses",
-    description: "Also runs the local commands you have tested.",
+    label: "Manuscript, findings and analyses",
     modules: [
       "paper_context",
       "research_ledger",
@@ -168,6 +156,8 @@ export function toggleModule(
 
 function joinList(parts: string[]) {
   if (parts.length <= 1) return parts.join("");
+  // A second "and" beside the one in a name would read as two lists.
+  if (parts.some((part) => part.includes(" and "))) return parts.join(", ");
   if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
   return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
 }
@@ -194,14 +184,12 @@ export function describeModules(
   const tools = modules.filter((module) => module.kind === "tool");
   const parts: string[] = [];
   if (context.length)
-    parts.push(
-      context.map((module) => moduleName(module).toLowerCase()).join(" and "),
-    );
+    parts.push(...context.map((module) => moduleName(module).toLowerCase()));
   if (tools.length)
     parts.push(
-      tools.length <= 2
-        ? tools.map((module) => moduleName(module).toLowerCase()).join(" and ")
-        : plural(tools.length, "tool"),
+      ...(tools.length <= 2
+        ? tools.map((module) => moduleName(module).toLowerCase())
+        : [plural(tools.length, "tool")]),
     );
   const sentence = `Adds ${joinList(parts)}.`;
   return instructions.trim() ? sentence : `${sentence} No preset instructions.`;
@@ -244,7 +232,7 @@ export type AccessKey =
 
 export const ACCESS_SCOPES: Array<{ id: AccessScope; label: string }> = [
   { id: "builtIn", label: "Built-in" },
-  { id: "global", label: "Global" },
+  { id: "global", label: "All projects" },
   { id: "workspace", label: "Project" },
   { id: "conversation", label: "This conversation" },
 ];
@@ -252,7 +240,8 @@ export const ACCESS_SCOPES: Array<{ id: AccessScope; label: string }> = [
 export interface AccessRow {
   key: AccessKey;
   label: string;
-  description: string;
+  /** What the choices do, where the label does not say. */
+  description?: string;
   builtIn: string | number | boolean;
   kind: "select" | "boolean" | "text";
   options?: Array<{ value: string | number; label: string }>;
@@ -263,21 +252,18 @@ export interface AccessRow {
 export const ACCESS_ROWS: AccessRow[] = [
   {
     key: "mode",
-    label: "Access mode",
+    label: FILE_CHANGES_ALLOWED,
     description:
-      "Read only lets assistants read project files. Allow edits lets them change files using the method selected below.",
+      "Whether assistants can change project files, or only read them.",
     builtIn: "inspect",
     kind: "select",
-    options: [
-      { value: "inspect", label: "Read only" },
-      { value: "edit", label: "Allow edits" },
-    ],
+    options: FILE_CHANGES_CHOICES,
   },
   {
     key: "fileMode",
     label: "File changes",
     description:
-      "Review copy prepares a separate copy automatically; accept or discard changes in Assistant edits. Direct edits supports configured research jobs and undo; general commands can only read project files. Finish reviewing an existing copy before switching.",
+      "Review copy holds changes in a separate copy until you accept them, and Direct edits writes them to your files. With Direct edits, commands the assistant writes can only read project files.",
     builtIn: "review",
     kind: "select",
     options: [
@@ -288,7 +274,6 @@ export const ACCESS_ROWS: AccessRow[] = [
   {
     key: "commandNetwork",
     label: "Internet access for commands",
-    description: "Whether commands the model runs may reach the network.",
     builtIn: false,
     kind: "boolean",
   },
@@ -296,15 +281,14 @@ export const ACCESS_ROWS: AccessRow[] = [
     key: "commandDomains",
     label: "Allowed command sites",
     description:
-      "With command internet access on: list domains separated by commas (for example, pypi.org, *.pythonhosted.org). ChatGPT and Claude Code treat blank as public internet. API and local server conversations need at least one site, or commands won't run.",
+      "Separate domains with commas. Blank means any site in ChatGPT and Claude Code. With an API key or a local model, commands need at least one.",
     builtIn: "",
     kind: "text",
   },
   {
     key: "contextBudgetBytes",
     label: "Source text limit",
-    description:
-      "Maximum amount of paper text and notes included with each message. Instructions and sources together stay under 256 KiB, so the largest limits can be shortened.",
+    description: "The most paper text and notes sent with each message.",
     builtIn: 65536,
     kind: "select",
     options: [
@@ -318,7 +302,7 @@ export const ACCESS_ROWS: AccessRow[] = [
     key: "webSearch",
     label: "Web search",
     description:
-      "Search the web, read public pages, and download files when edits are allowed. Independent of command internet access.",
+      "Lets the assistant search the web, read public pages, and download files where it can change files.",
     builtIn: false,
     kind: "boolean",
   },
@@ -327,6 +311,7 @@ export const ACCESS_ROWS: AccessRow[] = [
 export function formatAccessValue(row: AccessRow, value: unknown): string {
   if (value === undefined || value === null) return "—";
   if (row.kind === "boolean") return value === true ? "Allowed" : "Blocked";
+  if (row.kind === "text" && !value) return "None listed";
   const option = row.options?.find((candidate) => candidate.value === value);
   return option?.label ?? String(value);
 }
@@ -350,6 +335,22 @@ export function scopeValue(
         : bodies.conversation;
   const value = body?.[key];
   return value === null ? undefined : value;
+}
+
+/** What a scope that sets nothing follows: the nearest value before it. */
+export function inheritedValue(
+  key: AccessKey,
+  scope: AccessScope,
+  bodies: Parameters<typeof scopeValue>[2],
+): unknown {
+  const before = ACCESS_SCOPES.slice(
+    0,
+    ACCESS_SCOPES.findIndex((item) => item.id === scope),
+  );
+  return before
+    .map((item) => scopeValue(key, item.id, bodies))
+    .filter((value) => value !== undefined)
+    .at(-1);
 }
 
 export function winningScope(
@@ -390,9 +391,11 @@ export function compactAccessSummary(effective: EffectiveHarness): string {
     effective.capabilities?.privateFolder
       ? "Private working folder"
       : effective.mode === "edit"
-        ? "Allow edits"
-        : "Read only",
-    effective.commandNetwork ? "command network" : "no command network",
+        ? FILE_CHANGES_ALLOWED
+        : ACCESS_LEVELS.read,
+    effective.commandNetwork
+      ? "internet access for commands"
+      : "no internet access for commands",
     formatAccessValue(budget, effective.contextBudgetBytes),
   ].join(" · ");
 }
@@ -401,13 +404,10 @@ export function compactModuleSummary(effective: EffectiveHarness): string {
   // Count the profile's own modules; automatic ones are on in every project.
   const total = effective.preset.modules.length;
   const active = total - effective.unavailableModules.length;
-  const modules =
-    total === 0
-      ? "no modules"
-      : active === total
-        ? plural(total, "module") + " active"
-        : `${active} of ${total} modules active`;
-  return `${modules} · ${effective.permissionProfile}`;
+  if (total === 0) return "No tool groups";
+  return active === total
+    ? `${plural(total, "tool group")} on`
+    : `${active} of ${total} tool groups on`;
 }
 
 // --- Instructions -----------------------------------------------------------
@@ -435,14 +435,14 @@ export function lintHarnessInstructions(text: string): InstructionLint[] {
   } else if (bytes > LONG_INSTRUCTION_BYTES) {
     hits.push({
       level: "warning",
-      message: `Long instructions (${Math.round(bytes / 1024)} KiB) are sent on every turn and reduce room for the paper.`,
+      message: `These instructions are long (${Math.round(bytes / 1024)} KiB). They go with every message and leave less room for the paper.`,
     });
   }
   if (/<\/?workspace_context/i.test(text)) {
     hits.push({
       level: "warning",
       message:
-        "<workspace_context> is reserved for the host; Pipeline wraps source material itself and escapes it.",
+        "Don’t use <workspace_context> in instructions. Pipeline adds it around sources.",
     });
   }
   if (
@@ -453,7 +453,7 @@ export function lintHarnessInstructions(text: string): InstructionLint[] {
     hits.push({
       level: "warning",
       message:
-        "Workflow placeholders such as {step:id} are not expanded in Workspace instructions; they reach the model verbatim.",
+        "Placeholders such as {step:id} only work in review workflows. Here the assistant sees them as written.",
     });
   }
   return hits;
@@ -467,7 +467,7 @@ export function instructionSections(
   return [
     {
       id: "all",
-      label: "Developer instructions",
+      label: "Instructions",
       text: effective.developerInstructions,
     },
   ];

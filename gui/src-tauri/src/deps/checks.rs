@@ -9,6 +9,7 @@ use super::{
     probe_resolved, resolve_command, CliAuthStatus, DepStatus, DepsReport, ResolvedCommand,
     PROBE_OUTPUT_LIMIT, PROBE_TIMEOUT,
 };
+use crate::agent_runtime::claude::{plan_notice_confirmed, readable, AuthMode};
 use std::path::PathBuf;
 
 struct ProbeResult {
@@ -50,11 +51,7 @@ fn probe(name: &str, version_args: &[&str]) -> ProbeResult {
 /// the user signed out.
 #[cfg(all(test, unix))]
 pub(super) fn check_claude_auth(command: &ResolvedCommand) -> Option<bool> {
-    check_claude_auth_mode(
-        command,
-        crate::agent_runtime::claude::AuthMode::Subscription,
-    )
-    .map(|sign_in| sign_in.valid)
+    check_claude_auth_mode(command, AuthMode::Subscription).map(|sign_in| sign_in.valid)
 }
 
 /// What `claude auth status` says about the selected sign-in.
@@ -66,7 +63,7 @@ pub(super) struct ClaudeSignIn {
 
 pub(super) fn check_claude_auth_mode(
     command: &ResolvedCommand,
-    mode: crate::agent_runtime::claude::AuthMode,
+    mode: AuthMode,
 ) -> Option<ClaudeSignIn> {
     let args = crate::agent_runtime::claude::sandbox_auth_args(
         mode,
@@ -92,6 +89,26 @@ pub(super) fn check_claude_auth_mode(
         .filter(|ends| valid && chrono::DateTime::parse_from_rfc3339(ends).is_ok())
         .map(str::to_owned);
     Some(ClaudeSignIn { valid, ends })
+}
+
+/// Whether Claude Code is signed in to a plan whose notice nobody confirmed.
+/// `selected` is the sign-in reviews use. Under Console billing that says nothing
+/// about a plan, so set-up asks once more while the notice is still open.
+pub(super) fn plan_waits_for_notice(
+    scope: ProbeScope,
+    mode: AuthMode,
+    confirmed: u32,
+    selected: Option<&ClaudeSignIn>,
+    probe_plan: impl FnOnce() -> Option<ClaudeSignIn>,
+) -> bool {
+    let signed_in = |sign_in: &ClaudeSignIn| sign_in.valid;
+    plan_notice_confirmed(AuthMode::Subscription, confirmed).is_err()
+        && match mode {
+            AuthMode::Subscription => selected.is_some_and(signed_in),
+            AuthMode::Api => {
+                scope == ProbeScope::Setup && probe_plan().as_ref().is_some_and(signed_in)
+            }
+        }
 }
 
 /// Only the explicitly selected legacy subscription backend consults ambient
@@ -140,6 +157,7 @@ pub(super) fn google_dependency(settings: &crate::settings::Settings, required: 
     let configured = !settings.google_api_key.trim().is_empty();
     DepStatus {
         plan_notice_needed: false,
+        plan_waits_for_notice: false,
         name: "Google API".into(),
         found: configured,
         version: "direct API".into(),
@@ -148,7 +166,7 @@ pub(super) fn google_dependency(settings: &crate::settings::Settings, required: 
         hint: if configured {
             "API key configured.".into()
         } else {
-            "Add a Gemini API key in Settings → Models → Google.".into()
+            "Add a Gemini API key in Settings → Models → Gemini.".into()
         },
         help_url: None,
         authenticated: Some(configured),
@@ -513,9 +531,9 @@ fn check_all_for(
     let has_openai_key = !settings.openai_api_key.trim().is_empty();
     let claude_api_mode = settings.model_transport("claude") == "api";
     let claude_auth_mode = if settings.claude_access_mode == "code_api" {
-        crate::agent_runtime::claude::AuthMode::Api
+        AuthMode::Api
     } else {
-        crate::agent_runtime::claude::AuthMode::Subscription
+        AuthMode::Subscription
     };
     let codex_api_mode = settings.model_transport("codex") == "api";
 
@@ -538,7 +556,7 @@ fn check_all_for(
         // Codex consults CLI login only for the legacy subscription backend.
         let claude_h = s.spawn(move || {
             if !check_claude {
-                return (false, String::new(), String::new(), None);
+                return (false, String::new(), String::new(), None, false);
             }
             let ProbeResult {
                 command,
@@ -548,7 +566,16 @@ fn check_all_for(
             let auth = command
                 .as_ref()
                 .and_then(|command| check_claude_auth_mode(command, claude_auth_mode));
-            (command.is_some(), version, path, auth)
+            let plan_waits = command.as_ref().is_some_and(|command| {
+                plan_waits_for_notice(
+                    scope,
+                    claude_auth_mode,
+                    settings.claude_plan_notice,
+                    auth.as_ref(),
+                    || check_claude_auth_mode(command, AuthMode::Subscription),
+                )
+            });
+            (command.is_some(), version, path, auth, plan_waits)
         });
 
         let codex_h = s.spawn(move || {
@@ -588,18 +615,14 @@ fn check_all_for(
         });
 
         // Collect results
-        let (found, ver, path, claude_sign_in) = claude_h
+        let (found, ver, path, claude_sign_in, plan_waits_for_notice) = claude_h
             .join()
-            .unwrap_or_else(|_| (false, String::new(), String::new(), None));
+            .unwrap_or_else(|_| (false, String::new(), String::new(), None, false));
         let claude_auth = claude_sign_in.as_ref().map(|sign_in| sign_in.valid);
         // The notice is separate from the sign-in: a signed-in subscription
         // still waits for it, and Console billing and API keys never do.
         let claude_notice_needed = !claude_api_mode
-            && crate::agent_runtime::claude::plan_notice_confirmed(
-                claude_auth_mode,
-                settings.claude_plan_notice,
-            )
-            .is_err();
+            && plan_notice_confirmed(claude_auth_mode, settings.claude_plan_notice).is_err();
         let claude_setup = cli_setup_recommendation(
             "Claude Code",
             "npm install -g @anthropic-ai/claude-code",
@@ -610,12 +633,12 @@ fn check_all_for(
             ("API key configured — CLI not required.".to_string(), None)
         } else if claude_api_mode {
             (
-                "Claude API mode is selected, but no Anthropic API key is configured. Add one in Settings → Models or switch to Subscription mode."
+                "Claude is set to use an Anthropic API key, but none is saved. Add one in Settings → Models, or choose Claude plan there."
                     .to_string(),
                 None,
             )
         } else if found && claude_auth == Some(false) {
-            (claude_auth_mode.error().to_string(), None)
+            (readable(claude_auth_mode.error()), None)
         } else if found && claude_auth.is_none() {
             (
                 "Claude CLI is installed, but authentication status could not be verified. Run `claude auth status`."
@@ -624,7 +647,7 @@ fn check_all_for(
             )
         } else if found && claude_notice_needed {
             (
-                "Confirm the Claude plan notice in Settings → Models → Anthropic.".to_string(),
+                "Confirm the Claude plan notice in Settings → Models → Claude.".to_string(),
                 None,
             )
         } else {
@@ -632,6 +655,7 @@ fn check_all_for(
         };
         let claude = DepStatus {
             plan_notice_needed: claude_notice_needed,
+            plan_waits_for_notice,
             name: "Claude CLI".into(),
             found: if claude_api_mode {
                 has_anthropic_key
@@ -669,7 +693,7 @@ fn check_all_for(
             ("API key configured — CLI not required.".to_string(), None)
         } else if codex_api_mode {
             (
-                "ChatGPT API mode is selected, but no OpenAI API key is configured. Add one in Settings → Models or switch to Subscription mode."
+                "ChatGPT is set to use an OpenAI API key, but none is saved. Add one in Settings → Models, or choose ChatGPT plan there."
                     .to_string(),
                 None,
             )
@@ -690,6 +714,7 @@ fn check_all_for(
         };
         let codex = DepStatus {
             plan_notice_needed: false,
+            plan_waits_for_notice: false,
             name: "Codex CLI".into(),
             found: if codex_api_mode {
                 has_openai_key
@@ -739,6 +764,7 @@ fn check_all_for(
         let pdftoppm_path = pdftoppm_h.join().unwrap_or(None);
         let pdftoppm = DepStatus {
             plan_notice_needed: false,
+            plan_waits_for_notice: false,
             name: "pdftoppm".into(),
             found: pdftoppm_path.is_some(),
             version: pdftoppm_path
@@ -767,6 +793,7 @@ fn check_all_for(
         let pdftotext_path = pdftotext_h.join().unwrap_or(None);
         let pdftotext = DepStatus {
             plan_notice_needed: false,
+            plan_waits_for_notice: false,
             name: "pdftotext".into(),
             found: pdftotext_path.is_some(),
             version: pdftotext_path
@@ -783,9 +810,9 @@ fn check_all_for(
                  Bundled with Pipeline."
                     .into()
             } else if pdf_requirements.pdftotext {
-                format!("{install_hint} — required by the selected PDF extraction workflow.")
+                format!("{install_hint} — required by the selected PDF reading method.")
             } else {
-                format!("{install_hint} — enables pdftotext, LLM, and PaddleOCR-VL PDF extraction.")
+                format!("{install_hint} — needed for every PDF reading method.")
             },
             help_url: None,
             authenticated: None,
@@ -797,6 +824,7 @@ fn check_all_for(
         let paddle_full_found = paddle_full_paths.is_some();
         let paddle_full = DepStatus {
             plan_notice_needed: false,
+            plan_waits_for_notice: false,
             name: "PaddleOCR-VL Full Parser".into(),
             found: paddle_full_found,
             version: paddle_full_paths
@@ -812,9 +840,9 @@ fn check_all_for(
                 "Managed PaddleOCR layout client, recognition runtime, and models are installed."
                     .into()
             } else if pdf_requirements.paddle_full {
-                "Install or repair it from Settings → PDF extraction.".into()
+                "Install or repair it from Settings → Reviews → PDF reading.".into()
             } else {
-                "Install the Full Parser from Settings → PDF extraction.".into()
+                "Install the Full Parser from Settings → Reviews → PDF reading.".into()
             },
             help_url: None,
             authenticated: None,
@@ -824,6 +852,7 @@ fn check_all_for(
 
         let extractor = DepStatus {
             plan_notice_needed: false,
+            plan_waits_for_notice: false,
             name: "PDF extractor configuration".into(),
             found: pdf_requirements.configuration_ready,
             version: effective_extractor.unwrap_or("not needed").to_string(),
@@ -831,14 +860,14 @@ fn check_all_for(
             required: pdf_requirements.extraction,
             hint: match effective_extractor {
                 Some("llm") if settings.preferred_provider == "local" => {
-                    "LLM PDF extraction is unavailable for local OpenAI-compatible servers. Choose PaddleOCR-VL or pdftotext extraction."
+                    "Your model can’t read PDFs through a local server. Choose Full Parser or Text layer in Settings → Reviews → PDF reading."
                         .into()
                 }
                 Some("llm" | "paddleocr-vl-full" | "pdftotext") | None => {
-                    "The selected PDF extraction method is supported.".into()
+                    "The selected PDF reading method is supported.".into()
                 }
                 Some(_) => {
-                    "Choose LLM, PaddleOCR-VL, or pdftotext extraction in Settings.".into()
+                    "Choose a method in Settings → Reviews → PDF reading.".into()
                 }
             },
             help_url: None,
@@ -851,6 +880,7 @@ fn check_all_for(
         let local_app = crate::local_models::app_routes::split(&settings.local_model).0;
         let local = DepStatus {
             plan_notice_needed: false,
+            plan_waits_for_notice: false,
             name: "Local LLM server".into(),
             found: local_reachable,
             version: if local_reachable {
@@ -935,39 +965,5 @@ pub(crate) fn check_snapshot(
     )
 }
 
-#[test]
-fn review_probes_include_the_backup_but_skip_unrelated_connections() {
-    let required = std::collections::HashSet::from(["codex".to_string()]);
-    let backup = Some("claude");
-    assert!(ProbeScope::Review.includes("codex", &required, backup));
-    assert!(ProbeScope::Review.includes("claude", &required, backup));
-    assert!(!ProbeScope::Review.includes("local", &required, backup));
-    assert!(ProbeScope::Setup.includes("local", &required, backup));
-}
-
 #[cfg(test)]
-mod local_model_tests {
-    use super::probe_local_models;
-    use crate::local_models::engine::tests::Bench;
-
-    /// Its engine isn't running before the first call, and that is ready.
-    #[tokio::test]
-    async fn pipelines_own_engine_is_ready_when_it_and_the_model_are_here() {
-        let root = tempfile::tempdir().unwrap();
-        let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
-        let settings = crate::settings::Settings {
-            local_model: "pipeline::pub/Toy/Toy".into(),
-            ..Default::default()
-        };
-        assert!(!probe_local_models(&settings, None).0);
-        let folder = root
-            .path()
-            .join(crate::local_models::engine::install::VERSION);
-        std::fs::create_dir_all(&folder).unwrap();
-        for name in ["llama-server", "llama-fit-params", "complete"] {
-            std::fs::write(folder.join(name), "").unwrap();
-        }
-        // The engine alone isn't enough without the model's file.
-        assert!(!probe_local_models(&settings, None).0);
-    }
-}
+mod tests;

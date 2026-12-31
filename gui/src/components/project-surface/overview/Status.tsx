@@ -2,19 +2,18 @@
 // stands; the footer says, in plain words, whether the project's changes are
 // saved to version history and whether the shared copy has news. Branch
 // names, "ahead" and "behind" stay in Changes → Your changes.
-import { relativeTime } from "../../../lib/time";
+import { plural } from "../../../lib/format";
+import { dateTimeLabel, relativeTime } from "../../../lib/time";
 import { documentTypeLabel } from "../../../lib/documentTypes";
 import { remoteLabel } from "../../../lib/repositoryClient";
 import type { RepositoryStatus } from "../../../lib/repositoryClient";
 import { displayPath } from "../../../lib/displayPath";
+import Button from "../../../ui/Button";
 import WorkspaceMenu from "../../WorkspaceMenu";
 import DocumentMenuItems from "../DocumentMenuItems";
 import { useDocumentCommands } from "../useDocumentCommands";
 import { OverviewStatus } from "../map/OverviewPaper";
 import type { LayoutProps } from "./useOverviewData";
-
-const count = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
 
 /** The paper's file, its last build and length and what needs a look; or the
  * main document and when it was saved. */
@@ -55,8 +54,13 @@ export function OverviewStatusLine({ model, project, act }: LayoutProps) {
           </button>
           <span>
             {" "}
-            · {documentTypeLabel(primary.paper)} · saved{" "}
-            {relativeTime(primary.revision!.capturedAt)}
+            · {documentTypeLabel(primary.paper)} ·{" "}
+            <time
+              dateTime={primary.revision!.capturedAt}
+              title={dateTimeLabel(primary.revision!.capturedAt)}
+            >
+              saved {relativeTime(primary.revision!.capturedAt)}
+            </time>
           </span>
         </p>
         {menu}
@@ -81,10 +85,10 @@ export function versionControlText(
   const changes = repository.changed + repository.untracked;
   const parts = [
     repository.conflicts
-      ? `${count(repository.conflicts, "file has", "files have")} conflicting changes`
+      ? `${plural(repository.conflicts, "file has", "files have")} conflicting changes`
       : null,
     changes
-      ? `${count(changes, "change", "changes")} not yet saved`
+      ? `${plural(changes, "change")} not yet saved`
       : "All changes saved to version history",
   ];
   if (repository.remote && repository.upstream)
@@ -92,7 +96,7 @@ export function versionControlText(
       !repository.fetchedAt
         ? "Updates not checked"
         : repository.behind
-          ? `${count(repository.behind, "new commit", "new commits")} on ${host}`
+          ? `${plural(repository.behind, "new commit")} on ${host}`
           : repository.ahead
             ? "Sync needed"
             : `Up to date with ${host}`,
@@ -115,25 +119,21 @@ export function VersionControlSummary({
   );
   return (
     <div className="ov-version">
-      <button
-        type="button"
-        className="project-home-link overview-repository"
+      <Button
+        size="sm"
+        variant="quiet"
+        className="min-w-0"
         aria-label={`Version control: ${text}`}
         onClick={() => project.setTab("version-control")}
       >
-        {text}
-      </button>
+        <span className="truncate">{text}</span>
+      </Button>
       {repository.remote && repository.upstream && (
-        <button
-          type="button"
-          className="project-home-link"
-          disabled={checking}
-          onClick={onCheck}
-        >
+        <Button size="sm" variant="quiet" disabled={checking} onClick={onCheck}>
           {checking
             ? "Checking…"
             : `Check ${remoteLabel(repository.remote)} for updates`}
-        </button>
+        </Button>
       )}
     </div>
   );

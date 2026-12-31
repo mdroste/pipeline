@@ -469,7 +469,11 @@ fn a_second_models_turn_cannot_write_where_the_conversation_may() {
         "create",
     )
     .unwrap_err();
-    assert!(error.message.contains("Allow edits"), "{}", error.message);
+    assert!(
+        error.message.contains("File changes allowed"),
+        "{}",
+        error.message
+    );
     assert!(!dir.path().join("project/notes.md").exists());
 }
 
@@ -510,4 +514,29 @@ fn a_second_models_turn_stops_when_the_conversation_narrows_its_access() {
     // and so does a second model no longer chosen.
     set_overrides(&store, &session, json!({"mode":"edit","webSearch":true}));
     assert!(active(&store, &context).is_err());
+}
+
+#[test]
+fn a_call_that_cant_run_is_known_before_anyone_is_asked_about_it() {
+    let (_dir, store, session, call) = fixture();
+    let numbered = |n: usize| {
+        let mut call = call.clone();
+        call["callId"] = json!(format!("call-{n}"));
+        call
+    };
+    for n in 0..64 {
+        admissible(&store, &numbered(n)).unwrap();
+        assert!(matches!(
+            prepare(&store, &numbered(n)).unwrap(),
+            Admission::Run(_)
+        ));
+    }
+    // Looking records nothing, and gives the reason the call itself would get.
+    let looked = admissible(&store, &numbered(64)).unwrap_err().message;
+    let refused = prepare(&store, &numbered(64)).err().unwrap().message;
+    assert!(looked.contains("all 64"), "{looked}");
+    assert_eq!(looked, refused);
+    set_overrides(&store, &session, json!({}));
+    let looked = admissible(&store, &numbered(64)).unwrap_err().message;
+    assert!(looked.contains("access changed"), "{looked}");
 }

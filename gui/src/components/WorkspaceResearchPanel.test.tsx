@@ -116,30 +116,18 @@ it("shows a read-only harness summary and hands editing to the harness editor", 
     <WorkspaceResearchPanel
       snapshot={snapshot()}
       onSnapshot={vi.fn()}
-      onClose={vi.fn()}
       onError={vi.fn()}
       onEditHarness={onEditHarness}
     />,
   );
   expect(await screen.findByTestId("harness-summary")).toHaveTextContent(
-    "Adds paper context and notes & sources.",
+    "Adds paper context, notes and sources.",
   );
-  expect(screen.getByTestId("system-prompt-note")).toHaveTextContent(
-    "Keeps Codex’s built-in base prompt and adds Pipeline’s instructions and this profile’s instructions.",
-  );
-  expect(
-    screen.getByText(
-      "Read only · no command network · 64 KiB · 0 of 2 modules active · workbench-inspect",
-    ),
-  ).toBeInTheDocument();
   expect(
     screen.getByText("Put this conversation in a Workspace to read papers."),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "Access: Read only. Change it with Access below the message box.",
-    ),
-  ).toBeInTheDocument();
+  // Access has its own control below the message box.
+  expect(screen.queryByText(/Read only/)).toBeNull();
   expect(
     screen.queryByText("Clone as editable preset"),
   ).not.toBeInTheDocument();
@@ -150,7 +138,7 @@ it("shows a read-only harness summary and hands editing to the harness editor", 
   expect(onEditHarness).toHaveBeenCalledTimes(1);
 });
 
-it("applies the assistant profile the user picks and names the access set below the message box", async () => {
+it("applies the assistant profile the user picks", async () => {
   const writing = { ...preset, id: "writing", name: "Writing" };
   mocks.harnessCatalog.mockResolvedValue({
     schemaVersion: 1,
@@ -169,13 +157,12 @@ it("applies the assistant profile the user picks and names the access set below 
     <WorkspaceResearchPanel
       snapshot={current}
       onSnapshot={vi.fn()}
-      onClose={vi.fn()}
       onError={vi.fn()}
     />,
   );
   fireEvent.click(
     await screen.findByRole("combobox", {
-      name: "Assistant profile · This conversation",
+      name: "Assistant profile",
     }),
   );
   fireEvent.click(screen.getByRole("option", { name: /Writing/ }));
@@ -184,9 +171,6 @@ it("applies the assistant profile the user picks and names the access set below 
       expect.objectContaining({ presetId: "writing" }),
     ),
   );
-  expect(
-    screen.getByText(/^Access: Read only\. Change it with Access/),
-  ).toBeInTheDocument();
 });
 
 it("requires an explicit paper choice for a project review without a conversation", async () => {
@@ -205,7 +189,6 @@ it("requires an explicit paper choice for a project review without a conversatio
   const review = vi.fn();
   render(
     <WorkspaceResearchPanel
-      embedded
       workspace={
         { id: "project", name: "Project" } as ConversationSnapshot["workspace"]
       }
@@ -215,7 +198,6 @@ it("requires an explicit paper choice for a project review without a conversatio
       releaseView="review"
       onReviewHandoff={review}
       onSnapshot={vi.fn()}
-      onClose={vi.fn()}
       onError={vi.fn()}
     />,
   );
@@ -254,7 +236,6 @@ function projectPanel(initialTab: "release" | "results") {
       snapshot={null}
       initialTab={initialTab}
       onSnapshot={vi.fn()}
-      onClose={vi.fn()}
       onError={vi.fn()}
     />
   );
@@ -272,13 +253,13 @@ it("loads only the selected research tab and retains its drafts across tabs", as
   expect(mocks.listNotes).not.toHaveBeenCalled();
   expect(mocks.listPapers).not.toHaveBeenCalled();
   expect(mocks.harnessCatalog).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Argument vector JSON"), {
+  fireEvent.change(screen.getByLabelText("Arguments as JSON"), {
     target: { value: '["custom", "argument"]' },
   });
   await selectTab("Guided tasks");
-  expect(screen.queryByLabelText("Argument vector JSON")).toBeNull();
+  expect(screen.queryByLabelText("Arguments as JSON")).toBeNull();
   await selectTab("Results");
-  expect(screen.getByLabelText("Argument vector JSON")).toHaveValue(
+  expect(screen.getByLabelText("Arguments as JSON")).toHaveValue(
     '["custom", "argument"]',
   );
 });
@@ -358,7 +339,7 @@ it("retains a pending host execution preview when leaving and returning to Resul
 it("switches execution adapters with batch templates while keeping typed arguments", async () => {
   render(projectPanel("results"));
   const adapter = await screen.findByRole("combobox", { name: "Run with" });
-  const argv = screen.getByLabelText("Argument vector JSON");
+  const argv = screen.getByLabelText("Arguments as JSON");
   const choose = (name: string) => {
     fireEvent.click(adapter);
     fireEvent.click(screen.getByRole("option", { name }));
@@ -366,7 +347,7 @@ it("switches execution adapters with batch templates while keeping typed argumen
   choose("Stata do-file");
   expect(argv).toHaveValue(JSON.stringify(["stata-mp", "-b", "do", "main.do"]));
   expect(
-    screen.getByPlaceholderText("Expected output paths, one per line"),
+    screen.getByLabelText("Expected output paths (one per line)"),
   ).toHaveValue("main.log");
   expect(
     screen.getByText(/batch mode \(-b on macOS and Linux/),
@@ -377,45 +358,12 @@ it("switches execution adapters with batch templates while keeping typed argumen
   choose("Jupyter notebook");
   expect(JSON.parse((argv as HTMLTextAreaElement).value)[1]).toBe("nbconvert");
   expect(
-    screen.getByPlaceholderText("Expected output paths, one per line"),
+    screen.getByLabelText("Expected output paths (one per line)"),
   ).toHaveValue("analysis.executed.ipynb");
   fireEvent.change(argv, { target: { value: '["jupyter", "custom"]' } });
   choose("Python script");
   expect(argv).toHaveValue('["jupyter", "custom"]');
   expect(
-    screen.getByPlaceholderText("Expected output paths, one per line"),
+    screen.getByLabelText("Expected output paths (one per line)"),
   ).toHaveValue("");
-});
-
-const resultsPanel = (embedded: boolean, onClose: () => void) => (
-  <WorkspaceResearchPanel
-    embedded={embedded}
-    workspace={
-      { id: "project", name: "Project" } as ConversationSnapshot["workspace"]
-    }
-    snapshot={null}
-    initialTab="results"
-    allowedTabs={["results"]}
-    onSnapshot={vi.fn()}
-    onClose={onClose}
-    onError={vi.fn()}
-  />
-);
-
-it("leaves Escape to the field on a project page", async () => {
-  const onClose = vi.fn();
-  render(resultsPanel(true, onClose));
-  fireEvent.keyDown(await screen.findByLabelText("Argument vector JSON"), {
-    key: "Escape",
-  });
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-it("still closes the side panel on Escape", async () => {
-  const onClose = vi.fn();
-  render(resultsPanel(false, onClose));
-  fireEvent.keyDown(await screen.findByLabelText("Argument vector JSON"), {
-    key: "Escape",
-  });
-  expect(onClose).toHaveBeenCalledOnce();
 });

@@ -75,7 +75,7 @@ export default function ScriptSuggestions({
           </Button>
         )}
       {!!remaining.length && (
-        <div className="space-y-1 text-xs">
+        <div className="space-y-1 text-ui-meta">
           <p>
             Possible outputs in the saved script. Check paths relative to the
             working folder.

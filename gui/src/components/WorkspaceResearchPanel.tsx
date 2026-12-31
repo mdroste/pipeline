@@ -4,10 +4,7 @@ import ReleaseTab from "./research-panel/ReleaseTab";
 import { useResearchPanelController } from "./research-panel/useResearchPanelController";
 import type { ResearchTab } from "./research-panel/types";
 import WorkspaceRecipesPanel from "./WorkspaceRecipesPanel";
-import SidebarPanel, { SidebarHeader } from "./SidebarPanel";
-import WorkspaceIcon from "./WorkspaceIcon";
 import Button from "../ui/Button";
-import IconButton from "../ui/IconButton";
 import Notice from "../ui/Notice";
 import Tabs from "../ui/Tabs";
 import type {
@@ -21,13 +18,11 @@ import type { ResearchExecution } from "../lib/workbench/executionTypes";
 export default function WorkspaceResearchPanel({
   snapshot,
   onSnapshot,
-  onClose,
   onError,
   onReviewHandoff,
   onEditHarness,
   onMove,
   workspace: projectWorkspace,
-  embedded = false,
   initialTab = "setup",
   allowedTabs,
   title = "Research",
@@ -46,9 +41,9 @@ export default function WorkspaceResearchPanel({
 }: {
   snapshot: ConversationSnapshot | null;
   workspace?: Workspace | null;
-  embedded?: boolean;
   initialTab?: ResearchTab;
   allowedTabs?: ResearchTab[];
+  /** What the panel is called where it is mounted. */
   title?: string;
   settingsDisabled?: boolean;
   active?: boolean;
@@ -67,7 +62,6 @@ export default function WorkspaceResearchPanel({
   onExecutionStarted?: (run: ResearchExecution) => void;
   releaseView?: "all" | "share" | "review";
   onSnapshot: (snapshot: SessionSnapshot) => void;
-  onClose: () => void;
   onError: (message: string) => void;
   onReviewHandoff?: (handoff: ReviewHandoff) => void;
   /** Opens the full harness editor; the Setup tab is a read-only summary. */
@@ -76,8 +70,6 @@ export default function WorkspaceResearchPanel({
   onMove?: () => void;
 }) {
   const {
-    width,
-    setWidth,
     workspace,
     workspaceId,
     hostPreview,
@@ -120,49 +112,10 @@ export default function WorkspaceResearchPanel({
   });
 
   return (
-    <SidebarPanel
-      fill={embedded}
-      // A project page has nothing to close; Escape belongs to its fields.
-      onKeyDown={
-        embedded
-          ? undefined
-          : (event) => {
-              if (event.key === "Escape" && !busy) {
-                event.stopPropagation();
-                onClose();
-              }
-            }
-      }
-      aria-label={embedded ? title : "Assistant settings"}
-      side="right"
-      width={width}
-      defaultWidth={432}
-      min={320}
-      max={560}
-      onResize={setWidth}
-      resizeLabel="Resize assistant settings"
+    <section
+      aria-label={title}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface text-ink"
     >
-      {!embedded && (
-        <SidebarHeader
-          title={title}
-          actions={
-            <IconButton
-              size="sm"
-              onClick={onClose}
-              disabled={busy}
-              label="Close assistant settings"
-            >
-              <WorkspaceIcon name="close" />
-            </IconButton>
-          }
-        >
-          <p className="mt-1 truncate text-ui-meta text-ink-muted">
-            {tab === "setup"
-              ? (effective?.preset.name ?? "Loading assistant settings…")
-              : workspace?.name}
-          </p>
-        </SidebarHeader>
-      )}
       {(!allowedTabs || allowedTabs.length > 1) && (
         <Tabs
           label="Research views"
@@ -174,7 +127,7 @@ export default function WorkspaceResearchPanel({
             .map(([value, label]) => ({ value, label }))}
         />
       )}
-      <div className="workspace-research-content min-h-0 min-w-0 flex-1 overflow-auto p-5 text-sm">
+      <div className="workspace-research-content min-h-0 min-w-0 flex-1 overflow-auto p-5 text-ui-body">
         {!workspaceId && tab !== "setup" && (
           <Notice
             tone="warning"
@@ -186,7 +139,7 @@ export default function WorkspaceResearchPanel({
               )
             }
           >
-            Move this conversation to a project to use notes and saved commands.
+            Move this conversation to a project to use guided tasks.
           </Notice>
         )}
 
@@ -262,6 +215,6 @@ export default function WorkspaceResearchPanel({
           />
         )}
       </div>
-    </SidebarPanel>
+    </section>
   );
 }

@@ -5,7 +5,11 @@ import WorkspaceHarnessEditor from "../src/components/WorkspaceHarnessEditor";
 import { conversationClient } from "../src/lib/workbench/conversationClient";
 import { harnessClient } from "../src/lib/workbench/harnessClient";
 import type { ConversationSnapshot } from "../src/lib/workbench/sessionTypes";
-import type { HarnessCatalog, HarnessPreset, BasePromptUpdate } from "../src/lib/workbench/harnessTypes";
+import type {
+  HarnessCatalog,
+  HarnessPreset,
+  BasePromptUpdate,
+} from "../src/lib/workbench/harnessTypes";
 import research from "../src-tauri/prompts/agent_profiles/research.md?raw";
 import writing from "../src-tauri/prompts/agent_profiles/writing.md?raw";
 import dataCode from "../src-tauri/prompts/agent_profiles/data_code.md?raw";
@@ -222,7 +226,7 @@ function Fixture() {
   const [width, setWidth] = useState("1200");
   return (
     <>
-      <div className="flex gap-4 bg-gray-100 p-3 text-xs dark:bg-gray-800 dark:text-gray-200">
+      <div className="flex gap-4 bg-gray-100 p-3 text-ui-meta dark:bg-gray-800 dark:text-gray-200">
         <span>Agent profiles · development fixture</span>
         <label>
           Width{" "}

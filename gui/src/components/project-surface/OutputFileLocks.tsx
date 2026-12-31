@@ -7,7 +7,7 @@ import {
   outputPathKey,
   type OutputLockFiles,
 } from "../../lib/outputLockFiles";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Dialog from "../../ui/Dialog";
 import Notice from "../../ui/Notice";
@@ -44,7 +44,7 @@ export default function OutputFileLocks({
           setFiles({ ...discoveredLockFiles(row), title: target.title });
         else if (scan.partial)
           setNotice(
-            "Some files couldn't be read. Only the listed file will be affected.",
+            "Some files couldn’t be read. Only the listed file will be affected.",
           );
         else
           setNotice(
@@ -55,9 +55,7 @@ export default function OutputFileLocks({
       })
       .catch((e) => {
         if (!controller.signal.aborted)
-          setNotice(
-            "Couldn't check for a paired file. " + workbenchErrorMessage(e),
-          );
+          setNotice(couldnt("check for a paired file", e));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLooking(false);
@@ -95,7 +93,7 @@ export default function OutputFileLocks({
     <Dialog
       open
       size="sm"
-      title="Assistant file locks"
+      title="Assistant locks"
       description={<span className="break-words">{target.title}</span>}
       onClose={onClose}
       dismissible={!saving}
@@ -107,11 +105,7 @@ export default function OutputFileLocks({
           </Button>
           {locks.paths && !looking && direct.length > 0 && (
             <Button disabled={saving} onClick={() => void change(false)}>
-              {direct.some((r) => r.folder)
-                ? "Remove direct file locks"
-                : direct.length === 2
-                  ? "Unlock both files"
-                  : "Unlock file"}
+              {direct.length === 2 ? "Unlock both files" : "Unlock this file"}
             </Button>
           )}
           {locks.paths && !looking && missing.length > 0 && (
@@ -130,10 +124,6 @@ export default function OutputFileLocks({
         </>
       }
     >
-      <p className="text-ui-label text-ink-muted">
-        Lock the working files to protect them from assistant edits. You can
-        still edit them yourself.
-      </p>
       <ul className="space-y-3" aria-live="polite">
         {rows.map((r) => (
           <li key={r.path}>
@@ -143,9 +133,11 @@ export default function OutputFileLocks({
                 {!locks.paths
                   ? ""
                   : r.folder
-                    ? "Locked by folder · " + r.folder
+                    ? (r.direct
+                        ? "Locked, also by folder "
+                        : "Locked by folder ") + r.folder
                     : r.direct
-                      ? "Locked for assistants"
+                      ? "Locked"
                       : "Unlocked"}
               </span>
             </div>
@@ -154,7 +146,7 @@ export default function OutputFileLocks({
         ))}
       </ul>
       {!looking && !locks.paths && !locks.error && (
-        <Spinner inline label="Reading file locks…" />
+        <Spinner inline label="Loading locks…" />
       )}
       {looking && <Spinner inline label="Checking for a paired file…" />}
       {notice && <p className="text-ui-meta text-ink-muted">{notice}</p>}
@@ -171,8 +163,8 @@ export default function OutputFileLocks({
           }
         >
           {error
-            ? "Couldn't change the file locks. " + error
-            : "Couldn't read the file locks. " + locks.error}
+            ? "Couldn’t change the locks. " + error
+            : "Couldn’t load the locks. " + locks.error}
         </Notice>
       )}
     </Dialog>

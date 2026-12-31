@@ -1,9 +1,12 @@
 import { useId, useState } from "react";
 import type { ProfileSummary } from "../../lib/workflowTypes";
 import { workflowDescription } from "../../lib/workflowDescriptions";
-import ReportIssueLink from "../ReportIssueLink";
 import Dialog from "../../ui/Dialog";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Radio from "../../ui/Radio";
+import Tag from "../../ui/Tag";
+import "./workflow-comparison.css";
 
 /** Side-by-side view of every workflow. Choosing a row only marks it;
  * the switch happens on "Use workflow", and errors stay inside the dialog. The
@@ -48,44 +51,37 @@ export default function ReviewWorkflowComparison({
     const description = workflowDescription(profile);
     const custom = description.category === "Custom";
     const unavailable = disabled || switching || !!profile.invalid;
-    const id = `${name}-${profile.id}`;
     return (
       <tr
         key={profile.id}
-        data-chosen={profile.id === chosen ? "" : undefined}
+        data-selected={profile.id === chosen ? "" : undefined}
         data-unavailable={profile.invalid ? "" : undefined}
         onClick={() => !unavailable && setChosen(profile.id)}
       >
         <td>
-          <div className="review-design-name">
-            <input
-              id={id}
-              type="radio"
-              name={name}
-              value={profile.id}
-              checked={profile.id === chosen}
-              disabled={unavailable}
-              onChange={() => setChosen(profile.id)}
-            />
-            <div>
-              <label htmlFor={id}>
+          <Radio
+            name={name}
+            value={profile.id}
+            checked={profile.id === chosen}
+            disabled={unavailable}
+            onChange={setChosen}
+            label={
+              <>
                 {profile.name}
-                {profile.id === activeId && (
-                  <span className="review-design-current">Current</span>
-                )}
-              </label>
-              {!custom && <p>{description.outcome}</p>}
-              {profile.invalid && (
-                <p className="review-design-invalid">
-                  Needs repair: {profile.invalid}
-                </p>
-              )}
-            </div>
-          </div>
+                {profile.id === activeId && <Tag className="ml-2">Current</Tag>}
+              </>
+            }
+            description={custom ? undefined : description.outcome}
+          />
+          {profile.invalid && (
+            <p className="review-workflow-invalid">
+              Needs repair: {profile.invalid}
+            </p>
+          )}
         </td>
         <td>{description.category}</td>
         <td>{description.inputs}</td>
-        <td className="review-design-steps">{profile.step_count}</td>
+        <td className="review-workflow-steps num">{profile.step_count}</td>
       </tr>
     );
   };
@@ -100,10 +96,14 @@ export default function ReviewWorkflowComparison({
       footer={
         <>
           {error && (
-            <p role="alert" className="review-dialog-error mr-auto">
+            <Notice
+              variant="inline"
+              tone="error"
+              role="alert"
+              className="mr-auto min-w-0 flex-[1_1_16rem]"
+            >
               Couldn’t switch the workflow. {error}
-              <ReportIssueLink />
-            </p>
+            </Notice>
           )}
           <Button onClick={onClose}>Cancel</Button>
           <Button
@@ -116,14 +116,14 @@ export default function ReviewWorkflowComparison({
         </>
       }
     >
-      <div className="review-design-table-wrap">
-        <table className="review-design-table">
+      <div className="review-workflow-table-wrap">
+        <table className="ui-table ui-table--rows review-workflow-table">
           <thead>
             <tr>
               <th scope="col">Workflow</th>
               <th scope="col">Type</th>
               <th scope="col">Accepts</th>
-              <th scope="col" className="review-design-steps">
+              <th scope="col" className="num">
                 Steps
               </th>
             </tr>
@@ -131,7 +131,7 @@ export default function ReviewWorkflowComparison({
           {groups.map(([label, items]) => (
             <tbody key={label || "all"}>
               {label && (
-                <tr className="review-design-group">
+                <tr className="review-workflow-group">
                   <th scope="colgroup" colSpan={4}>
                     {label}
                   </th>

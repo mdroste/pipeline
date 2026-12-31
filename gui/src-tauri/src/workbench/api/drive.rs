@@ -1,5 +1,6 @@
 //! API turn loop with Workspace-owned tools and durable events. Each response
 //! is processed once, and call IDs are host-assigned from the accepted turn.
+use super::super::conversation_tools;
 use super::super::runtime::tool_calls::{self, failed};
 use super::super::turn_loop::{ModelClock, HOST_TIME_LIMIT};
 use super::{
@@ -60,8 +61,16 @@ pub(super) async fn run(
             },
         )
         .await?;
-        let connection = &ready(connection).await?;
-        let prompt = &condense::prompt(connection, &turn.thread, prompt).await?;
+        let (connection, (prompt, note)) = &clock
+            .apart(async {
+                let connection = ready(connection).await?;
+                let prompt = condense::prompt(&connection, &turn.conversation, prompt).await;
+                Ok::<_, String>((connection, prompt))
+            })
+            .await?;
+        if let Some(note) = note {
+            turn.item(app, "note", "pipelineOmission", note).await?;
+        }
         let mut messages = wire::initial(connection.provider, instructions, prompt);
         let mut repeats = Repeats::default();
         // Set when the model goes in circles, so that it has to answer.
@@ -70,6 +79,12 @@ pub(super) async fn run(
         let mut seen = HashSet::new();
         let mut ceiling = 0;
         for round in 0..MODEL_CALLS {
+            let spent = round + 1 == MODEL_CALLS || calls >= TOOL_CALLS;
+            if spent {
+                // What arrives from here on could get no answer. A message
+                // refused now is kept and sent once this turn has ended.
+                turn.inbox.close();
+            }
             let waiting = turn.inbox.take();
             if !waiting.is_empty() {
                 // Something new to go on.
@@ -77,7 +92,6 @@ pub(super) async fn run(
                 repeats = Repeats::default();
             }
             add_waiting(connection.provider, &mut messages, waiting);
-            let spent = round + 1 == MODEL_CALLS || calls >= TOOL_CALLS;
             let last = spent || stuck;
             if last {
                 let note = if spent { FINAL_ANSWER } else { CIRCLE_ANSWER };
@@ -144,10 +158,8 @@ pub(super) async fn run(
             }
             turn.unsaved.saved(&item_id);
             if !has_tool_calls(&reply)? {
-                // A message sent meanwhile gets its answer in this turn too,
-                // while the turn has steps left. After that it is part of the
-                // conversation that the next message carries.
-                if turn.inbox.close_if_empty() || spent {
+                // A message sent meanwhile gets its answer in this turn too.
+                if turn.inbox.close_if_empty() {
                     return Ok(());
                 }
                 messages.extend(reply.history);
@@ -438,9 +450,22 @@ async fn execute(
     )
     .await?;
     let params = json!({"threadId":turn.thread,"turnId":turn.id,"callId":id,"tool":call.name,"arguments":call.arguments});
+    let asks = match refused {
+        Some(_) => None,
+        None => approval::asks(turn, call).await,
+    };
+    // Nobody is asked about a command that couldn't run anyway.
+    let refused = match asks {
+        Some(_) => conversation_tools::refusal(params.clone()).await,
+        None => refused,
+    };
+    let declined = match asks.filter(|_| refused.is_none()) {
+        Some(root) => !approval::allowed(app, turn, call, &root).await?,
+        None => false,
+    };
     let response = if let Some(message) = refused {
         failed(&message)
-    } else if !approval::allowed(app, turn, call).await? {
+    } else if declined {
         failed(approval::DECLINED)
     } else {
         tool_calls::answer(params, Some(connection), app)

@@ -17,14 +17,14 @@ const quality = (overrides: Partial<ReportQuality>) =>
   }) as ReportQuality;
 
 describe("reportStatusDisplay", () => {
-  it("does not call a report limited because of one comment's quotation", () => {
+  it("does not call a report limited because of one comment’s quotation", () => {
     expect(
       reportStatusDisplay(
         "degraded",
         quality({ partially_verified_evidence: 1, unverified_evidence: 1 }),
       ),
     ).toEqual({
-      label: "Completed",
+      label: "Finished",
       heading: "Finished",
       tone: "good",
       notes: ["2 quotes need checking"],
@@ -55,6 +55,22 @@ describe("reportStatusDisplay", () => {
     ]);
   });
 
+  it("does not call a LaTeX review limited for naming its main file", () => {
+    for (const note of [
+      "Main TeX file: main.tex",
+      "Main TeX file: paper.tex (also found: slides.tex)",
+      "Blank pages with nothing to read: 2, 14.",
+    ])
+      expect(
+        reportStatusDisplay("degraded", quality({ extraction_notes: [note] })),
+      ).toEqual({
+        label: "Finished",
+        heading: "Finished",
+        tone: "good",
+        notes: [],
+      });
+  });
+
   it("announces a limitation when a step left files unread", () => {
     expect(
       reportStatusDisplay(
@@ -64,7 +80,7 @@ describe("reportStatusDisplay", () => {
         }),
       ),
     ).toEqual({
-      label: "Completed with limitations",
+      label: "Finished with limitations",
       heading: "Finished with limitations",
       tone: "caution",
       notes: ["Some files or items were not read"],
@@ -81,7 +97,7 @@ describe("reportStatusDisplay", () => {
         }),
       ),
     ).toEqual({
-      label: "Completed with limitations",
+      label: "Finished with limitations",
       heading: "Finished with limitations",
       tone: "caution",
       notes: [
@@ -139,9 +155,9 @@ describe("reportStatusSentence", () => {
     );
     expect(sentence("failed")).toBe("The review failed.");
     expect(sentence("partial")).toBe("This report is incomplete.");
-    expect(sentence("cancelled")).toBe("The review was cancelled.");
-    expect(sentence("degraded")).toBe("The review completed with limitations.");
-    expect(sentence("degraded", quality({}))).toBe("The review completed.");
+    expect(sentence("cancelled")).toBe("The review was stopped.");
+    expect(sentence("degraded")).toBe("The review finished with limitations.");
+    expect(sentence("degraded", quality({}))).toBe("The review finished.");
   });
 
   it("still writes a sentence for a status it does not know", () => {

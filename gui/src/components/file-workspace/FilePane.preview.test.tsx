@@ -42,7 +42,7 @@ it("updates the split preview after typing pauses, and a full preview at once", 
     />,
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "Split" }, { timeout: 15_000 }),
+    await screen.findByRole("radio", { name: "Split" }, { timeout: 15_000 }),
   );
   // Without layout, the split shows one pane at a time; the preview pane is
   // hidden but rendered.
@@ -69,7 +69,7 @@ it("updates the split preview after typing pauses, and a full preview at once", 
   // The split's own pane switcher also has a "Preview" button; this is the
   // view mode, which controls no pane.
   const previewMode = screen
-    .getAllByRole("button", { name: "Preview" })
+    .getAllByRole("radio", { name: "Preview" })
     .find((button) => !button.hasAttribute("aria-controls"));
   fireEvent.click(previewMode!);
   expect(heading("Latest")).toBeInTheDocument();

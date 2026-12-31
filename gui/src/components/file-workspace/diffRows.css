@@ -1,0 +1,62 @@
+/* The rows of a line difference (DiffRows): two line numbers, a sign, text. */
+.diff-rows {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-normal);
+}
+.diff-rows[data-margin] {
+  padding-left: 1.75rem;
+}
+.diff-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3rem 3rem 1.125rem minmax(0, 1fr);
+}
+.diff-row-margin {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  width: 1.75rem;
+  display: flex;
+  justify-content: center;
+}
+.diff-row-number {
+  padding-right: var(--ui-space-2);
+  color: var(--ui-muted);
+  text-align: right;
+  user-select: none;
+}
+.diff-row-mark {
+  color: var(--ui-muted);
+  text-align: center;
+  user-select: none;
+}
+/* Manuscript paragraphs are single long lines, so changes wrap to be read. */
+.diff-row-text {
+  min-width: 0;
+  padding-right: var(--ui-space-5);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.diff-row.is-add {
+  background: var(--ui-diff-add);
+}
+.diff-row.is-del {
+  background: var(--ui-diff-del);
+}
+.diff-row.is-hunk {
+  background: var(--ui-sunken);
+  color: var(--ui-muted);
+}
+.diff-row.is-hunk .diff-row-text {
+  min-height: 1.55em;
+}
+.diff-row.is-note {
+  color: var(--ui-muted);
+  font-style: italic;
+}
+.diff-row-note {
+  padding: var(--ui-space-1) var(--ui-space-3);
+  color: var(--ui-muted);
+  font-family: var(--ui-font-sans);
+}

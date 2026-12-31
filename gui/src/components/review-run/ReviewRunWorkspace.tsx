@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../ui/icons";
 import SegmentedControl from "../../ui/SegmentedControl";
 import { copyToClipboard } from "../../lib/clipboard";
+import { plural } from "../../lib/format";
 import useContainerWidth from "../../hooks/useContainerWidth";
 import {
   fmtTokens,
@@ -38,8 +39,6 @@ import { useStepStops } from "./StopStep";
 
 /** Below this width the step list and the inspector take turns. */
 const TWO_COLUMNS_FROM = 720;
-
-const eyebrow = "ui-section-label";
 
 /**
  * The page for a review that is running, or that stopped: the step list on
@@ -172,21 +171,21 @@ export default function ReviewRunWorkspace({
       type="button"
       aria-current={shown.kind === "activity" ? "true" : undefined}
       onClick={() => select({ kind: "activity" })}
-      className={`flex w-full items-center gap-2.5 rounded-ui-md px-3 py-2 text-left text-sm transition-colors focus-visible:-outline-offset-2 ${
+      className={`flex w-full items-center gap-2.5 rounded-ui-md px-3 py-2 text-left text-ui-body transition-colors focus-visible:-outline-offset-2 ${
         shown.kind === "activity"
           ? "bg-selection-soft text-selection"
           : "text-ink hover:bg-sunken"
       }`}
     >
-      <Icon name="activity" className="h-4 w-4 text-ink-muted" />
+      <Icon size="md" name="activity" className="text-ink-muted" />
       Activity log
-      <span className="ml-auto text-xs tabular-nums text-ink-muted">
+      <span className="ml-auto text-ui-meta tabular-nums text-ink-muted">
         {errorLines > 0 && (
           <span className="mr-2 text-danger">
-            {errorLines} {errorLines === 1 ? "error" : "errors"}
+            {plural(errorLines, "error")}
           </span>
         )}
-        {logs.length} {logs.length === 1 ? "line" : "lines"}
+        {plural(logs.length, "line")}
       </span>
     </button>
   );
@@ -254,15 +253,12 @@ export default function ReviewRunWorkspace({
               />
             )}
           </div>
-          <p className="mt-1 text-xs text-ink-muted">
-            {saved
-              ? "Every model response this review saved, including retried attempts."
-              : `Every line the review has logged, across all steps${
-                  hasTokenUsage(usage.total)
-                    ? ` · ${fmtTokens(usage.total.input)} tokens in, ${fmtTokens(usage.total.output)} out${active ? " so far" : ""}`
-                    : ""
-                }.`}
-          </p>
+          {!saved && hasTokenUsage(usage.total) && (
+            <p className="mt-1 text-ui-meta tabular-nums text-ink-muted">
+              {fmtTokens(usage.total.input)} tokens in,{" "}
+              {fmtTokens(usage.total.output)} out{active && " so far"}
+            </p>
+          )}
         </header>
         <div className="flex min-h-0 flex-1 flex-col border-t border-line">
           {saved ? (
@@ -321,7 +317,6 @@ export default function ReviewRunWorkspace({
                 aria-label="Review steps"
                 className="mx-auto w-full max-w-2xl px-8 pb-10"
               >
-                <h3 className={`${eyebrow} mb-3`}>Steps</h3>
                 {navigator}
                 <div className="mt-4 border-t border-line pt-2">
                   {activityRow}

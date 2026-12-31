@@ -93,7 +93,7 @@ it("restores the earlier source when leaving the current page is declined", asyn
   expect(result.current.historySourceSelection).toBeNull();
 });
 
-it("forgets a workflow's recovery copy when its edits are discarded on leaving", async () => {
+it("forgets a workflow’s recovery copy when its edits are discarded on leaving", async () => {
   localStorage.setItem("pipeline.workflowDraft.grant", "{}");
   // New review uses another workflow, whose own copy stays.
   localStorage.setItem("pipeline.workflowDraft.paper", "{}");
@@ -196,7 +196,7 @@ it("leaves Automations without asking while its draft is saved, and never claims
   confirmDialog.mockResolvedValue(true);
   await act(() => router.navigate({ page: "home" }));
   expect(confirmDialog).toHaveBeenCalledExactlyOnceWith(
-    "Your automation changes are not saved yet. Leave anyway?",
+    "Your changes to this automation haven’t been saved.",
     expect.objectContaining({ confirmLabel: "Leave without saving" }),
   );
   expect(router.route).toEqual({ page: "home" });
@@ -226,7 +226,7 @@ it("checks readiness on leaving Settings only after the window was left during t
   expect(checkDependencies).toHaveBeenCalledOnce();
 });
 
-it("asks before leaving a Dashboard layout that isn't saved", async () => {
+it("asks before leaving a Dashboard layout that isn’t saved", async () => {
   const { result } = renderNavigation();
   await act(() => router.navigate({ page: "dashboard" }));
   act(() => result.current.setDashboardDirty(true));
@@ -240,4 +240,17 @@ it("asks before leaving a Dashboard layout that isn't saved", async () => {
   confirmDialog.mockResolvedValueOnce(true);
   await act(() => router.navigate({ page: "home" }));
   expect(router.route.page).toBe("home");
+});
+
+it("opens Home when the browser refuses to read its storage", () => {
+  const refuse = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+    throw new DOMException("Storage unavailable", "SecurityError");
+  });
+  try {
+    const { result } = renderHook(() => useAppNavigation());
+    expect(result.current.page).toBe("home");
+    expect(result.current.workspaceEntry.surface).toBe("project");
+  } finally {
+    refuse.mockRestore();
+  }
 });

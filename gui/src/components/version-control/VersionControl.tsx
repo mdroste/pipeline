@@ -7,6 +7,7 @@ import {
   Button,
   IconButton,
   Menu,
+  MenuGroups,
   MenuItem,
   MenuLabel,
   MenuSeparator,
@@ -15,12 +16,15 @@ import {
   SegmentedControl,
   Sheet,
   Spinner,
+  Tooltip,
 } from "../../ui";
-import { relativeTime } from "../../lib/time";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import { Icon } from "../../ui/icons";
 import { appEvents } from "../../lib/appEvents";
+import { plural } from "../../lib/format";
 import {
   pullRequestUrl,
+  remoteAddress,
   remoteLabel,
   remoteSummary,
 } from "../../lib/repositoryClient";
@@ -82,14 +86,17 @@ function draftsIn(action: VersionControlAction, drafts: string[]) {
 function BranchMenu({
   view,
   busy,
+  note,
   onAct,
 }: {
   view: RepositoryView;
   busy: boolean;
+  note?: string;
   onAct: (action: VersionControlAction) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const { branch } = view.status;
   const others = view.branches.filter((branch) => !branch.current);
   const create = async () => {
     const name = await promptDialog(
@@ -102,28 +109,30 @@ function BranchMenu({
     const leaving =
       view.status.branch !== null ||
       (await confirmDialog(
-        "You aren't on a branch, so any commits made here will be hard to find after you switch. To keep them, choose New branch first.",
-        { title: `Switch to ${name}`, confirmLabel: "Switch" },
+        "You aren’t on a branch, so any commits made here will be hard to find after you switch. To keep them, choose New branch first.",
+        { title: `Switch to “${name}”?`, confirmLabel: "Switch branch" },
       ));
     if (leaving) await onAct({ kind: "switchBranch", name });
   };
   return (
     <>
-      <button
+      <Button
         ref={button}
-        type="button"
+        variant="quiet"
+        size="sm"
         className="vc-branch"
+        aria-label={branch ? `Branch: ${branch}` : undefined}
+        tooltip={note}
+        tooltipSide="bottom"
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy}
         onClick={() => setOpen(!open)}
       >
-        <span className="vc-branch-label">Branch</span>
-        <span className="vc-branch-name">
-          {view.status.branch ?? "No branch"}
-        </span>
-        <Icon name="chevron-down" className="h-3.5 w-3.5" />
-      </button>
+        <Icon name="branch" />
+        <span className="truncate text-ink">{branch ?? "No branch"}</span>
+        <Icon name="chevron-down" />
+      </Button>
       <Menu
         open={open}
         onClose={() => setOpen(false)}
@@ -161,11 +170,17 @@ function MoreMenu({
   busy,
   onAct,
   onRemote,
+  onRemotes,
+  onPullRequests,
 }: {
   view: RepositoryView;
   busy: boolean;
   onAct: (action: VersionControlAction) => Promise<boolean>;
+  /** Adds a remote or changes the address of the current one. */
   onRemote: () => void;
+  /** Opens the choice of where this branch goes. */
+  onRemotes: () => void;
+  onPullRequests: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -173,7 +188,7 @@ function MoreMenu({
   const undo = async () => {
     const confirmed = await confirmDialog(
       "Your files stay as they are, and the changes return to your list.",
-      { title: "Undo last commit", confirmLabel: "Undo commit" },
+      { title: "Undo the last commit?", confirmLabel: "Undo commit" },
     );
     if (confirmed) await onAct({ kind: "undoCommit" });
   };
@@ -182,47 +197,82 @@ function MoreMenu({
       <IconButton
         ref={button}
         size="sm"
-        label="More version control actions"
+        label="More actions"
         tooltipSide="bottom"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Icon name="more" className="h-4 w-4" />
+        <Icon name="more" />
       </IconButton>
       <Menu
         open={open}
         onClose={() => setOpen(false)}
         anchorRef={button}
-        label="More version control actions"
+        label="More actions"
       >
-        {remote && (
-          <MenuItem
-            disabled={busy}
-            onSelect={() => void onAct({ kind: "fetch" })}
-          >
-            Check {remoteLabel(remote)} for updates
-          </MenuItem>
-        )}
-        {remote?.webUrl && (
-          <MenuItem onSelect={() => void openExternal(remote.webUrl as string)}>
-            Open on {remoteLabel(remote)}
-          </MenuItem>
-        )}
-        <MenuItem onSelect={onRemote}>
-          {remote
-            ? "Change remote…"
-            : view.status.destinationNeeded
-              ? "Add remote…"
-              : "Connect remote…"}
-        </MenuItem>
-        {view.canUndoCommit && <MenuSeparator />}
-        {view.canUndoCommit && (
-          <MenuItem disabled={busy} onSelect={() => void undo()}>
-            Undo last commit
-          </MenuItem>
-        )}
+        <MenuGroups
+          groups={[
+            [
+              remote && (
+                <MenuItem
+                  disabled={busy}
+                  onSelect={() => void onAct({ kind: "fetch" })}
+                >
+                  Check {remoteLabel(remote)} for updates
+                </MenuItem>
+              ),
+              remote?.webUrl && (
+                <MenuItem
+                  onSelect={() => void openExternal(remote.webUrl as string)}
+                >
+                  Open on {remoteLabel(remote)}
+                </MenuItem>
+              ),
+              remote?.provider === "github" && (
+                <MenuItem onSelect={onPullRequests}>
+                  Pull requests and checks…
+                </MenuItem>
+              ),
+            ],
+            [
+              (remote || view.status.destinationNeeded) && (
+                <MenuItem onSelect={onRemotes}>Remotes…</MenuItem>
+              ),
+              <MenuItem onSelect={onRemote}>
+                {remote
+                  ? "Change remote…"
+                  : view.status.destinationNeeded
+                    ? "Add remote…"
+                    : "Connect remote…"}
+              </MenuItem>,
+            ],
+            [
+              view.canUndoCommit && (
+                <MenuItem disabled={busy} onSelect={() => void undo()}>
+                  Undo last commit…
+                </MenuItem>
+              ),
+            ],
+          ]}
+        />
       </Menu>
+    </>
+  );
+}
+
+/** A push, pull or fetch in progress, with Stop. */
+function NetworkProgress({
+  running,
+  onCancel,
+}: {
+  running: NetworkKind;
+  onCancel: () => void;
+}) {
+  return (
+    <>
+      <Spinner inline label={`${NETWORK[running]}…`} />
+      <Button onClick={onCancel}>Stop</Button>
     </>
   );
 }
@@ -246,13 +296,7 @@ function SyncButton({
   onChoose: () => void;
 }) {
   const { status } = view;
-  if (running)
-    return (
-      <>
-        <Spinner inline label={`${NETWORK[running]}…`} />
-        <Button onClick={onCancel}>Stop</Button>
-      </>
-    );
+  if (running) return <NetworkProgress running={running} onCancel={onCancel} />;
   // Pipeline never picks one of several remotes: it could be the public one.
   if (status.destinationNeeded)
     return (
@@ -261,7 +305,7 @@ function SyncButton({
           <span className="vc-checked">Switch to a branch first</span>
         )}
         <Button variant="primary" disabled={!status.branch} onClick={onChoose}>
-          Choose destination
+          Choose remote
         </Button>
       </>
     );
@@ -341,8 +385,8 @@ function OperationBanner({
     const confirmed = await confirmDialog(
       `Stop this ${view.operation}? Your files return to how they were before it started. Conflicts you resolved and changes you staged since then are undone.`,
       {
-        title: `Abort ${view.operation}`,
-        confirmLabel: "Abort",
+        title: `Abort the ${view.operation}?`,
+        confirmLabel: `Abort ${view.operation}`,
         destructive: true,
       },
     );
@@ -361,9 +405,9 @@ function OperationBanner({
     >
       <p>
         {view.outsideConflicts
-          ? `${view.outsideConflicts} conflicted ${view.outsideConflicts === 1 ? "file is" : "files are"} outside this project's folder. Resolve ${view.outsideConflicts === 1 ? "it" : "them"} from a terminal, then commit here.`
+          ? `${plural(view.outsideConflicts, "conflicted file is", "conflicted files are")} outside this project’s folder. Resolve ${view.outsideConflicts === 1 ? "it" : "them"} from a terminal, then commit here.`
           : conflicts
-            ? `${conflicts} ${conflicts === 1 ? "file needs" : "files need"} a decision: choose which version to keep. Then commit to finish.`
+            ? `${plural(conflicts, "file needs", "files need")} a decision: choose which version to keep. Then commit to finish.`
             : `All conflicts are resolved. Commit to finish the ${view.operation}.`}
       </p>
     </Notice>
@@ -405,7 +449,8 @@ export default function VersionControl({
     [onViewChange],
   );
   const [connecting, setConnecting] = useState(false);
-  const [destinationsOpen, setDestinationsOpen] = useState(false);
+  const [remotesOpen, setRemotesOpen] = useState(false);
+  const [pullRequestsOpen, setPullRequestsOpen] = useState(false);
   const setMessage = useCallback(
     (next: { summary: string; description: string }) =>
       update({ message: next }),
@@ -466,7 +511,7 @@ export default function VersionControl({
       if (
         drafts.length &&
         !(await confirmDialog(
-          `Git will use the saved files. Your unsaved drafts of ${drafts.join(", ")} will stay in Files or Write.`,
+          `Git will use the saved files. Your unsaved drafts of ${drafts.join(", ")} will stay open.`,
           { title: "Use the saved files?", confirmLabel: "Use saved files" },
         ))
       )
@@ -565,7 +610,7 @@ export default function VersionControl({
   const { status } = state;
   const { remote, branch } = status;
   // History shows which commits are pushed and where branches point, so a
-  // push, fetch, new branch or new destination reloads it too, not only a commit.
+  // push, fetch, new branch or new remote reloads it too, not only a commit.
   const historyStamp = [
     status.head,
     status.branch,
@@ -575,6 +620,10 @@ export default function VersionControl({
     remote?.name,
   ].join("|");
   const changeCount = state.files.length;
+  const folderNote = state.folderPrefix
+    ? "Showing only this project’s folder in the repository"
+    : undefined;
+  const stop = () => void versionControlClient.cancel(workspaceId);
   const pullRequest =
     branch && status.upstream && !["main", "master"].includes(branch)
       ? pullRequestUrl(remote, branch)
@@ -582,27 +631,39 @@ export default function VersionControl({
   return (
     <div className="vc-page">
       <PaneToolbar>
-        <BranchMenu view={state} busy={busy} onAct={act} />
+        <BranchMenu
+          view={state}
+          busy={busy}
+          // The remote carries the note when there is one.
+          note={remote ? undefined : folderNote}
+          onAct={act}
+        />
         {remote && (
-          <span
-            className="vc-remote"
-            title={
-              remote.host
-                ? `${remote.host}/${remote.owner}/${remote.repo}`
-                : remote.name
+          <Tooltip
+            side="bottom"
+            label={
+              <>
+                <span className="block break-all">{remoteAddress(remote)}</span>
+                {folderNote}
+              </>
             }
           >
-            {remoteSummary(remote)}
-            {status.pushRemote &&
-              `, pushes to ${status.pushRemote.host ? remoteSummary(status.pushRemote) : "another address"}`}
-          </span>
+            <span className="vc-remote" tabIndex={0}>
+              {remoteSummary(remote)}
+              {status.pushRemote &&
+                `, pushes to ${status.pushRemote.host ? remoteSummary(status.pushRemote) : "another address"}`}
+            </span>
+          </Tooltip>
         )}
         {status.destinationNeeded && (
-          <span className="vc-remote">No destination chosen</span>
+          <span className="vc-remote">No remote chosen</span>
         )}
         <span className="flex-1" />
         {remote && status.upstream && !running && (
-          <span className="vc-checked vc-fetched">
+          <span
+            className="vc-checked vc-fetched"
+            title={dateTimeLabel(status.fetchedAt) || undefined}
+          >
             {checkedLabel(status.fetchedAt)}
           </span>
         )}
@@ -616,64 +677,40 @@ export default function VersionControl({
           running={running}
           busy={busy}
           onAct={act}
-          onCancel={() => void versionControlClient.cancel(workspaceId)}
+          onCancel={stop}
           onConnect={() => setConnecting(true)}
-          onChoose={() => setDestinationsOpen(true)}
+          onChoose={() => setRemotesOpen(true)}
         />
         <MoreMenu
           view={state}
           busy={busy}
           onAct={act}
           onRemote={() => setConnecting(true)}
+          onRemotes={() => setRemotesOpen(true)}
+          onPullRequests={() => setPullRequestsOpen(true)}
         />
       </PaneToolbar>
-      {problem}
+      {/* A remote panel covers this part of the page, so it shows the problem. */}
+      {!connecting && !remotesOpen && problem}
       {state.operation && (
         <OperationBanner view={state} busy={busy} onAct={act} />
       )}
-      <RemoteDestinations
-        // Each branch has its own destination, so its form starts over.
-        key={`${branch ?? ""}/${remote?.name ?? "local"}`}
-        workspaceId={workspaceId}
-        view={state}
-        busy={busy}
-        open={destinationsOpen}
-        onOpen={setDestinationsOpen}
-        onAct={act}
-        onAdd={() => setConnecting(true)}
-      />
-      {remote?.provider === "github" && (
-        <GitHubCollaboration
-          key={`${workspaceId}/${remote.owner}/${remote.repo}`}
-          workspaceId={workspaceId}
-          head={status.head}
-          data={data}
-          onRefresh={onFilesChanged}
-        />
-      )}
-      {(!controlledView || state.folderPrefix) && (
+      {!controlledView && (
         <PaneToolbar>
-          {!controlledView && (
-            <SegmentedControl
-              label="Changes view"
-              value={view}
-              onChange={setView}
-              options={[
-                {
-                  value: "changes",
-                  label: changeCount
-                    ? `Your changes (${changeCount})`
-                    : "Your changes",
-                },
-                { value: "history", label: "History" },
-              ]}
-            />
-          )}
-          {state.folderPrefix && (
-            <span className="vc-checked">
-              Showing only this project&rsquo;s folder in the repository
-            </span>
-          )}
+          <SegmentedControl
+            label="Changes view"
+            value={view}
+            onChange={setView}
+            options={[
+              {
+                value: "changes",
+                label: changeCount
+                  ? `Your changes (${changeCount})`
+                  : "Your changes",
+              },
+              { value: "history", label: "History" },
+            ]}
+          />
         </PaneToolbar>
       )}
       <div className="vc-split">
@@ -696,6 +733,41 @@ export default function VersionControl({
           />
         )}
       </div>
+      {remote?.provider === "github" && (
+        <GitHubCollaboration
+          key={`${workspaceId}/${remote.owner}/${remote.repo}`}
+          workspaceId={workspaceId}
+          head={status.head}
+          data={data}
+          open={pullRequestsOpen}
+          onClose={() => setPullRequestsOpen(false)}
+          onRefresh={onFilesChanged}
+        />
+      )}
+      <RemoteDestinations
+        // Each branch has its own remote, so its form starts over.
+        key={`${branch ?? ""}/${remote?.name ?? "local"}`}
+        workspaceId={workspaceId}
+        view={state}
+        busy={busy}
+        open={remotesOpen}
+        onClose={() => setRemotesOpen(false)}
+        onAct={act}
+        onAdd={() => setConnecting(true)}
+        status={
+          !connecting && (
+            <>
+              {problem}
+              {running && (
+                <div className="flex items-center gap-2 px-4 pt-3">
+                  <NetworkProgress running={running} onCancel={stop} />
+                </div>
+              )}
+            </>
+          )
+        }
+      />
+      {/* Last, so it opens over Remotes, where Add remote… opens it too. */}
       <Sheet
         open={connecting}
         onClose={() => setConnecting(false)}
@@ -708,6 +780,7 @@ export default function VersionControl({
         }
         width={420}
       >
+        {problem}
         <ConnectRemote
           remote={remote}
           another={status.destinationNeeded}

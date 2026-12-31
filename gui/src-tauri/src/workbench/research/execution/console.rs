@@ -245,14 +245,7 @@ fn start(ws: &str, root: &Path, language: &str, python: Option<&str>) -> Workben
             folder
         }
         None => {
-            let mut builder = tempfile::Builder::new();
-            builder.prefix("pipeline-python-");
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                builder.permissions(fs::Permissions::from_mode(0o700));
-            }
-            let folder = builder.tempdir().map_err(io)?;
+            let folder = crate::private_temp::scratch("pipeline-python-").map_err(io)?;
             let script = folder.path().join("console.py");
             fs::write(&script, include_str!("console.py")).map_err(io)?;
             profile.argv[2] = script.to_string_lossy().into_owned();
@@ -440,13 +433,13 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
         {
             end(&p.ws, &p.id)?;
             return Err(WorkbenchError::invalid(
-                "The interpreter log exceeded 64 MiB. The session ended.",
+                "The interpreter log exceeded 64 MiB. The interpreter was stopped.",
             ));
         }
         if started.elapsed() > Duration::from_secs(600) {
             end(&p.ws, &p.id)?;
             return Err(WorkbenchError::invalid(
-                "The command exceeded ten minutes. The session ended.",
+                "The command exceeded ten minutes. The interpreter was stopped.",
             ));
         }
         std::thread::sleep(Duration::from_millis(60));

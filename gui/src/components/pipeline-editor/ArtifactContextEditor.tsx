@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { readsAttachments } from "../../lib/callsModel";
 import type {
   ArtifactSelector,
   InputSlot,
@@ -10,8 +9,11 @@ import type {
   StepContext,
 } from "../../lib/workflowTypes";
 import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
 import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
 import { defaultStepContext, primaryPartsForMode } from "./stepContext";
+import useShownWhenSet from "./useShownWhenSet";
 
 function replaceArtifactSelector(
   include: ArtifactSelector[],
@@ -23,27 +25,80 @@ function replaceArtifactSelector(
   return next;
 }
 
-function artifactContextSummary(step: StepConfig): string {
-  const parts: string[] = [];
-  for (const selector of step.context.include) {
-    if (selector.kind === "primary")
-      parts.push(`input ${selector.parts.length}`);
-    if (selector.kind === "survey") parts.push("survey");
-    if (selector.kind === "named_input") parts.push(selector.key);
-    if (selector.kind === "step") {
-      const labels = [
-        selector.parts.includes("report") ? "report" : "",
-        selector.parts.includes("files") ? "files" : "",
-      ]
-        .filter(Boolean)
-        .join("+");
-      parts.push(`${selector.step} ${labels}`);
-    }
-  }
-  if (readsAttachments(step)) parts.push("optional documents");
-  return parts.length ? parts.join(" · ") : "isolated";
+/** One set of parts a step can read, as checkboxes under a shared name. */
+function Parts<T extends string>({
+  name,
+  parts,
+  selected,
+  onChange,
+}: {
+  name: string;
+  parts: Array<[T, string]>;
+  selected: readonly T[];
+  onChange: (part: T, checked: boolean) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={name}
+      className="flex shrink-0 flex-wrap gap-x-4 gap-y-1"
+    >
+      {parts.map(([part, label]) => (
+        <Checkbox
+          key={part}
+          label={label}
+          checked={selected.includes(part)}
+          onChange={(checked) => onChange(part, checked)}
+        />
+      ))}
+    </div>
+  );
 }
 
+const PRIMARY_PARTS: Array<[PrimaryArtifactPart, string]> = [
+  ["text", "Readable text"],
+  ["structure", "Document structure"],
+  ["visuals", "Pages and figures"],
+  ["source", "Original source"],
+];
+const NAMED_PARTS: Array<[NamedInputArtifactPart, string]> = [
+  ["text", "Extracted text"],
+  ["source", "Original source"],
+];
+const STEP_PARTS: Array<[StepArtifactPart, string]> = [
+  ["report", "Report"],
+  ["files", "Files"],
+];
+
+/** The filter for an earlier step's files: Advanced, unless one is set. */
+function FileFilter({
+  label,
+  value,
+  advanced,
+  scope,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  advanced: boolean;
+  scope: string;
+  onChange: (glob: string) => void;
+}) {
+  if (!useShownWhenSet(advanced, !!value, scope)) return null;
+  return (
+    <TextField
+      className="mt-1.5"
+      label={`File filter for ${label}`}
+      hideLabel
+      inputClassName="font-mono"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="All files, or filter with a glob such as **/*.csv"
+    />
+  );
+}
+
+/** What a step can read: presets, then each kind of material. */
 function ArtifactContextEditor({
   step,
   otherSteps,
@@ -51,6 +106,7 @@ function ArtifactContextEditor({
   namedInputs,
   inputMode,
   surveyEnabled,
+  advanced = true,
   onChange,
 }: {
   step: StepConfig;
@@ -59,6 +115,8 @@ function ArtifactContextEditor({
   namedInputs: InputSlot[];
   inputMode: string;
   surveyEnabled: boolean;
+  /** The editor's detail level. */
+  advanced?: boolean;
   onChange: (context: StepContext) => void;
 }) {
   const include = step.context?.include ?? [];
@@ -68,7 +126,6 @@ function ArtifactContextEditor({
   );
   const hasSurvey = include.some((selector) => selector.kind === "survey");
   const availablePrimary = primaryPartsForMode(inputMode);
-  const summary = artifactContextSummary(step);
 
   const setInclude = (next: ArtifactSelector[]) =>
     onChange({ ...step.context, include: next });
@@ -136,7 +193,10 @@ function ArtifactContextEditor({
               kind: "step",
               step: producer,
               parts: [...parts],
-              ...(existing?.glob ? { glob: existing.glob } : {}),
+              // A filter without the files it is for can't be saved.
+              ...(existing?.glob && parts.has("files")
+                ? { glob: existing.glob }
+                : {}),
             }
           : null,
       ),
@@ -172,27 +232,9 @@ function ArtifactContextEditor({
     })),
   });
 
-  const checkboxClass = "rounded border-line-strong";
   return (
     <div className="space-y-2.5">
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-ui-label font-semibold text-ink-muted">
-            What this step can read
-          </label>
-          <span
-            className="text-ui-meta text-ink-muted truncate"
-            title={summary}
-          >
-            {summary}
-          </span>
-        </div>
-        <p className="text-ui-meta text-ink-muted mt-0.5 leading-relaxed">
-          {step.phase === "parallel"
-            ? "This step can read only the items you select. Parallel steps run independently and cannot read each other’s results."
-            : "This step can read only the items you select. If you select another step’s result, it will wait for that step to finish."}
-        </p>
-      </div>
+      <h4 className="ui-field-label">What this step can read</h4>
 
       <div className="flex flex-wrap gap-1">
         <Button size="sm" onClick={() => onChange(standardContext())}>
@@ -210,7 +252,7 @@ function ArtifactContextEditor({
             })
           }
         >
-          Primary only
+          Document only
         </Button>
         {step.phase === "sequential" && (
           <Button size="sm" onClick={() => onChange(reportsOnly())}>
@@ -218,56 +260,33 @@ function ArtifactContextEditor({
           </Button>
         )}
         <Button size="sm" onClick={() => onChange({ include: [] })}>
-          Isolated
+          Nothing
         </Button>
       </div>
 
-      <div className="rounded-md border border-line divide-y divide-line">
-        <div className="p-2">
-          <p className="text-ui-meta font-medium text-ink-muted mb-1">
-            Primary input
-          </p>
+      <div className="divide-y divide-line border-y border-line">
+        <div className="space-y-1 py-2">
+          <p className="ui-section-label">Primary input</p>
           {availablePrimary.length ? (
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
-              {(
-                [
-                  ["text", "Readable text"],
-                  ["structure", "Document structure"],
-                  ["visuals", "Pages & figures"],
-                  ["source", "Original source"],
-                ] as Array<[PrimaryArtifactPart, string]>
-              )
-                .filter(([part]) => availablePrimary.includes(part))
-                .map(([part, label]) => (
-                  <label
-                    key={part}
-                    className="flex items-center gap-1 text-ui-label text-ink-muted"
-                  >
-                    <input
-                      type="checkbox"
-                      className={checkboxClass}
-                      checked={primary?.parts.includes(part) ?? false}
-                      onChange={(event) =>
-                        setPrimaryPart(part, event.target.checked)
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-            </div>
+            <Parts
+              name="Primary input"
+              parts={PRIMARY_PARTS.filter(([part]) =>
+                availablePrimary.includes(part),
+              )}
+              selected={primary?.parts ?? []}
+              onChange={setPrimaryPart}
+            />
           ) : (
             <p className="text-ui-meta text-ink-muted">
-              This review has no primary input.
+              This workflow has no primary input.
             </p>
           )}
         </div>
 
         {step.kind !== "analyzer" && (
-          <div className="p-2">
+          <div className="py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-ui-label text-ink-muted">
-                Optional documents
-              </span>
+              <span className="text-ui-label">Optional documents</span>
               <Select
                 size="sm"
                 align="end"
@@ -304,19 +323,14 @@ function ArtifactContextEditor({
           </div>
         )}
 
-        <label className="flex items-center gap-2 p-2 text-ui-label text-ink-muted">
-          <input
-            type="checkbox"
-            className={checkboxClass}
-            checked={hasSurvey}
-            disabled={!surveyEnabled}
-            onChange={(event) => setSurvey(event.target.checked)}
-          />
-          Document overview JSON
-          {!surveyEnabled && (
-            <span className="text-ink-muted">(disabled for this review)</span>
-          )}
-        </label>
+        <Checkbox
+          className="py-2"
+          label="Document overview"
+          description={surveyEnabled ? undefined : "Off for this workflow."}
+          checked={hasSurvey}
+          disabled={!surveyEnabled}
+          onChange={setSurvey}
+        />
 
         {namedInputs.map((slot) => {
           const selector = include.find(
@@ -326,42 +340,26 @@ function ArtifactContextEditor({
               item.kind === "named_input" && item.key === slot.key,
           );
           return (
-            <div key={slot.key} className="p-2">
-              <p className="text-ui-meta font-medium text-ink-muted mb-1">
+            <div key={slot.key} className="space-y-1 py-2">
+              <p className="ui-section-label">
                 {slot.label || slot.key}{" "}
-                <span className="font-mono text-ink-muted">({slot.key})</span>
+                <span className="font-mono font-normal">({slot.key})</span>
               </p>
-              <div className="flex gap-3">
-                {(
-                  [
-                    ["text", "Extracted text"],
-                    ["source", "Original source"],
-                  ] as Array<[NamedInputArtifactPart, string]>
-                ).map(([part, label]) => (
-                  <label
-                    key={part}
-                    className="flex items-center gap-1 text-ui-label text-ink-muted"
-                  >
-                    <input
-                      type="checkbox"
-                      className={checkboxClass}
-                      checked={selector?.parts.includes(part) ?? false}
-                      onChange={(event) =>
-                        setNamedPart(slot.key, part, event.target.checked)
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
+              <Parts
+                name={slot.label || slot.key}
+                parts={NAMED_PARTS}
+                selected={selector?.parts ?? []}
+                onChange={(part, checked) =>
+                  setNamedPart(slot.key, part, checked)
+                }
+              />
             </div>
           );
         })}
 
         {step.phase === "parallel" && otherSteps.length > 0 && (
-          <p className="p-2 text-ui-meta text-ink-muted">
-            Step reports and supporting files become selectable only in
-            Sequential steps.
+          <p className="py-2 text-ui-meta text-ink-muted">
+            Only a sequential step can read other steps’ reports and files.
           </p>
         )}
 
@@ -372,48 +370,30 @@ function ArtifactContextEditor({
                 item.kind === "step" && item.step === producer.id,
             );
             return (
-              <div key={producer.id} className="p-2">
+              <div key={producer.id} className="py-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-ui-meta font-medium text-ink-muted truncate">
+                  <p className="ui-section-label truncate">
                     {producer.label}{" "}
-                    <span className="font-mono text-ink-muted">
+                    <span className="font-mono font-normal">
                       ({producer.id})
                     </span>
                   </p>
-                  <div className="flex gap-3 shrink-0">
-                    {(
-                      [
-                        ["report", "Report"],
-                        ["files", "Files"],
-                      ] as Array<[StepArtifactPart, string]>
-                    ).map(([part, label]) => (
-                      <label
-                        key={part}
-                        className="flex items-center gap-1 text-ui-label text-ink-muted"
-                      >
-                        <input
-                          type="checkbox"
-                          className={checkboxClass}
-                          checked={selector?.parts.includes(part) ?? false}
-                          onChange={(event) =>
-                            setStepPart(producer.id, part, event.target.checked)
-                          }
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
+                  <Parts
+                    name={producer.label}
+                    parts={STEP_PARTS}
+                    selected={selector?.parts ?? []}
+                    onChange={(part, checked) =>
+                      setStepPart(producer.id, part, checked)
+                    }
+                  />
                 </div>
                 {selector?.parts.includes("files") && (
-                  <input
-                    type="text"
-                    aria-label={`File filter for ${producer.label}`}
+                  <FileFilter
+                    label={producer.label}
                     value={selector.glob ?? ""}
-                    onChange={(event) =>
-                      setStepGlob(producer.id, event.target.value)
-                    }
-                    placeholder="All files, or filter with a glob such as **/*.csv"
-                    className="mt-1.5 w-full py-1 px-2 border border-line-control rounded text-ui-label font-mono text-ink bg-raised"
+                    advanced={advanced}
+                    scope={step.id}
+                    onChange={(glob) => setStepGlob(producer.id, glob)}
                   />
                 )}
               </div>
@@ -423,12 +403,5 @@ function ArtifactContextEditor({
     </div>
   );
 }
-
-// Artifact access is the core dataflow control. Conditions, output contracts,
-// and fan-out remain advanced execution rules in the same compact panel.
-
-/** Schema that makes a step emit a list of issues, enabling the Issues table +
- *  annotations in the report view (Release 1.4). Pair it with the issues
- *  synthesis prompt. */
 
 export default memo(ArtifactContextEditor);

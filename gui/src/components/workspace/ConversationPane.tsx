@@ -1,15 +1,20 @@
 // The assistant's side of the page: the conversation's tabs and menu, the
 // conversation itself, its inspectors, and the controls around the message box.
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { WorkspacePageController } from "../../hooks/useWorkspacePageController";
 import type { ConversationArtifactsPane } from "../../hooks/workspace/useConversationArtifacts";
 import type { ConversationAttachments } from "../../hooks/workspace/useConversationAttachments";
 import type useSecondModel from "../../hooks/workspace/useSecondModel";
+import {
+  addParagraph,
+  focusDraftEnd,
+} from "../../hooks/workspace/useDraftWriter";
 import type { SessionActions } from "../../hooks/workspace/useSessionActions";
 import { localModelLabel } from "../../lib/localModels";
 import { isMac } from "../../lib/platform";
 import { assistantLabel } from "../../lib/secondModel";
 import type { WorkbenchSession } from "../../lib/workbench/sessionTypes";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import WorkspaceBackgroundTurnNotice from "../WorkspaceBackgroundTurnNotice";
 import WorkspaceComposerMenu from "../WorkspaceComposerMenu";
 import WorkspaceContextTray from "../WorkspaceContextTray";
@@ -18,12 +23,12 @@ import WorkspaceConversationView from "../WorkspaceConversationView";
 import RequestCard, { requestTitle } from "../WorkspaceRequestCard";
 import ConversationHeader from "./ConversationHeader";
 import ConversationTabs from "./ConversationTabs";
-import { accessLabel } from "./conversationAccess";
 import VoiceChat from "./VoiceChat";
 import WorkspaceComposerToolbar from "./WorkspaceComposerToolbar";
 import WorkspaceInspectors from "./WorkspaceInspectors";
 
 const WorkspaceTaskCards = lazy(() => import("../WorkspaceTaskCards"));
+const ConversationFromSources = lazy(() => import("./ConversationFromSources"));
 
 /** Placeholder title until the first exchange is auto-titled or the user renames. */
 const DEFAULT_TITLE = "New conversation";
@@ -32,7 +37,7 @@ const INSPECTOR_TITLES = {
   settings: "Assistant settings",
   context: "What the assistant sees",
   outline: "Outline",
-  activity: "Activity and queued messages",
+  activity: "Queue history",
 };
 
 export default function ConversationPane({
@@ -104,6 +109,16 @@ export default function ConversationPane({
     setContextBusy(value);
   };
   const [firstRequest] = activity.requests;
+  /** The conversation whose sources a new one is being started with. */
+  const [branching, setBranching] = useState<string | null>(null);
+  const editable = loaded && !submitting && !contextBusy && !projectDeleted;
+  const conversationItems = (session: WorkbenchSession) => (
+    <ConversationMenuItems
+      session={session}
+      onShowAutomationFiles={() => onShowAutomationFiles(session.id)}
+      {...sessionActions.menuFor(session)}
+    />
+  );
   const header = (
     <ConversationHeader
       title={snapshot?.session.title ?? DEFAULT_TITLE}
@@ -127,12 +142,23 @@ export default function ConversationPane({
           chrome.conversationMenuRef.current ?? undefined,
         )
       }
-      exporting={actions.exporting}
-      onExport={() => void actions.exportCurrent()}
-      archived={snapshot ? Boolean(snapshot.session.archivedAt) : null}
-      onArchive={() =>
-        snapshot &&
-        void mutations.archiveSession(snapshot.session).catch(reportError)
+      conversationItems={
+        snapshot && (
+          <>
+            {snapshot.session.workspaceId && (
+              <>
+                <MenuItem
+                  disabled={running}
+                  onSelect={() => setBranching(snapshot.session.id)}
+                >
+                  New conversation with these sources…
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            )}
+            {conversationItems(snapshot.session)}
+          </>
+        )
       }
       tabs={
         sessionActions.tabs.length > 0 ? (
@@ -149,15 +175,7 @@ export default function ConversationPane({
             onMove={sessionActions.moveTab}
             conversationItems={(id) => {
               const session = sessions.find((candidate) => candidate.id === id);
-              return (
-                session && (
-                  <ConversationMenuItems
-                    session={session}
-                    onShowAutomationFiles={() => onShowAutomationFiles(id)}
-                    {...sessionActions.menuFor(session)}
-                  />
-                )
-              );
+              return session && conversationItems(session);
             }}
           />
         ) : (
@@ -176,8 +194,18 @@ export default function ConversationPane({
       running={running}
       contextBusy={contextBusy}
       runtime={runtime}
-      model={model}
-      effort={effort}
+      modelName={modelLabel}
+      queueRevision={conversation.queueRevision}
+      onCopyToDraft={
+        editable
+          ? (text) => {
+              persistence.editDraft(
+                addParagraph(conversation.draftStore.get(sessionId), text),
+              );
+              focusDraftEnd(messageRef);
+            }
+          : undefined
+      }
       outlineEntries={transcript.outlineEntries}
       selectedMessage={transcript.selectedMessage}
       onJump={transcript.jumpToMessage}
@@ -196,13 +224,9 @@ export default function ConversationPane({
         snapshot ? () => sessionActions.askToMove(snapshot.session) : undefined
       }
       onRefresh={() => hydrate()}
-      onBranch={async (id) => {
-        await page.projectSessions.loadSessions(workspaceId, undefined, true);
-        await selectSession(id);
-      }}
     />
   );
-  const composerMenu = (
+  const composerMenu = (onQueueDraft?: () => void) => (
     <WorkspaceComposerMenu
       key={sessionId ?? "empty"}
       snapshot={snapshot}
@@ -219,6 +243,7 @@ export default function ConversationPane({
       resumeView={attachments.waiting?.view}
       pendingFiles={attachments.waiting?.paths}
       onPendingFilesConsumed={attachments.clearWaiting}
+      onQueueDraft={onQueueDraft}
       onTasks={sessionId && onTasks ? () => onTasks(sessionId) : undefined}
     />
   );
@@ -227,7 +252,14 @@ export default function ConversationPane({
       ref={attachments.paneRef}
       className="workspace-assistant relative flex min-h-0 min-w-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (event.key === "Escape" && inspector && !contextBusyRef.current) {
+        // A dialog opened from here is outside the section, and takes its own
+        // Escape.
+        if (
+          event.key === "Escape" &&
+          inspector &&
+          !contextBusyRef.current &&
+          event.currentTarget.contains(event.target as Node)
+        ) {
           event.stopPropagation();
           chrome.closeInspector();
         }
@@ -283,15 +315,7 @@ export default function ConversationPane({
           onClose: chrome.closeInspector,
         }}
         start={{
-          sources: attachments.sources,
-          access: snapshot
-            ? accessLabel(
-                snapshot.session.overrides,
-                runtime,
-                assistant,
-                snapshot.inheritedMode,
-              )
-            : undefined,
+          sourceRoles: attachments.sourceRoles,
           onNewConversation: sessionId
             ? undefined
             : () => void createSession().catch(reportError),
@@ -334,7 +358,7 @@ export default function ConversationPane({
           store: conversation.draftStore,
           onChange: persistence.editDraft,
           beginQueue: persistence.beginQueue,
-          editable: loaded && !submitting && !contextBusy && !projectDeleted,
+          editable,
           sendable:
             loaded &&
             !running &&
@@ -352,7 +376,7 @@ export default function ConversationPane({
               sessionId={snapshot.session.id}
               disabled={contextBusy || running}
               onError={setError}
-              onSources={attachments.reportSources}
+              onRoles={attachments.reportRoles}
             />
           ),
           controls: (
@@ -408,6 +432,21 @@ export default function ConversationPane({
         onRetry={(text) => void sends.send({ text })}
         onStop={() => void actions.stopCurrent()}
       />
+      {workspaceId && branching && branching === sessionId && (
+        <Suspense fallback={null}>
+          <ConversationFromSources
+            sessionId={sessionId}
+            workspaceId={workspaceId}
+            onStarted={(id) =>
+              void page.projectSessions
+                .loadSessions(workspaceId, undefined, true)
+                .then(() => selectSession(id))
+                .catch(reportError)
+            }
+            onClose={() => setBranching(null)}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

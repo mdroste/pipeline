@@ -72,7 +72,7 @@ function Decided({
   const text = kept ? edit.original : (choice.text ?? version?.text);
   return (
     <>
-      <blockquote className="edit-passage">
+      <blockquote className="edit-passage ui-diff">
         {text ? (
           <InlineMathText text={text} verbatim />
         ) : (
@@ -82,7 +82,7 @@ function Decided({
         )}
       </blockquote>
       <div className="edit-actions">
-        <span className="mark-decision">
+        <span className="edit-decision">
           {kept
             ? "Kept as it is"
             : choice.text

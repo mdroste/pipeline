@@ -18,7 +18,7 @@ export interface ProjectMenuActions {
   /** Opens one of the project's sections, listed under "Go to". */
   goTo?: (destination: WorkspaceDestination) => void;
   newConversation?: () => void;
-  /** The project folder, for Copy folder path. */
+  /** The project folder, for Copy path. */
   root?: string | null;
   /** Pins the project at the top of the Projects page. */
   pin?: { pinned: boolean; toggle: () => void };
@@ -56,7 +56,7 @@ export function projectRouteActions(
               : [...pins, projectId],
           );
         } catch {
-          notify("Couldn't save the project pin.");
+          notify("Couldn’t save the project pin.", "error");
         }
       },
     },
@@ -76,7 +76,7 @@ export default function ProjectMenuItems({
         [
           open && <MenuItem onSelect={open}>Open</MenuItem>,
           goTo && (
-            <Submenu label="Go to…">
+            <Submenu label="Go to">
               {workspaceSections.map((section) => (
                 <MenuItem
                   key={section.id}
@@ -94,25 +94,27 @@ export default function ProjectMenuItems({
               New conversation in this project
             </MenuItem>
           ),
-        ],
-        [
-          root && (
-            <MenuItem onSelect={() => void copyText(root, "folder path")}>
-              Copy folder path
-            </MenuItem>
-          ),
-          rename && <MenuItem onSelect={rename}>Rename project…</MenuItem>,
           pin && (
             <MenuItem onSelect={pin.toggle}>
               {pin.pinned ? "Unpin" : "Pin"}
             </MenuItem>
           ),
+        ],
+        [
+          root && (
+            <MenuItem onSelect={() => void copyText(root, "path")}>
+              Copy path
+            </MenuItem>
+          ),
+        ],
+        [
+          rename && <MenuItem onSelect={rename}>Rename…</MenuItem>,
           settings && <MenuItem onSelect={settings}>Project settings</MenuItem>,
         ],
         [
           actions.delete && (
             <MenuItem danger onSelect={actions.delete}>
-              Delete project…
+              Move to Trash…
             </MenuItem>
           ),
         ],

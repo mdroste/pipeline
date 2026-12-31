@@ -26,7 +26,7 @@ const catalog: ModelCatalog = {
   roles: [],
 };
 
-it("keeps a saved role's name without offering roles as new choices", async () => {
+it("keeps a saved role’s name without offering roles as new choices", async () => {
   const user = userEvent.setup();
   const props = {
     agents: ["claude"],
@@ -68,7 +68,7 @@ it("keeps a saved role's name without offering roles as new choices", async () =
   );
 });
 
-it("marks a provider that isn't connected without locking it", async () => {
+it("marks a provider that isn’t connected without locking it", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   const props = {
@@ -90,9 +90,11 @@ it("marks a provider that isn't connected without locking it", async () => {
   const gemini = screen.getByRole("button", { name: "Gemini" });
   expect(gemini).not.toHaveAttribute("title");
   await user.hover(gemini);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Not connected");
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    "API key needed",
+  );
   await user.unhover(gemini);
-  expect(screen.queryByText(/Not connected\./)).not.toBeInTheDocument();
+  expect(screen.queryByText(/API key needed\./)).not.toBeInTheDocument();
 
   // Sign-in status can be out of date, so a label must never be a dead end.
   await user.click(gemini);
@@ -101,7 +103,7 @@ it("marks a provider that isn't connected without locking it", async () => {
   );
 
   rerender(<AgentDefaultsControl {...props} agents={["antigravity"]} />);
-  expect(screen.getByText(/Not connected\./)).toBeVisible();
+  expect(screen.getByText(/API key needed\./)).toBeVisible();
 });
 
 it("leaves providers unlabeled without readiness information", () => {
@@ -180,7 +182,7 @@ it("clears legacy provider overrides when inheriting transport defaults", async 
 
   await user.click(screen.getByLabelText("Test agents Claude model"));
   await user.click(
-    screen.getByRole("option", { name: "Claude Code's choice" }),
+    screen.getByRole("option", { name: "Claude Code’s choice" }),
   );
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({

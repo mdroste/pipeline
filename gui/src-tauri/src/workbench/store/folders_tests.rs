@@ -217,3 +217,26 @@ fn a_missing_or_replaced_folder_is_not_read() {
     std::fs::create_dir(f.path("code")).unwrap();
     assert!(f.store.readable_folders(&snapshot).unwrap().is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_handed_to_its_twin_is_still_known_after_its_drive_is_connected_again() {
+    let drive = roots::test_drive::TestDrive::new("uuid:a");
+    let f = Fixture::new();
+    let code = f.add("code", None).unwrap();
+    let saved = f.store.workspace(&code.id).unwrap();
+    f.store.registered_root(&saved).unwrap();
+    // The same folder, added on another computer and not located here yet.
+    let connection = f.store.connection().unwrap();
+    connection
+        .execute(
+            "INSERT INTO workspaces(id,name,settings_revision,revision,created_at,updated_at,parent_id) VALUES('folder_twin','code',0,1,'now','now',?1)",
+            [&f.project],
+        )
+        .unwrap();
+    drive.connect_again();
+    detach(&connection, &code.id).unwrap();
+    let twin = f.store.workspace("folder_twin").unwrap();
+    assert_eq!(twin.root, saved.root);
+    f.store.registered_root(&twin).unwrap();
+}

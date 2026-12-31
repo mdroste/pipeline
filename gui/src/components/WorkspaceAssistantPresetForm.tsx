@@ -3,6 +3,7 @@ import { hasSwitch, modulesForCopy } from "./harness-editor/harnessHelpers";
 import { useState } from "react";
 import Button from "../ui/Button";
 import Checkbox from "../ui/Checkbox";
+import Fold from "../ui/Fold";
 import TextField from "../ui/TextField";
 import type {
   EffectiveHarness,
@@ -21,7 +22,7 @@ export default function WorkspaceAssistantPresetForm({
   disabled: boolean;
   onSave: (name: string, instructions: string, modules: string[]) => void;
 }) {
-  const [name, setName] = useState(`${effective.preset.name} — custom`);
+  const [name, setName] = useState(`${effective.preset.name} (custom)`);
   const [instructions, setInstructions] = useState(
     effective.preset.instructions,
   );
@@ -29,11 +30,8 @@ export default function WorkspaceAssistantPresetForm({
     modulesForCopy(catalog, effective.preset),
   );
   return (
-    <details className="border-t border-line pt-3">
-      <summary className="cursor-pointer text-ui-label font-medium">
-        Create a customized profile
-      </summary>
-      <fieldset disabled={disabled} className="mt-3 space-y-3.5">
+    <Fold title="Create a customized profile">
+      <fieldset disabled={disabled} className="space-y-3.5">
         <TextField
           multiline
           label="Additional instructions"
@@ -52,7 +50,7 @@ export default function WorkspaceAssistantPresetForm({
                 label={moduleName(module)}
                 description={
                   availability && !availability.available
-                    ? `Unavailable: ${availability.reasons.join("; ")}`
+                    ? `Unavailable: ${availability.reasons.join(" ")}`
                     : moduleDescription(module)
                 }
                 checked={modules.includes(module.id)}
@@ -71,7 +69,6 @@ export default function WorkspaceAssistantPresetForm({
           label="Name for your copy"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          help="Use this profile copy for this conversation."
         />
         <Button
           size="sm"
@@ -82,6 +79,6 @@ export default function WorkspaceAssistantPresetForm({
           Save as new profile
         </Button>
       </fieldset>
-    </details>
+    </Fold>
   );
 }

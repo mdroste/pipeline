@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import ProjectReviews from "./ProjectReviews";
 import { router } from "../../lib/router";
+import { unsavedText } from "../../lib/unsavedText";
 import ReportWorkspace from "../ReportWorkspace";
 import type { PipelineReport } from "../../lib/reviewTypes";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
@@ -128,7 +129,7 @@ beforeEach(() => {
         )!;
         if (args.expectedUpdated !== issue.updated)
           throw new Error(
-            "This finding changed elsewhere. Reload reviews before editing it again.",
+            "This finding changed elsewhere. Reload the findings before editing it again.",
           );
         Object.assign(issue, {
           status: args.status,
@@ -249,13 +250,13 @@ it("lets a dismissed finding return to the list and be marked addressed", async 
   renderProject();
   fireEvent.click(await screen.findByText("Missing mechanism"));
   fireEvent.click(card("Missing mechanism").getByText("Dismiss"));
-  fireEvent.click(await screen.findByRole("button", { name: "Dismissed 1" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Dismissed 1" }));
   click("Reopen");
   fireEvent.click(
-    await screen.findByRole("button", { name: "Revision list 1" }),
+    await screen.findByRole("radio", { name: "Revision list 1" }),
   );
   click("Mark addressed");
-  fireEvent.click(await screen.findByRole("button", { name: "Addressed 1" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Addressed 1" }));
   expect(screen.getByText("Missing mechanism")).toBeVisible();
 });
 it("adds a finding from the report heading and shares that state with Findings", async () => {
@@ -319,26 +320,26 @@ it("keeps decisions and notes when a report goes to Trash, and shows each findin
   runs = [older];
   view = renderProject();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Revision list 1" }),
+    await screen.findByRole("radio", { name: "Revision list 1" }),
   );
   expect(screen.getByText("Missing mechanism")).toBeVisible();
   expect(screen.queryByDisplayValue("Check the appendix")).toBeNull();
   fireEvent.click(screen.getByText("Missing mechanism"));
   expect(screen.getByDisplayValue("Check the appendix")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Findings 2" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Findings 2" })).toBeVisible();
   view.unmount();
 
   // Restoring it shows each finding once.
   runs = [review, older];
   renderProject();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Revision list 1" }),
+    await screen.findByRole("radio", { name: "Revision list 1" }),
   );
   expect(screen.getAllByText("Missing mechanism")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Findings 2" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Findings 2" })).toBeVisible();
   expect(trackCalls()).toHaveLength(0);
 });
-it("keeps a finding whose only report is in Trash on its document's list, and opens it after restore", async () => {
+it("keeps a finding whose only report is in Trash on its document’s list, and opens it after restore", async () => {
   ledgers.list[0].note = "Check the appendix";
   const documents = [
     { paper: { id: "p1", title: "Minimum wage paper" }, revision: null },
@@ -391,9 +392,9 @@ it("shows a finding once when two lists hold the same review, with its latest de
   });
   renderProject();
   expect(
-    await screen.findByRole("button", { name: "Findings 2" }),
+    await screen.findByRole("radio", { name: "Findings 2" }),
   ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Dismissed 1" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Dismissed 1" })).toBeVisible();
   expect(screen.getAllByText("Missing mechanism")).toHaveLength(1);
   expect(trackCalls()).toHaveLength(0);
 });
@@ -418,13 +419,13 @@ it("applies a decision made in Reviews to the list beside the Editor", async () 
     cardIn(reviews, "Missing mechanism").getByText("Add to revision list"),
   );
   fireEvent.click(
-    await beside.findByRole("button", { name: "Revision list 1" }),
+    await beside.findByRole("radio", { name: "Revision list 1" }),
   );
   fireEvent.click(
     cardIn(beside, "Missing mechanism").getByText("Mark addressed"),
   );
   expect(
-    await beside.findByRole("button", { name: "Addressed 1" }),
+    await beside.findByRole("radio", { name: "Addressed 1" }),
   ).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -441,7 +442,7 @@ it("reloads the list beside the Editor when it is shown again", async () => {
   });
   view.rerender(beside(true));
   expect(
-    await screen.findByRole("button", { name: "Dismissed 1" }),
+    await screen.findByRole("radio", { name: "Dismissed 1" }),
   ).toBeVisible();
   expect(screen.queryByText("Unclear sample")).toBeNull();
 });
@@ -454,13 +455,13 @@ it("keeps an unsaved revision note when the filter changes", async () => {
       name: "Revision note for Missing mechanism",
     });
   await user.type(await note(), "Rewrite section 2");
-  await user.click(screen.getByRole("button", { name: "Dismissed 0" }));
-  await user.click(screen.getByRole("button", { name: "Findings 3" }));
+  await user.click(screen.getByRole("radio", { name: "Dismissed 0" }));
+  await user.click(screen.getByRole("radio", { name: "Findings 3" }));
   await user.click(screen.getByText("Missing mechanism"));
   expect(await note()).toHaveValue("Rewrite section 2");
 });
 
-it("keeps the local revision note when the editor's review pane is hidden and reopened", async () => {
+it("keeps the local revision note when the editor’s review pane is hidden and reopened", async () => {
   const user = userEvent.setup();
   const panel = (active: boolean) => (
     <aside hidden={!active}>
@@ -493,7 +494,7 @@ it("says findings are loading while the lists sync", async () => {
   await screen.findByText("Missing mechanism");
   expect(screen.queryByText("Loading findings…")).toBeNull();
 });
-it("offers the project's revision list from the report header", async () => {
+it("offers the project’s revision list from the report header", async () => {
   render(
     <ReportWorkspace
       runId="r1"
@@ -514,7 +515,7 @@ it("offers the project's revision list from the report header", async () => {
     screen.getByRole("menuitem", { name: /Open project revision list/ }),
   ).toBeVisible();
 }, 15_000);
-it("limits the report's Work through these revisions to 60", async () => {
+it("limits the report’s Work through these revisions to 60", async () => {
   const many = Array.from({ length: 61 }, (_, i) => ({
     ...findings[0],
     id: "m" + i,
@@ -580,7 +581,7 @@ it("keeps the next decision under focus through ten keyboard actions and reopens
   expect(
     screen.getByRole("searchbox", { name: "Search findings" }),
   ).toHaveFocus();
-  await user.click(screen.getByRole("button", { name: "Revision list 10" }));
+  await user.click(screen.getByRole("radio", { name: "Revision list 10" }));
   const toggle = (title: string) =>
     card(title).getByRole("button", { expanded: false });
   toggle("Finding 0").focus();
@@ -693,7 +694,7 @@ it("allows any sixty planned findings after showing more, and cancels without dr
   });
   renderProject();
   await screen.findByText("Problem 0");
-  click("Show more findings (1 remaining)");
+  click("Show more");
   click("Select revisions");
   click("Select first 60");
   const last = screen.getByRole("checkbox", { name: "Select Problem 60" });
@@ -733,7 +734,22 @@ it("keeps an unsaved revision note and the decision when a conflicting save fail
   expect(screen.getByText(/Unsaved note/)).toBeVisible();
   await user.click(screen.getByText("Missing mechanism"));
   expect(screen.getByDisplayValue("Check the model")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Revision list 0" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Revision list 0" })).toBeVisible();
+});
+
+it("reports a finding's note as unsaved until it is saved", async () => {
+  const user = userEvent.setup();
+  renderProject();
+  await user.click(await screen.findByText("Missing mechanism"));
+  expect(unsavedText()).toEqual([]);
+  await user.type(
+    screen.getByLabelText("Revision note for Missing mechanism"),
+    "Check the model",
+  );
+  expect(unsavedText()).toEqual(["finding's note"]);
+  await user.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() => expect(unsavedText()).toEqual([]));
+  expect(ledgers.list[0].note).toBe("Check the model");
 });
 
 it("shares the search row with one review starter and keeps it available in selection mode", async () => {
@@ -745,7 +761,7 @@ it("shares the search row with one review starter and keeps it available in sele
       workspaceId="ws"
       workspaceRoot={null}
       documents={documents}
-      startReview={<button onClick={onStart}>Start a review</button>}
+      startReview={<button onClick={onStart}>New review</button>}
       onSelectingChange={selecting}
     />
   );
@@ -753,7 +769,7 @@ it("shares the search row with one review starter and keeps it available in sele
   const controls = await screen.findByRole("group", {
     name: "Finding controls",
   });
-  const starter = () => screen.getByRole("button", { name: "Start a review" });
+  const starter = () => screen.getByRole("button", { name: "New review" });
   expect(controls).toContainElement(starter());
   click("Select revisions");
   expect(selecting).toHaveBeenCalledWith(true);
@@ -780,11 +796,11 @@ it("keeps the review starter available when the document has no findings", async
     <ProjectReviews
       workspaceId="ws"
       workspaceRoot={null}
-      startReview={<button>Start a review</button>}
+      startReview={<button>New review</button>}
     />,
   );
   const past = await screen.findByRole("heading", { name: "Past reviews" });
   expect(past.parentElement).toContainElement(
-    screen.getByRole("button", { name: "Start a review" }),
+    screen.getByRole("button", { name: "New review" }),
   );
 });

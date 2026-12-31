@@ -14,11 +14,21 @@ use std::collections::BTreeSet;
 /// complete as any chart, whose text is never recognized.
 pub(crate) const BLANK_PAGES_NOTE: &str = "Blank pages with nothing to read: ";
 pub(crate) const WITHHELD_IMAGE_TEXT_NOTE: &str = "Image text withheld as unverified";
+/// How the note that names the file a LaTeX review read starts. Every LaTeX
+/// review carries it, so it says what was read and never that something was lost.
+pub(crate) const MAIN_TEX_FILE_NOTE: &str = "Main TeX file: ";
 
+/// Whether a note says how the document was read, not that part of it was lost.
+/// INFORMATIONAL_EXTRACTION_NOTES in reportPresentation.ts must list the same
+/// openings.
 pub(crate) fn is_informational_extraction_note(note: &str) -> bool {
-    [BLANK_PAGES_NOTE, WITHHELD_IMAGE_TEXT_NOTE]
-        .iter()
-        .any(|start| note.starts_with(start))
+    [
+        BLANK_PAGES_NOTE,
+        WITHHELD_IMAGE_TEXT_NOTE,
+        MAIN_TEX_FILE_NOTE,
+    ]
+    .iter()
+    .any(|start| note.starts_with(start))
 }
 
 /// The researcher-facing name of a stored run status. `degraded` stays the
@@ -581,6 +591,43 @@ mod tests {
         // Any other extraction note still marks the run.
         let recovered = "Page 45: recovered incomplete layout recognition.";
         assert_eq!(quality(&[note, recovered]).status, "degraded");
+    }
+
+    #[test]
+    fn naming_the_main_tex_file_leaves_a_latex_review_complete() {
+        for note in [
+            "Main TeX file: main.tex",
+            "Main TeX file: paper_final.tex (also found: fig1.tex, slides.tex)",
+        ] {
+            let extraction = ExtractionResult {
+                text: "input".into(),
+                method: "latex".into(),
+                source_path: "paper".into(),
+                paper_hash: "abc".into(),
+                quality_notes: vec![note.to_string()],
+            };
+            let sample = crate::pipeline::orient::orientation_sample(&extraction.text);
+            let products = RunProducts {
+                schema_version: 2,
+                primary_step_id: "review".into(),
+                ..Default::default()
+            };
+            let config = crate::pipeline_config::workflow_template().unwrap().config;
+            let quality =
+                build_report_quality(&extraction, None, &sample, &config, &[], &[], &products);
+
+            assert_eq!(quality.status, "done", "{note}");
+            assert_eq!(quality.extraction_notes, vec![note.to_string()]);
+            assert!(review_is_complete(&quality), "{note}");
+            // A report stored before this note counted as information still
+            // reads as complete.
+            assert_eq!(status_label(&quality, "degraded"), "Completed");
+            assert!(status_notes(&quality, "degraded").is_empty());
+            assert!(review_is_complete(&ReportQuality {
+                status: "degraded".into(),
+                ..quality
+            }));
+        }
     }
 
     #[test]

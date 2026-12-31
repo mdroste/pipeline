@@ -3,6 +3,7 @@ import { promptDialog } from "../../components/DialogService";
 import { deleteConversation } from "../../components/conversationActions";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import { appEvents } from "../../lib/appEvents";
+import { confirmDiscardUnsavedText } from "../../lib/unsavedText";
 import { newOperation } from "../../lib/workspaceSessionState";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type {
@@ -113,6 +114,14 @@ export function useWorkspaceSessionMutations({
     session: WorkbenchSession,
     target: string | null,
   ) => {
+    // The page follows the open conversation into its new project, which
+    // closes this project's views, so ask before anything is moved.
+    if (
+      sessionRef.current === session.id &&
+      target !== workspaceId &&
+      !(await confirmDiscardUnsavedText())
+    )
+      return false;
     setMoving(true);
     setMoveError(null);
     try {

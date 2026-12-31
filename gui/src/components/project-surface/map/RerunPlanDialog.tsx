@@ -11,6 +11,7 @@ import { projectClient } from "../../../lib/projectClient";
 import { profileFor } from "../../../lib/analysisSetup";
 import { folderClient, splitFolderPath } from "../../../lib/projectFolders";
 import type { HostExecutionPreview } from "../../../lib/projectTypes";
+import { plural } from "../../../lib/format";
 import { exhibitList } from "../../../lib/project-map/catchup";
 import { isBehind } from "../../../lib/project-map/derive";
 import {
@@ -24,11 +25,13 @@ import type {
   ExecutionProfile,
   ResearchExecution,
 } from "../../../lib/workbench/executionTypes";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../../lib/workbenchError";
 import OverviewDialog from "../OverviewDialog";
 import Button from "../../../ui/Button";
 import EmptyState from "../../../ui/EmptyState";
+import Notice from "../../../ui/Notice";
 import Spinner from "../../../ui/Spinner";
+import WorkStatus from "../../../ui/WorkStatus";
 
 type StepState = "waiting" | "running" | "completed" | "failed" | "skipped";
 interface Step {
@@ -175,10 +178,7 @@ export default function RerunPlanDialog({
       })
       .catch(
         (cause: unknown) =>
-          live &&
-          setError(
-            "Couldn't read what would run. " + workbenchErrorMessage(cause),
-          ),
+          live && setError(couldnt("read what would run", cause)),
       );
     return () => {
       live = false;
@@ -252,7 +252,7 @@ export default function RerunPlanDialog({
         failed = true;
         update(index, { state: "failed" });
         setError(
-          `Couldn't run ${step.script}. ` + workbenchErrorMessage(cause),
+          `Couldn’t run ${step.script}. ` + workbenchErrorMessage(cause),
         );
       }
     }
@@ -263,13 +263,48 @@ export default function RerunPlanDialog({
   const count = plan?.exhibits.length ?? map.exhibits.filter(isBehind).length;
   return (
     <OverviewDialog
-      title={`Bring ${count} ${count === 1 ? "table or figure" : "tables and figures"} up to date`}
+      title={`Bring ${plural(count, "table or figure", "tables and figures")} up to date`}
       open={open}
       onClose={onClose}
       error={error}
       onDismissError={() => setError(null)}
+      // Not `busy`: that would disable Stop with the rest of the dialog.
+      footer={
+        plan &&
+        (running ? (
+          <Button
+            onClick={() => {
+              stopping.current = true;
+            }}
+          >
+            Stop after this script
+          </Button>
+        ) : done ? (
+          <Button onClick={onClose}>Close</Button>
+        ) : (
+          <>
+            {unauthorized.length > 0 && (
+              <p className="mr-auto min-w-0 flex-1 basis-64 text-ui-label">
+                {unauthorized.length === steps.length
+                  ? "None of these commands has been"
+                  : `${plural(unauthorized.length, "of these commands has", "of these commands have")} not been`}{" "}
+                approved on this computer. Running the plan approves{" "}
+                {unauthorized.length === 1 ? "it" : "them"} as shown.
+              </p>
+            )}
+            <Button onClick={onClose}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={!ready}
+              onClick={() => void run()}
+            >
+              {unauthorized.length ? "Allow and run" : "Run"}{" "}
+              {plural(steps.length, "script")}
+            </Button>
+          </>
+        ))
+      }
     >
-      {/* Not `busy`: that would disable Stop with the rest of the dialog. */}
       {plan === undefined ? (
         !error && <Spinner label="Reading what would run…" />
       ) : plan === null ? (
@@ -288,14 +323,14 @@ export default function RerunPlanDialog({
               : plan.basis}
           </p>
           {!plan.ordered && plan.steps.length > 1 && (
-            <p className="rerun-warning">
+            <Notice variant="inline" tone="warning">
               Pipeline won’t choose an order for you. Run the scripts from their
               own files, or set the main script that runs them.
-            </p>
+            </Notice>
           )}
           <ol aria-busy={running}>
             {steps.map((step) => (
-              <li key={step.script} data-state={step.state}>
+              <li key={step.script}>
                 <div>
                   <button
                     type="button"
@@ -316,58 +351,27 @@ export default function RerunPlanDialog({
                     timeout={step.profile?.timeoutSeconds}
                   />
                 ) : (
-                  <p className="rerun-warning">
+                  <Notice variant="inline" tone="warning">
                     {step.profile
-                      ? "Couldn't read its command."
-                      : "No run is set up for it. Open the script and use Run… to set one up."}
-                  </p>
+                      ? "Couldn’t read its command."
+                      : "No run is set up for it. Open the script and use Run settings… to set one up."}
+                  </Notice>
                 )}
                 {step.profile && step.profile.testStatus !== "passed" && (
-                  <p className="rerun-warning">
+                  <Notice variant="inline" tone="warning">
                     Its run has not passed a test. Press Play in the script once
                     to test it.
-                  </p>
+                  </Notice>
                 )}
                 {step.state !== "waiting" && (
-                  <span className="rerun-state">{STATE_TEXT[step.state]}</span>
+                  <WorkStatus
+                    state={step.state}
+                    label={STATE_TEXT[step.state]}
+                  />
                 )}
               </li>
             ))}
           </ol>
-          {unauthorized.length > 0 && !running && !done && (
-            <p>
-              {unauthorized.length === steps.length
-                ? "None of these commands has been"
-                : `${unauthorized.length} of these commands ${unauthorized.length === 1 ? "has" : "have"} not been`}{" "}
-              authorized on this computer. Running the plan authorizes{" "}
-              {unauthorized.length === 1 ? "it" : "them"} as shown.
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            {running ? (
-              <Button
-                onClick={() => {
-                  stopping.current = true;
-                }}
-              >
-                Stop after this script
-              </Button>
-            ) : done ? (
-              <Button onClick={onClose}>Close</Button>
-            ) : (
-              <>
-                <Button onClick={onClose}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  disabled={!ready}
-                  onClick={() => void run()}
-                >
-                  {unauthorized.length ? "Authorize and run" : "Run"}{" "}
-                  {steps.length === 1 ? "1 script" : `${steps.length} scripts`}
-                </Button>
-              </>
-            )}
-          </div>
         </div>
       )}
     </OverviewDialog>

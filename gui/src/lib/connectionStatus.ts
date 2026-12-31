@@ -5,8 +5,10 @@
  * everywhere. It holds no state and calls nothing.
  */
 import type { AccountStatus } from "./chatgptAccountClient";
+import { claudePlanConfirmed } from "./claudePlanNotice";
+import { connectionDescription, type ConnectionId } from "./connections";
 import { dependencyAvailable } from "./dependencyReadiness";
-import type { DepStatus } from "./settingsTypes";
+import type { DepsReport, DepStatus, Settings } from "./settingsTypes";
 
 export type ConnectionState =
   | "connected"
@@ -60,6 +62,25 @@ export function chatgptConnectionState(
   if (status.account.status === "chatgpt") return "connected";
   if (status.account.status === "unsupported") return "problem";
   return "sign-in-needed";
+}
+
+/**
+ * What a connection needs before it can answer, for one that
+ * `connectionAvailability` found missing.
+ */
+export function missingConnectionState(
+  id: ConnectionId,
+  settings: Settings,
+  report: DepsReport | null | undefined,
+): ConnectionState {
+  if (id === "local") return "problem";
+  if (connectionDescription(id).access === "api") return "api-key-needed";
+  const cli = report?.deps.find(({ name }) => name === "Claude CLI");
+  return id === "claude" &&
+    !claudePlanConfirmed(settings) &&
+    cli?.cli_auth_status === "signed_in"
+    ? "confirmation-needed"
+    : "sign-in-needed";
 }
 
 /**

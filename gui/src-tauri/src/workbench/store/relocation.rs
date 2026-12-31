@@ -298,7 +298,7 @@ fn plan_copies(connection: &Connection, root: &Path, plan: &mut Plan) -> Workben
         ]
         .iter()
         .all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()));
-        if safe && super::root_identity(&target).is_ok_and(|actual| actual == identity) {
+        if safe && super::is_copy(root, &identity, &target).unwrap_or(false) {
             plan.copies
                 .push((rowid, old, target.to_string_lossy().into_owned()));
         }

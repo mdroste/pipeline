@@ -14,7 +14,7 @@ const displayCopy: Readonly<Record<string, string>> = {
   "Draft, edit, and revise the manuscript and referee responses.":
     "Draft, edit, and revise manuscripts and referee responses. Uses your style notes and writing samples when About you is enabled and you have added them.",
   "Task chains": "Automations",
-  "Research ledger": "Notes & sources",
+  "Research ledger": "Notes and sources",
   "Suggests notes, claims, and evidence for you to review.":
     "Suggest notes and sources for you to review.",
   "Research execution": "Local analysis",
@@ -25,6 +25,10 @@ const displayCopy: Readonly<Record<string, string>> = {
   "Research execution is disabled until an execution profile passes its test action.":
     "Test a command successfully before using it for research.",
 };
+
+/** Said once, where a change of profile or access is saved. */
+export const STARTS_FRESH =
+  "Your next message starts fresh from the saved project context. Earlier messages stay visible.";
 
 export function harnessDiagnostic(text: string): string {
   return Object.prototype.hasOwnProperty.call(displayCopy, text)

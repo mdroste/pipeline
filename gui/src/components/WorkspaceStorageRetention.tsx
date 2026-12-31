@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { releaseClient } from "../lib/workbench/releaseClient";
 import { confirmDialog } from "./DialogService";
 import type { StorageReport, PrunePlan } from "../lib/workbench/releaseTypes";
-import { Button, Checkbox } from "../ui";
+import { Button, Checkbox, SectionHeading } from "../ui";
 import { formatBytes, plural } from "../lib/format";
 export default function WorkspaceStorageRetention({
   busy,
@@ -25,17 +25,15 @@ export default function WorkspaceStorageRetention({
   return (
     <div className="min-w-0 overflow-x-auto">
       {notice && (
-        <p role="status" className="mb-3 text-sm">
+        <p role="status" className="mb-3 text-ui-body">
           {notice}
         </p>
       )}
       <section>
-        <h3 className="settings-section-title">Disk use</h3>
-        <p className="settings-section-description">
-          See what uses space, then move what you no longer need to Trash.
-        </p>
+        <SectionHeading level={3} look="label">
+          Disk use
+        </SectionHeading>
         <Button
-          size="sm"
           className="mt-2"
           disabled={busy}
           onClick={() =>
@@ -49,33 +47,37 @@ export default function WorkspaceStorageRetention({
           Show disk use
         </Button>
         {storage && (
-          <div className="mt-2 space-y-2 text-xs">
+          <div className="mt-3 space-y-3 text-ui-meta">
             <p className="text-ink-muted">{storage.note}</p>
-            <table className="w-full text-left">
+            <table className="ui-table">
               <thead>
                 <tr>
-                  <th>Category</th>
-                  <th>Size</th>
-                  <th>Items</th>
-                  <th>Remove</th>
+                  <th scope="col">Category</th>
+                  <th scope="col" className="num">
+                    Size
+                  </th>
+                  <th scope="col" className="num">
+                    Items
+                  </th>
+                  <th scope="col">Remove</th>
                 </tr>
               </thead>
               <tbody>
                 {storage.categories.map((c) => (
-                  <tr key={c.key} className="border-t align-top">
-                    <td className="py-1 pr-2">
+                  <tr key={c.key}>
+                    <td>
                       {c.label}
-                      <p className="text-ink-muted">{c.note}</p>
+                      <p className="text-ui-meta text-ink-muted">{c.note}</p>
                     </td>
-                    <td className="py-1 pr-2">
+                    <td className="num">
                       {c.partial ? "at least " : ""}
                       {formatBytes(c.bytes)}
                     </td>
-                    <td className="py-1 pr-2">
+                    <td className="num">
                       {c.partial ? "at least " : ""}
-                      {c.entries}
+                      {c.entries.toLocaleString()}
                     </td>
-                    <td className="py-1">
+                    <td>
                       {c.disposable ? (
                         <Checkbox
                           label={`Remove ${c.label}`}
@@ -166,7 +168,10 @@ export default function WorkspaceStorageRetention({
               </p>
             )}
             {storage.trash.map((t) => (
-              <div key={t.id} className="flex items-center gap-2 border-t pt-1">
+              <div
+                key={t.id}
+                className="flex items-center gap-2 border-t border-line pt-2"
+              >
                 <span className="min-w-0 flex-1 truncate">
                   {storage.categories.find((c) => c.key === t.category)
                     ?.label ?? t.category}{" "}

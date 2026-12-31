@@ -33,6 +33,33 @@ function cargoLockPackageVersion(contents, name) {
   throw new Error(`gui/src-tauri/Cargo.lock has no ${name} package entry`);
 }
 
+// The places people read the version, each with the pattern that finds it.
+// `scripts/set-version.mjs` writes the same ones.
+const DISPLAYED_VERSIONS = [
+  ["README.md version badge label", "README.md", /^\[!\[Version ([^\]]+)\]/m],
+  ["README.md version badge image", "README.md", /img\.shields\.io\/badge\/version-(.+?)-[a-z]+\)/],
+  [
+    ".github/ISSUE_TEMPLATE/bug_report.yml version placeholder",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    /^ +placeholder: "(\d[^"]*)"$/m,
+  ],
+];
+
+// Changes written after a release sit under "Unreleased", above its heading.
+function checkChangelog(contents, version, released) {
+  const headings = [...contents.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading.trim());
+  const unreleased = headings[0] === "Unreleased";
+  if (released && unreleased) {
+    throw new Error(`CHANGELOG.md still has changes under "Unreleased"; release ${version} must name them`);
+  }
+  const newest = headings[unreleased ? 1 : 0] ?? "";
+  if (!/^\S+ — \d{4}-\d{2}-\d{2}$/.test(newest) || newest.split(" ")[0] !== version) {
+    throw new Error(
+      `CHANGELOG.md newest release heading is ${JSON.stringify(newest)}; it must be "${version} — YYYY-MM-DD"`,
+    );
+  }
+}
+
 function stableVersionParts(version) {
   const match = version.match(/^(\d+)\.(\d+)\.(\d+)$/);
   return match?.slice(1).map(Number);
@@ -85,6 +112,14 @@ export function validateReleaseIdentity({ rootDir = REPO_ROOT, tag, existingTags
       throw new Error(`${label} is ${JSON.stringify(actual)}; canonical gui/package.json is ${version}`);
     }
   }
+
+  for (const [label, file, pattern] of DISPLAYED_VERSIONS) {
+    const actual = fs.readFileSync(path.join(rootDir, file), "utf8").match(pattern)?.[1];
+    if (actual !== version) {
+      throw new Error(`${label} is ${JSON.stringify(actual)}; canonical gui/package.json is ${version}`);
+    }
+  }
+  checkChangelog(fs.readFileSync(path.join(rootDir, "CHANGELOG.md"), "utf8"), version, tag !== undefined);
 
   // Tauri accepts a path to a package.json as its version source. Keeping this
   // as a path (rather than another literal) removes one release identity copy.

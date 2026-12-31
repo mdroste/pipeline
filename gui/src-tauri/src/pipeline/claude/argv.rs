@@ -148,7 +148,7 @@ pub(super) fn approved_tools(allowed_tools: &[&str], write_root: Option<&str>) -
         approved.push("WebSearch".to_string());
     }
     if let Some(root) = write_root {
-        approved.push(format!("Edit({}/**)", absolute_rule_path(root)));
+        approved.extend(edit_rules(root));
     }
     approved
 }
@@ -176,7 +176,7 @@ pub(super) fn cli_deny_list(
     let mut denies = cli_disallowed_tools(allowed_tools, &deny_roots, write_dir.is_some());
     if write_dir.is_some() {
         if let Some(shared) = shared_workspace.and_then(normalize_cli_root) {
-            denies.push(format!("Edit({}/**)", absolute_rule_path(&shared)));
+            denies.extend(edit_rules(&shared));
         }
     }
     denies.extend(secret_read_denies());
@@ -227,11 +227,7 @@ pub(super) fn cli_disallowed_tools(
     if write_enabled {
         // Writing is scoped to the producer-owned write root. Deny edits in
         // the selected read roots so writes cannot leak there.
-        denies.extend(
-            read_dirs
-                .iter()
-                .map(|d| format!("Edit({}/**)", absolute_rule_path(d))),
-        );
+        denies.extend(read_dirs.iter().flat_map(|root| edit_rules(root)));
     } else {
         // Read-only call: there is no producer write root, so the model must
         // not edit anything. Its cwd can be the user's real source folder (the
@@ -327,11 +323,34 @@ pub(super) fn session_args(session_mode: Option<ClaudeSessionMode<'_>>) -> Vec<S
     }
 }
 
+/// The rules that cover every edit under a folder. Claude Code documents that
+/// it compares a Windows path as `/c/Users/…`. The form with the drive's colon
+/// stays beside it, because a rule that matches nothing does no harm and a
+/// missing one would leave a folder open to edits.
+pub(super) fn edit_rules(dir: &str) -> Vec<String> {
+    let rule = absolute_rule_path(dir);
+    let posix = match rule.as_bytes() {
+        [b'/', b'/', drive, b':', rest @ ..]
+            if drive.is_ascii_alphabetic() && matches!(rest, [] | [b'/', ..]) =>
+        {
+            Some(format!(
+                "//{}{}",
+                char::from(drive.to_ascii_lowercase()),
+                &rule[4..]
+            ))
+        }
+        _ => None,
+    };
+    std::iter::once(rule)
+        .chain(posix)
+        .map(|path| format!("Edit({path}/**)"))
+        .collect()
+}
+
 /// Convert an absolute directory path (forward slashes) into the absolute
 /// form Claude Code's permission rules expect: `//` anchors the filesystem
-/// root (a single `/` would mean project-root-relative). Windows drive
-/// paths ("C:/Users/…") get the same `//` prefix, matching the CLI's
-/// POSIX-style normalization of Windows paths.
+/// root (a single `/` would mean project-root-relative). A Windows drive path
+/// ("C:/Users/…") gets the same prefix here; `edit_rules` adds its other form.
 pub(super) fn absolute_rule_path(dir: &str) -> String {
     let d = dir.trim_end_matches('/');
     if d.starts_with("//") {

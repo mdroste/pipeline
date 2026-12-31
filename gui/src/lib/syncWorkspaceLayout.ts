@@ -47,7 +47,7 @@ export function validateSyncLayout(
   strict = true,
 ): WorkspaceLayout {
   if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("This device has no valid workspace layout.");
+    throw new Error("This window layout can’t be read.");
   const entries = Object.entries(value);
   if (
     entries.some(
@@ -62,7 +62,7 @@ export function validateSyncLayout(
         )))
   )
     throw new Error(
-      "This workspace layout contains unsupported preferences or is too large.",
+      "This window layout has unsupported settings or is too large.",
     );
   return Object.fromEntries(entries) as WorkspaceLayout;
 }
@@ -118,9 +118,7 @@ export function restoreSyncLayout(
 export function undoSyncLayout(storage: Storage = localStorage) {
   const saved = storage.getItem(BACKUP);
   if (!saved)
-    throw new Error(
-      "No previous workspace layout is available on this computer.",
-    );
+    throw new Error("No previous window layout is saved on this computer.");
   const previous = validateSyncLayout(JSON.parse(saved), false);
   const current = storedLayout(storage);
   try {

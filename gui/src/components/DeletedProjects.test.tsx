@@ -12,7 +12,7 @@ vi.mock("./projectActions", () => ({ restoreProject: vi.fn() }));
 beforeEach(() => listWorkspaces.mockReset());
 afterEach(cleanup);
 
-it("names a failed load of deleted projects and retries it", async () => {
+it("names a failed load of the projects in Trash and retries it", async () => {
   listWorkspaces
     .mockRejectedValueOnce(new Error("Store unavailable"))
     .mockResolvedValue({
@@ -22,9 +22,10 @@ it("names a failed load of deleted projects and retries it", async () => {
     });
   const user = userEvent.setup();
   render(<DeletedProjects />);
-  await user.click(screen.getByRole("button", { name: "Deleted projects" }));
+  expect(listWorkspaces).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Trash"));
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("Couldn't load deleted projects.");
+  expect(alert).toHaveTextContent("Couldn’t load the projects in Trash.");
   expect(alert).toHaveTextContent("Store unavailable");
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(

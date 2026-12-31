@@ -6,7 +6,9 @@ import type {
 } from "./reviewRuntimeTypes";
 import { preparationLabel } from "./stageLabels";
 
-// Compact token count: 1_234_567 → "1.2M", 45_678 → "45.7k", 832 → "832".
+/** Tokens a call or a review used, to a tenth: 1_234_567 → "1.2M", 45_678 →
+ * "45.7k", 832 → "832". Estimates round to whole thousands on purpose, with
+ * `formatTokens` in usageEstimate.ts; keep the two apart. */
 export function fmtTokens(n: number): string {
   if (n >= 1_000_000)
     return (n / 1_000_000).toFixed(1).replace(/\.0$/, "") + "M";
@@ -25,12 +27,11 @@ export function isWarn(entry: LogEntry): boolean {
 // Console line color: trust the backend `level` when meaningful, fall back to
 // prefix-sniffing for orchestration lines that carry no level.
 export function logLineClass(entry: LogEntry): string {
-  if (isError(entry)) return "text-red-600 dark:text-red-400";
-  if (isWarn(entry)) return "text-amber-600 dark:text-yellow-400";
+  if (isError(entry)) return "text-danger";
+  if (isWarn(entry)) return "text-warning";
   if (entry.level === "stderr" || entry.line.startsWith("[stderr]"))
-    return "text-orange-600 dark:text-orange-400";
-  if (entry.line.startsWith("Still waiting"))
-    return "text-amber-700 dark:text-yellow-500";
+    return "text-warning";
+  if (entry.line.startsWith("Still waiting")) return "text-warning";
   if (
     entry.level === "stdout" ||
     entry.line.startsWith("$") ||
@@ -65,7 +66,7 @@ export function usageDescription(usage: TokenTotals): string {
     "Cache reads and cache writes are subsets of logical input, not additional tokens.",
     "Fresh input equals logical input minus cache reads minus cache writes.",
     "For an API-equivalent dollar estimate, price fresh input, cache reads, cache writes, and output at their separate list rates; cache reads are discounted, not free.",
-    "The completed report's summary calculates this estimate for recognized models.",
+    "The completed report’s summary calculates this estimate for recognized models.",
     "Only providers that report usage are included.",
   ]
     .filter(Boolean)

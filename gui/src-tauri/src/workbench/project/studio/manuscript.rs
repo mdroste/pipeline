@@ -590,7 +590,7 @@ pub fn synchronize(store: &Store, request: SyncRequest) -> WorkbenchResult<Value
         .ok_or_else(|| {
             WorkbenchError::invalid("No matching SyncTeX file was captured for this PDF")
         })?;
-    let dir = tempfile::tempdir().map_err(err)?;
+    let dir = crate::private_temp::dir("synctex-").map_err(err)?;
     let output = dir.path().join("build.pdf");
     fs::write(
         &output,

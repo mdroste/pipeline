@@ -11,7 +11,7 @@ import IconButton from "../../ui/IconButton";
 import SegmentedControl from "../../ui/SegmentedControl";
 import { Icon } from "../../ui/icons";
 import { useAppPreferences } from "../../lib/appPreferences";
-import { isMac } from "../../lib/platform";
+import { comboLabel } from "../app/shortcuts";
 
 /** How one report reads: its text size, line length and line spacing. */
 export interface ReaderSettings {
@@ -35,6 +35,10 @@ export interface ReaderSettings {
  * these settings; any other reader keeps its own.
  */
 export const ReaderSettingsContext = createContext<ReaderSettings | null>(null);
+
+/** The line height of the reading column, for every reader. */
+export const lineHeight = ({ relaxedLeading }: ReaderSettings) =>
+  relaxedLeading ? 1.75 : 1.5;
 
 export function useReaderSettingsState(review = false): ReaderSettings {
   const { reportScale, typeface } = useAppPreferences();
@@ -168,9 +172,12 @@ function ReaderSettingsControls({
 export function ReaderSettingsButtons({
   settings,
   hideFind = false,
+  size = "sm",
 }: {
   settings: ReaderSettings;
   hideFind?: boolean;
+  /** "xs" in a pane's toolbar, to match the controls beside it. */
+  size?: "xs" | "sm";
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -178,9 +185,9 @@ export function ReaderSettingsButtons({
     <>
       {!hideFind && (
         <IconButton
-          label="Find in report"
-          tooltip={`Find in report (${isMac ? "⌘F" : "Ctrl+F"})`}
-          size="sm"
+          label="Find"
+          tooltip={`Find (${comboLabel(["mod", "F"])})`}
+          size={size}
           onClick={settings.requestFind}
         >
           <Icon name="search" />
@@ -190,7 +197,7 @@ export function ReaderSettingsButtons({
         ref={anchor}
         label="Reading settings"
         tooltip="Text size, width, spacing and typeface"
-        size="sm"
+        size={size}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}

@@ -79,8 +79,8 @@
       "available": false,
       "reasons": [
         "Available only inside a Workspace; this conversation is unfiled.",
-        "Needs Allow edits.",
-        "Needs an execution profile that has passed its test."
+        "Needs File changes allowed.",
+        "Needs a saved command that has passed its test."
       ]
     },
     {

@@ -320,7 +320,7 @@ it("has no second-model controls where the conversation cannot use one", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
-it("chooses the second model in the model picker, never the conversation's own", () => {
+it("chooses the second model in the model picker, never the conversation’s own", () => {
   const change = vi.fn();
   render(
     <WorkspaceComposerControls
@@ -351,7 +351,7 @@ it("chooses the second model in the model picker, never the conversation's own",
   });
 });
 
-it("chooses the second model's own model and thinking level", async () => {
+it("chooses the second model’s own model and thinking level", async () => {
   const change = vi.fn();
   const controls = (model: string, effort = "") => (
     <WorkspaceComposerControls
@@ -369,10 +369,10 @@ it("chooses the second model's own model and thinking level", async () => {
   fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
   // Thinking is a level of a chosen model.
   expect(
-    screen.getByRole("combobox", { name: "Second model's thinking" }),
+    screen.getByRole("combobox", { name: "Second model’s thinking" }),
   ).toBeDisabled();
   fireEvent.click(
-    await screen.findByRole("combobox", { name: "Second model's model" }),
+    await screen.findByRole("combobox", { name: "Second model’s model" }),
   );
   fireEvent.click(await screen.findByRole("option", { name: "Opus" }));
   expect(change).toHaveBeenLastCalledWith({
@@ -382,7 +382,7 @@ it("chooses the second model's own model and thinking level", async () => {
   });
   rerender(controls("opus"));
   const thinking = screen.getByRole("combobox", {
-    name: "Second model's thinking",
+    name: "Second model’s thinking",
   });
   expect(thinking).toBeEnabled();
   fireEvent.click(thinking);

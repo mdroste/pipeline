@@ -13,9 +13,15 @@ import "./OverviewDialog.css";
  * the page while closed so local drafts survive; a closed panel is hidden and
  * never traps focus. Inside the project tutorial the panel is a plain group,
  * because the tutorial owns focus and background isolation.
+ *
+ * `description` and `footer` are the dialog's own: a line under the title, and
+ * its actions, Cancel before the primary one. `busy` disables the footer with
+ * the body; work that can be stopped from the footer doesn't pass it.
  */
 export default function OverviewDialog({
   title,
+  description,
+  footer,
   open,
   onClose,
   children,
@@ -24,6 +30,8 @@ export default function OverviewDialog({
   busy = false,
 }: {
   title: string;
+  description?: ReactNode;
+  footer?: ReactNode;
   open: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -33,6 +41,7 @@ export default function OverviewDialog({
 }) {
   const { embeddedDialogs } = useProjectEnvironment();
   const heading = useId();
+  const about = useId();
   const visited = useRef(false);
   const dialog = useModalDialog<HTMLDivElement>(
     onClose,
@@ -59,6 +68,7 @@ export default function OverviewDialog({
         role={embeddedDialogs ? "group" : open ? "dialog" : undefined}
         aria-modal={modal ? true : undefined}
         aria-labelledby={heading}
+        aria-describedby={description ? about : undefined}
         tabIndex={-1}
         className="ui-overlay-frame ui-dialog ui-dialog--lg overview-dialog animate-ui-pop"
       >
@@ -66,6 +76,11 @@ export default function OverviewDialog({
           <h2 id={heading} className="ui-dialog-title">
             {title}
           </h2>
+          {description && (
+            <div id={about} className="ui-dialog-description">
+              {description}
+            </div>
+          )}
         </header>
         {error && (
           <div className="shrink-0 px-4 pt-3">
@@ -74,18 +89,23 @@ export default function OverviewDialog({
             </Notice>
           </div>
         )}
-        <div className="ui-dialog-body overview-dialog-body">
+        <div className="ui-dialog-body">
           <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
             {children}
           </fieldset>
         </div>
+        {footer && (
+          <fieldset disabled={busy} className="ui-dialog-footer">
+            {footer}
+          </fieldset>
+        )}
         <IconButton
           label="Close panel"
           tooltip={null}
           onClick={onClose}
           className="ui-dialog-close"
         >
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="close" />
         </IconButton>
       </div>
     </div>

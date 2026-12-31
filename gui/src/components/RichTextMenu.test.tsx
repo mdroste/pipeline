@@ -19,7 +19,7 @@ function Text({ html }: { html: string }) {
   );
 }
 
-it("copies a table's math once, as symbols or as LaTeX", async () => {
+it("copies a table’s math once, as symbols or as LaTeX", async () => {
   const table = `<table><tr><th>Outcome</th><th>${katex.renderToString("\\beta")}</th></tr><tr><td>Wages</td><td>0.042${katex.renderToString("^{***}")}</td></tr></table>`;
   render(<Text html={table} />);
   const copy = async (name: RegExp) => {

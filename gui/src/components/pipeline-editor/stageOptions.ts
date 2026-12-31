@@ -8,18 +8,25 @@ import type { PipelineConfig } from "../../lib/workflowTypes";
 import { stepSelection } from "../../lib/workflowOverview";
 import type { SelectOption } from "../../ui/Select";
 
-/** The picker also lists stages absent from the execution graph, including disabled reviewers. */
-export function stageOptions(config: PipelineConfig): SelectOption[] {
+/** The picker's entry for the schema browser, which is not a stage. */
+export const SCHEMAS_STAGE = "schemas";
+
+/** The picker also lists stages absent from the execution graph, including
+ *  disabled reviewers, and in Advanced the schemas of every stage. */
+export function stageOptions(
+  config: PipelineConfig,
+  advanced: boolean,
+): SelectOption[] {
   const options: SelectOption[] = [
     {
       value: "extraction",
-      label: "Input & extraction",
-      description: "Review setup",
+      label: "Input and PDF reading",
+      description: "Setup",
     },
     {
       value: "orientation",
       label: "Prepare the document",
-      description: "Review setup",
+      description: "Setup",
     },
   ];
   for (const phase of ["parallel", "sequential"] as const) {
@@ -39,12 +46,11 @@ export function stageOptions(config: PipelineConfig): SelectOption[] {
       if (isAutoReview(config))
         options.push({
           value: "auto_adaptive_agents",
-          label: "Adaptive agents",
-          description:
-            adaptiveAgentCountLabel(
-              adaptiveAgentCount(config),
-              adaptiveAgentRange(config),
-            ) + " agents",
+          label: "Specialists",
+          description: `${adaptiveAgentCountLabel(
+            adaptiveAgentCount(config),
+            adaptiveAgentRange(config),
+          )} for each document`,
         });
       if (steps.some((s) => s.agents.length > 1))
         options.push({
@@ -54,5 +60,11 @@ export function stageOptions(config: PipelineConfig): SelectOption[] {
         });
     }
   }
+  if (advanced)
+    options.push({
+      value: SCHEMAS_STAGE,
+      label: "Schemas",
+      description: "Output formats",
+    });
   return options;
 }

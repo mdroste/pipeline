@@ -308,13 +308,14 @@ fn unavailability_reasons(spec: &HarnessModule, place: &Place) -> Vec<String> {
     }
     if spec.capability == "execute" {
         if !place.edits {
-            reasons.push("Needs Allow edits.".to_string());
+            reasons.push("Needs File changes allowed.".to_string());
         }
         if !place.tested_execution {
-            reasons.push("Needs an execution profile that has passed its test.".to_string());
+            reasons.push("Needs a saved command that has passed its test.".to_string());
         }
         if place.in_task_copy {
-            reasons.push("Unavailable while this conversation works in a task copy.".to_string());
+            reasons
+                .push("Unavailable while this conversation works in an edit’s copy.".to_string());
         }
         if place.automation_role {
             reasons.push(

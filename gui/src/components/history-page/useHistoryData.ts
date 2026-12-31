@@ -4,7 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { confirmDialog, notify } from "../DialogService";
 import { reviewCollectionClient } from "../../lib/reviewCollectionClient";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import type { Project } from "../../lib/reviewCollectionTypes";
 import type {
   RunSummary,
@@ -25,7 +25,7 @@ export function historyError(
   cause: unknown,
   retry?: () => void,
 ): HistoryError {
-  return { text: `Couldn’t ${what}. ${workbenchErrorMessage(cause)}`, retry };
+  return { text: couldnt(`${what}`, cause), retry };
 }
 
 export function useHistoryData(
@@ -101,11 +101,10 @@ export function useHistoryData(
   const restoreRun = async (run: TrashedRun) => {
     try {
       await reviewHistoryClient.restore({ runId: run.run_id });
-      notify("Report restored to History.", "success");
       await Promise.all([refresh(), refreshTrash()]);
     } catch (e) {
       setError(
-        historyError("restore the report", e, () => void restoreRun(run)),
+        historyError("restore the review", e, () => void restoreRun(run)),
       );
     }
   };
@@ -125,10 +124,10 @@ export function useHistoryData(
       return;
     try {
       await reviewHistoryClient.remove({ runId: run.run_id });
-      notify("Report permanently deleted.", "success");
+      notify("Review permanently deleted.", "success");
       await refreshTrash();
     } catch (e) {
-      setError(historyError("delete the report", e));
+      setError(historyError("delete the review", e));
     }
   };
 

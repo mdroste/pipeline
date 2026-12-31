@@ -527,16 +527,16 @@ export default function FlappyBirdGame({ onClose }: Props) {
         aria-modal="true"
         aria-labelledby="flappy-pipeline-title"
         tabIndex={-1}
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-ui-lg border border-line bg-surface shadow-2xl"
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-4 py-3 sm:px-5">
           <div>
-            <p className="text-ui-meta font-bold uppercase tracking-[0.18em] text-ink-muted">
+            <p className="text-ui-meta font-semibold uppercase tracking-[0.18em] text-ink-muted">
               Classified appendix
             </p>
             <h2
               id="flappy-pipeline-title"
-              className="mt-0.5 text-xl font-black tracking-tight text-ink"
+              className="mt-0.5 text-ui-display font-black tracking-tight text-ink"
             >
               Flappy Pipeline
             </h2>
@@ -558,7 +558,7 @@ export default function FlappyBirdGame({ onClose }: Props) {
               onClick={onClose}
               label="Close Flappy Pipeline"
             >
-              <Icon name="close" className="h-4 w-4" />
+              <Icon name="close" />
             </IconButton>
           </div>
         </header>
@@ -567,7 +567,7 @@ export default function FlappyBirdGame({ onClose }: Props) {
           {!skin ? (
             <section
               aria-labelledby="choose-pilot-title"
-              className="rounded-xl border border-line bg-sunken px-4 py-6 sm:px-8 sm:py-8"
+              className="rounded-ui-md border border-line bg-sunken px-4 py-6 sm:px-8 sm:py-8"
             >
               <div className="text-center">
                 <p className="text-ui-meta font-semibold uppercase tracking-[0.16em] text-ink-muted">
@@ -575,11 +575,11 @@ export default function FlappyBirdGame({ onClose }: Props) {
                 </p>
                 <h3
                   id="choose-pilot-title"
-                  className="mt-1 text-2xl font-black tracking-tight text-ink"
+                  className="mt-1 text-ui-page font-black tracking-tight text-ink"
                 >
                   Choose your pilot
                 </h3>
-                <p className="mt-1 text-xs text-ink-muted">
+                <p className="mt-1 text-ui-meta text-ink-muted">
                   Pick a character to begin.
                 </p>
               </div>
@@ -597,10 +597,10 @@ export default function FlappyBirdGame({ onClose }: Props) {
                     data-autofocus={pilot === "dario" ? true : undefined}
                     aria-label={`Choose ${pilot.toUpperCase()}`}
                     onClick={() => choosePilot(pilot)}
-                    className="group flex flex-col items-center rounded-2xl border border-line bg-surface px-3 py-4 text-center shadow-sm transition hover:-translate-y-0.5 hover:border-ink-muted hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted dark:hover:border-ink-muted"
+                    className="group flex flex-col items-center rounded-ui-lg border border-line bg-surface px-3 py-4 text-center shadow-sm transition hover:-translate-y-0.5 hover:border-ink-muted hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted dark:hover:border-ink-muted"
                   >
                     <PilotPortrait skin={pilot} />
-                    <span className="mt-2 text-sm font-black tracking-[0.12em] text-ink group-hover:text-ink dark:group-hover:text-ink-muted">
+                    <span className="mt-2 text-ui-body font-black tracking-[0.12em] text-ink group-hover:text-ink dark:group-hover:text-ink-muted">
                       {pilot.toUpperCase()}
                     </span>
                   </button>
@@ -616,7 +616,7 @@ export default function FlappyBirdGame({ onClose }: Props) {
                 tabIndex={0}
                 aria-label={`Flappy Pipeline game board. ${status === "over" ? `Game over. ${verdictFor(score).label}, score ${score}.` : status === "playing" ? "Game in progress." : "Ready to play."}`}
                 onPointerDown={flap}
-                className="block aspect-[4/3] w-full cursor-pointer rounded-xl border border-line bg-sunken shadow-inner outline-none focus-visible:ring-2 focus-visible:ring-ink-muted"
+                className="block aspect-[4/3] w-full cursor-pointer rounded-ui-md border border-line bg-sunken shadow-inner outline-none focus-visible:ring-2 focus-visible:ring-ink-muted"
               />
 
               <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -624,14 +624,14 @@ export default function FlappyBirdGame({ onClose }: Props) {
                   <span className="text-ui-meta font-semibold uppercase tracking-wider text-ink-muted">
                     Pilot
                   </span>
-                  <span className="rounded-full bg-inverse px-3 py-1.5 text-xs font-bold tracking-wide text-on-inverse">
+                  <span className="rounded-full bg-inverse px-3 py-1.5 text-ui-meta font-semibold tracking-wide text-on-inverse">
                     {skin.toUpperCase()}
                   </span>
                   {status !== "playing" && (
                     <button
                       type="button"
                       onClick={changeCharacter}
-                      className="rounded px-2 py-1 text-ui-label font-medium text-ink-muted hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted"
+                      className="rounded-ui-xs px-2 py-1 text-ui-label font-medium text-ink-muted hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted"
                     >
                       Change character
                     </button>
@@ -647,7 +647,7 @@ export default function FlappyBirdGame({ onClose }: Props) {
                       type="button"
                       data-autofocus
                       onClick={startGame}
-                      className="rounded-lg bg-inverse px-4 py-2 text-ui-label font-bold text-on-inverse shadow-sm hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted focus-visible:ring-offset-2"
+                      className="rounded-ui-md bg-inverse px-4 py-2 text-ui-label font-semibold text-on-inverse shadow-sm hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted focus-visible:ring-offset-2"
                     >
                       Start flight
                     </button>
@@ -656,7 +656,7 @@ export default function FlappyBirdGame({ onClose }: Props) {
                     <button
                       type="button"
                       onClick={startGame}
-                      className="rounded-lg bg-inverse px-4 py-2 text-ui-label font-bold text-on-inverse shadow-sm hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted focus-visible:ring-offset-2"
+                      className="rounded-ui-md bg-inverse px-4 py-2 text-ui-label font-semibold text-on-inverse shadow-sm hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-muted focus-visible:ring-offset-2"
                     >
                       Play again
                     </button>

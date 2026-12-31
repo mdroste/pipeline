@@ -157,7 +157,7 @@ it("lists all automation kinds together and routes equal IDs to their own detail
   // A step automation reads as the starting point it was made from.
   expect(
     screen.getByRole("button", { name: /Follow up on results/ }),
-  ).toHaveTextContent("Follow-up");
+  ).toHaveTextContent("Follow up");
   await user.click(
     screen.getByRole("button", { name: /Mechanism investigation/ }),
   );
@@ -266,7 +266,7 @@ it("opens discovery links without a Research tab and refreshes the detail on tas
       : handler(command, args),
   );
   act(() => mocks.listeners.get("tasks:changed")?.());
-  expect(await screen.findByText("Drafting selected projects")).toBeVisible();
+  expect(await screen.findByText(/Drafting selected projects/)).toBeVisible();
 });
 
 it("preserves research details when a background refresh fails", async () => {
@@ -275,12 +275,12 @@ it("preserves research details when a background refresh fails", async () => {
   const handler = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation((command, args) =>
     command === "discovery_get"
-      ? Promise.reject(new Error("Could not read discovery"))
+      ? Promise.reject(new Error("Couldn’t read discovery"))
       : handler(command, args),
   );
   act(() => mocks.listeners.get("discovery:changed")?.());
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not read discovery",
+    "Couldn’t read discovery",
   );
   expect(
     screen.getByRole("region", { name: "Discovery progress" }),

@@ -6,15 +6,16 @@ import type { WorkspaceFileScope } from "../../lib/fileWorkspaceClient";
 import type { BuildReceipt } from "../../lib/studioClient";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Button, Notice, Spinner } from "../../ui";
+import { usePaneTools, ViewerToolbar } from "./PaneTools";
 import PdfSidebar, { type OutlineEntry } from "./PdfSidebar";
 import PdfToolbar from "./PdfToolbar";
-import PdfFindBar from "./PdfFindBar";
+import PdfFindBar, { type PdfMatches } from "./PdfFindBar";
 import { clientToPdfPoint, pagePoint } from "./pdfGeometry";
 import PdfThumbnails from "./PdfThumbnails";
 import { PdfContextMenu, type PdfMenuTarget } from "./PdfMenuItems";
 import { useContextMenu, isContextMenuKey } from "../../ui/ContextMenu";
 import { pdfAssetOptions } from "../../lib/pdfAssets";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   getDocument,
@@ -47,7 +48,9 @@ import {
   readerDocument,
   type ReaderDocument,
 } from "./pdfDocument";
-import ReportIssueLink from "../ReportIssueLink";
+
+/** FindState.NOT_FOUND in pdf.js: the search reached the end with no match. */
+const NOT_FOUND = 1;
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 export interface PdfSelection {
@@ -94,8 +97,6 @@ interface Props {
   onSource?: (point: { page: number; x: number; y: number }) => void;
   position?: PdfPosition;
   onPosition?: (value: PdfPosition) => void;
-  /** For a narrow panel: page and zoom controls, with Find on request. */
-  compact?: boolean;
   /** Shown at the end of the toolbar, such as another way to read the text. */
   toolbarExtra?: ReactNode;
 }
@@ -106,6 +107,11 @@ const FITTED_SCALES = new Set([
   "page-height",
   "auto",
 ]);
+const isFindKey = (event: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+}) => (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f";
 export default function PdfReader(props: Props) {
   const { documentKey, positionKey, title, fallback, initialPage } = props;
   const storageKey = `pipeline.pdf.${positionKey ?? documentKey}`;
@@ -146,7 +152,7 @@ export default function PdfReader(props: Props) {
   const [finding, setFinding] = useState(false);
   const [renderEpoch, setRenderEpoch] = useState(0);
   const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState({ current: 0, total: 0 });
+  const [matches, setMatches] = useState<PdfMatches>({ current: 0, total: 0 });
   const [regionMode, setRegionMode] = useState(false);
   const [fallbackMode, setFallbackMode] = useState(false);
   const [selectionNotice, setSelectionNotice] = useState("");
@@ -289,9 +295,19 @@ export default function PdfReader(props: Props) {
     bus.on("scalechanging", positionChanged);
     bus.on("rotationchanging", positionChanged);
     const updateMatches = (event: {
+      state?: number;
       matchesCount: { current: number; total: number };
     }) => {
-      if (live) setMatches(event.matchesCount);
+      if (!live) return;
+      const { matchesCount: count, state } = event;
+      // Only the control state says the search ended; a count can follow it.
+      setMatches((old) => ({
+        ...count,
+        missing:
+          state === undefined
+            ? old.missing && !count.total
+            : state === NOT_FOUND,
+      }));
     };
     bus.on("updatefindmatchescount", updateMatches);
     // Moving to an existing match updates control state, not the total-count event.
@@ -402,7 +418,7 @@ export default function PdfReader(props: Props) {
         onDocument?.(opened);
         if (document.numPages > 5000)
           throw new Error(
-            "This PDF exceeds the interactive viewer's 5,000-page limit.",
+            "This PDF exceeds the interactive viewer’s 5,000-page limit.",
           );
         setLoaded(opened);
         links.setDocument(document);
@@ -491,6 +507,22 @@ export default function PdfReader(props: Props) {
       searchInput.current?.select();
     });
   };
+  // In Files the toolbar is the pane's, outside this reader, so ⌘F is heard
+  // on the pane as well.
+  const bar = usePaneTools()?.slot;
+  const findFrom = useRef(openFind);
+  findFrom.current = openFind;
+  useEffect(() => {
+    const pane = !fallbackMode && bar?.closest<HTMLElement>(".file-pane");
+    if (!pane) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isFindKey(event)) return;
+      event.preventDefault();
+      findFrom.current();
+    };
+    pane.addEventListener("keydown", onKeyDown);
+    return () => pane.removeEventListener("keydown", onKeyDown);
+  }, [bar, fallbackMode]);
   const closeFind = () => {
     setFinding(false);
     instance.current?.bus.dispatch("findbarclose", {
@@ -570,10 +602,7 @@ export default function PdfReader(props: Props) {
   };
   const openHref = (safe: string) =>
     void openExternal(safe).then((failed) => {
-      if (failed)
-        setError(
-          `Couldn't open the link. ${workbenchErrorMessage(failed.cause)}`,
-        );
+      if (failed) setError(couldnt("open the link", failed.cause));
     });
   const selection = (
     element: HTMLElement,
@@ -711,110 +740,114 @@ export default function PdfReader(props: Props) {
   if (fallbackMode)
     return (
       <div className="file-workspace">
-        <div className="file-toolbar">
-          <button onClick={() => setFallbackMode(false)}>
+        <ViewerToolbar label="PDF controls">
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() => setFallbackMode(false)}
+          >
             Return to interactive PDF
-          </button>
-        </div>
+          </Button>
+        </ViewerToolbar>
         {fallback}
       </div>
     );
   return (
     <section
-      className={`pdf-reader${props.compact ? " pdf-reader-compact" : ""}`}
+      className="pdf-reader"
       aria-label={`${title} PDF reader`}
       onKeyDownCapture={(event) => {
         if (!event.currentTarget.contains(event.target as Node)) return;
-        if (
-          (event.metaKey || event.ctrlKey) &&
-          event.key.toLowerCase() === "f"
-        ) {
+        if (isFindKey(event)) {
           event.preventDefault();
           event.stopPropagation();
           openFind();
         }
       }}
     >
-      <div className="pdf-toolbars">
-        <PdfToolbar
-          key={documentKey}
-          extra={props.toolbarExtra}
-          review={
-            scope &&
-            pdf && (
-              <PdfPassageReview
-                key={documentKey}
-                scope={scope}
-                title={title}
-                documentKey={documentKey}
-                pdf={pdf}
-                hash={props.reviewHash}
-                readOnly={props.reviewReadonly}
-                requested={reviewAt}
-                clearRequest={() => setReviewAt(null)}
-                build={props.reviewBuild}
-                buffer={props.reviewBuffer}
-                onSource={props.onOpenReviewSource}
-                onEdits={props.onReviewEdits}
-                selection={
-                  reviewSelection?.key === documentKey &&
-                  reviewSelection.anchor.page === page
-                    ? reviewSelection.anchor
-                    : { page, quote: "", region: null }
-                }
-                onReveal={(a) => {
-                  revealRegion.current = !!a.region;
-                  go(a.page);
-                  setReviewSelection({ key: documentKey, anchor: a });
-                  setReviewHighlight(
-                    a.region
-                      ? { page: a.page, region: a.region, quote: a.quote }
-                      : null,
-                  );
-                }}
-              />
-            )
-          }
-          loaded={!!pdf}
-          page={page}
-          count={pdf?.numPages}
-          pageInput={pageInput}
-          scale={scale}
-          sidebarOpen={sidebar !== "none"}
-          onSidebar={() => setSidebar(sidebar === "none" ? "pages" : "none")}
-          onPage={go}
-          onZoom={zoom}
-          onScale={setScaleValue}
-          onRotate={rotate}
-          finding={finding}
-          findButton={findButton}
-          onFind={() => {
-            if (finding) closeFind();
-            else openFind();
-          }}
-          regionMode={regionMode}
-          onRegion={toggleRegion}
-          onFallback={fallback ? () => setFallbackMode(true) : undefined}
+      <PdfToolbar
+        key={documentKey}
+        extra={props.toolbarExtra}
+        review={
+          scope &&
+          pdf && (
+            <PdfPassageReview
+              key={documentKey}
+              scope={scope}
+              title={title}
+              documentKey={documentKey}
+              pdf={pdf}
+              hash={props.reviewHash}
+              readOnly={props.reviewReadonly}
+              requested={reviewAt}
+              clearRequest={() => setReviewAt(null)}
+              build={props.reviewBuild}
+              buffer={props.reviewBuffer}
+              onSource={props.onOpenReviewSource}
+              onEdits={props.onReviewEdits}
+              selection={
+                reviewSelection?.key === documentKey &&
+                reviewSelection.anchor.page === page
+                  ? reviewSelection.anchor
+                  : { page, quote: "", region: null }
+              }
+              onReveal={(a) => {
+                revealRegion.current = !!a.region;
+                go(a.page);
+                setReviewSelection({ key: documentKey, anchor: a });
+                setReviewHighlight(
+                  a.region
+                    ? { page: a.page, region: a.region, quote: a.quote }
+                    : null,
+                );
+              }}
+            />
+          )
+        }
+        loaded={!!pdf}
+        page={page}
+        count={pdf?.numPages}
+        pageInput={pageInput}
+        scale={scale}
+        sidebarOpen={sidebar !== "none"}
+        onSidebar={() => setSidebar(sidebar === "none" ? "pages" : "none")}
+        onPage={go}
+        onZoom={zoom}
+        onScale={setScaleValue}
+        onRotate={rotate}
+        finding={finding}
+        findButton={findButton}
+        onFind={() => {
+          if (finding) closeFind();
+          else openFind();
+        }}
+        regionMode={regionMode}
+        onRegion={toggleRegion}
+        onFallback={fallback ? () => setFallbackMode(true) : undefined}
+      />
+      {finding && (
+        <PdfFindBar
+          query={query}
+          onQueryChange={setQuery}
+          matches={matches}
+          ready={!!pdf}
+          inputRef={searchInput}
+          onSearch={(previous) => search(previous, true)}
+          onClose={closeFind}
         />
-        {finding && (
-          <PdfFindBar
-            query={query}
-            onQueryChange={setQuery}
-            matches={matches}
-            ready={!!pdf}
-            inputRef={searchInput}
-            onSearch={(previous) => search(previous, true)}
-            onClose={closeFind}
-          />
-        )}
-      </div>
+      )}
       {regionMode && (
-        <div className="pdf-selection-mode" role="status">
-          <span>Drag on the page to select a region.</span>
-          <Button size="sm" onClick={() => setRegionMode(false)}>
-            Done
-          </Button>
-        </div>
+        <Notice
+          role="status"
+          className="file-pane-notice"
+          action={
+            <Button size="sm" onClick={() => setRegionMode(false)}>
+              Done
+            </Button>
+          }
+        >
+          Drag on the page to select a region.
+        </Notice>
       )}
       {error && (
         <Notice
@@ -835,10 +868,9 @@ export default function PdfReader(props: Props) {
           }
         >
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
-      {!pdf && !error && <Spinner label="Opening PDF…" />}
+      {!pdf && !error && <Spinner label={`Opening ${title}…`} />}
       {selectionNotice && (
         <p role="status" className="file-status">
           {selectionNotice}

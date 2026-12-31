@@ -57,7 +57,7 @@ export function suggestions({
     const name = exhibit ? exhibitName(exhibit) : changed.table;
     found.push({
       id: `number-${changed.key}`,
-      title: `Update the text for ${name}'s new estimate`,
+      title: `Update the text for ${name}’s new estimate`,
       prompt: `${changed.path}, line ${changed.line}, says ${changed.value}, which was ${name}, ${cellName(changed)}. That cell is now ${changed.now ?? "different"}. Propose an edit to the sentence so it matches the table, and check whether nearby sentences quote the same estimate. ${ANSWER}`,
       files: [
         changed.path,

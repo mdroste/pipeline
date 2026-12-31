@@ -30,6 +30,16 @@ const clip = (text: string, length = 140) => {
     : flat;
 };
 
+/** Where a comment's reply stands, from its saved decision and its draft. */
+const coverageState = (disposition: string, draft?: string): CoverageState =>
+  disposition === "addressed" ||
+  disposition === "rejected" ||
+  disposition === "deferred"
+    ? disposition
+    : draft?.trim()
+      ? "drafted"
+      : "none";
+
 /** The sections of the paper a changed file holds, or the file itself. */
 function placesOf(map: ProjectMap | null, path: string): string[] {
   if (!map) return [path];
@@ -58,15 +68,7 @@ export function responseCoverage(
   const rows = records.map((record): CoverageRow => {
     // Records saved by earlier versions may lack a source or a draft.
     const { decision, source } = record.body;
-    const disposition = decision.disposition;
-    const state: CoverageState =
-      disposition === "addressed" ||
-      disposition === "rejected" ||
-      disposition === "deferred"
-        ? disposition
-        : decision.draft?.trim()
-          ? "drafted"
-          : "none";
+    const state = coverageState(decision.disposition, decision.draft);
     const applied = decision.applicationId
       ? byId.get(decision.applicationId)
       : undefined;
@@ -104,3 +106,17 @@ export const COVERAGE_LABEL: Record<CoverageState, string> = {
   rejected: "Declined",
   deferred: "Deferred",
 };
+
+/** The statuses a researcher can give a response. */
+export const RESPONSE_STATUSES = [
+  "open",
+  "investigating",
+  "deferred",
+  "rejected",
+  "addressed",
+];
+/** A response's status in the words Overview uses for its coverage. */
+export const responseStatusLabel = (disposition: string, draft?: string) =>
+  disposition === "investigating"
+    ? "In progress"
+    : COVERAGE_LABEL[coverageState(disposition, draft)];

@@ -16,7 +16,7 @@ import type {
 } from "../../lib/workflowTypes";
 
 import { confirmDialog, notify } from "../DialogService";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 
 import { type AddStepDraft } from "./AddStepDialog";
 
@@ -40,12 +40,24 @@ import {
 } from "./editorState";
 import { plural } from "../../lib/format";
 
-/** What a sequential step cannot keep: it runs once, with one agent. */
+/** What a sequential step cannot keep: it runs once, with one model. */
 function lostToSequential(step: StepConfig) {
   return [
-    ...((step.agents?.length ?? 0) > 1 ? ["keeps only the first agent"] : []),
+    ...((step.agents?.length ?? 0) > 1 ? ["keeps only the first model"] : []),
     ...(step.for_each ? ["turns off “Run once for each item”"] : []),
   ];
+}
+
+/** What the rest of the workflow loses when a step no longer runs. */
+function lossesWithoutStep(readers: number, named: number): string {
+  return [
+    readers > 0 &&
+      `${plural(readers, "later step")} ${readers === 1 ? "stops" : "stop"} waiting for it or reading its results.`,
+    named > 0 &&
+      `${plural(named, "named output")} ${named === 1 ? "is" : "are"} removed.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function useStepActions(
@@ -84,7 +96,7 @@ export function useStepActions(
       parallel &&
       parallel.removed > 0 &&
       !(await confirmDialog(
-        `This step reads results from ${parallel.removed} other step${parallel.removed === 1 ? "" : "s"}. Parallel steps run independently, so switching removes that access${parallel.addsPrimary ? " and lets the step read the primary input instead" : ""}. Continue?`,
+        `This step reads results from ${plural(parallel.removed, "other step")}. Parallel steps run independently, so switching removes that access${parallel.addsPrimary ? " and lets the step read the primary input instead" : ""}.`,
         {
           title: "Change when this step runs?",
           confirmLabel: "Change and remove access",
@@ -99,7 +111,7 @@ export function useStepActions(
     if (
       lost.length > 0 &&
       !(await confirmDialog(
-        `A sequential step runs once with one agent, so switching ${lost.join(" and ")}. Continue?`,
+        `A sequential step runs once with one model, so switching ${lost.join(" and ")}.`,
         {
           title: "Change when this step runs?",
           confirmLabel: "Change step",
@@ -189,17 +201,17 @@ export function useStepActions(
 
   const updateExtraction = async (patch: Partial<ExtractionConfig>) => {
     if (!config) return;
-    const { config: nextConfig, removedSelectors } = prepareExtractionChange(
+    const { config: nextConfig, affectedSteps } = prepareExtractionChange(
       config,
       patch,
     );
     if (
-      removedSelectors > 0 &&
+      affectedSteps > 0 &&
       !(await confirmDialog(
-        `This change removes ${removedSelectors} artifact access rule${removedSelectors === 1 ? "" : "s"} from review steps. Continue?`,
+        `${plural(affectedSteps, "step")} ${affectedSteps === 1 ? "loses" : "lose"} access to files ${affectedSteps === 1 ? "it reads" : "they read"} now.`,
         {
-          title: "Remove access rules?",
-          confirmLabel: "Change and remove rules",
+          title: "Change the workflow’s inputs?",
+          confirmLabel: "Change inputs",
           destructive: true,
         },
       ))
@@ -219,28 +231,19 @@ export function useStepActions(
     if (!enabled && repeating.length > 0) {
       notify(
         `“${repeating[0].label}” runs once for each item in this step’s results. Change “Run once for each item” on that step before disabling this one.`,
+        "info",
       );
       return;
     }
     const affected = enabled ? [] : referencingSteps(config, id);
     const named = enabled ? [] : namedOutputs(config, id);
+    const label = config.steps.find((step) => step.id === id)?.label ?? id;
     if (
       affected.length + named.length > 0 &&
-      !(await confirmDialog(
-        `Disabling this step removes ${[
-          ...(affected.length
-            ? [
-                `dependencies or artifact access from ${plural(affected.length, "downstream step")}`,
-              ]
-            : []),
-          ...(named.length ? [plural(named.length, "named output")] : []),
-        ].join(" and ")}. Continue?`,
-        {
-          title: "Disable this step?",
-          confirmLabel: "Disable step",
-          destructive: true,
-        },
-      ))
+      !(await confirmDialog(lossesWithoutStep(affected.length, named.length), {
+        title: `Disable “${label}”?`,
+        confirmLabel: "Disable step",
+      }))
     ) {
       return;
     }
@@ -284,7 +287,8 @@ export function useStepActions(
         activeProfileRef.current === profile
       ) {
         notify(
-          `Couldn't reset the parallel context template. ${workbenchErrorMessage(error)}`,
+          couldnt("reset the wrapper for parallel prompts", error),
+          "error",
         );
       }
     }
@@ -325,8 +329,7 @@ export function useStepActions(
     const inputMode = config.extraction?.input_mode || "document";
     let template: StepConfig | null = null;
     if (draft.mode === "adaptive") {
-      if (!draft.templateId)
-        throw new Error("Select an adaptive agent to copy.");
+      if (!draft.templateId) throw new Error("Select a specialist to copy.");
       template = await workflowSchemaClient.specialistStep({
         id: draft.templateId,
       });
@@ -493,23 +496,15 @@ export function useStepActions(
     if (repeating.length > 0) {
       notify(
         `“${repeating[0].label}” runs once for each item in this step’s results. Change “Run once for each item” on that step before removing this one.`,
+        "info",
       );
       return;
     }
     const affected = referencingSteps(config, id);
     const named = namedOutputs(config, id);
-    const removed = [
-      ...(affected.length
-        ? [`references from ${plural(affected.length, "downstream step")}`]
-        : []),
-      ...(named.length ? [plural(named.length, "named output")] : []),
-    ];
-    const consequence = removed.length
-      ? ` It will also remove ${removed.join(" and ")}.`
-      : "";
     if (
-      !(await confirmDialog(`Remove “${step?.label ?? id}”?${consequence}`, {
-        title: "Remove this step?",
+      !(await confirmDialog(lossesWithoutStep(affected.length, named.length), {
+        title: `Remove “${step?.label ?? id}”?`,
         confirmLabel: "Remove step",
         destructive: true,
       }))

@@ -147,7 +147,7 @@ impl EventMatch {
                         .as_deref()
                         .is_some_and(|name| name.chars().count() > MAX_NAME)
                 {
-                    return Err("Choose a saved run profile".into());
+                    return Err("Choose a saved command".into());
                 }
                 Ok(())
             }

@@ -6,11 +6,14 @@ import type { Settings } from "../../lib/settingsTypes";
 import type { RunsDiskUsage } from "../../lib/reviewTypes";
 
 import ValidatedNumber from "./ValidatedNumber";
-import ReportIssueLink from "../ReportIssueLink";
+import { SectionHeader } from "./controls";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import SettingRow from "../../ui/SettingRow";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { formatBytes } from "../../lib/format";
+import { formatBytes, plural } from "../../lib/format";
 
+/** Settings → Reviews → Review history: how much of it is kept. */
 export function RunRetention({
   settings,
   setSettings,
@@ -50,10 +53,9 @@ export function RunRetention({
         return;
       }
       const confirmed = await confirmDialog(
-        `This will move ${preview.delete_count} completed report${
-          preview.delete_count === 1 ? "" : "s"
-        } (${formatBytes(preview.delete_bytes)}). ` +
-          `${preview.remaining_count} report${preview.remaining_count === 1 ? "" : "s"} ` +
+        `This will move ${plural(preview.delete_count, "completed report")} ` +
+          `(${formatBytes(preview.delete_bytes)}). ` +
+          `${plural(preview.remaining_count, "report")} ` +
           `(${formatBytes(preview.remaining_bytes)}) will remain.\n\n` +
           "You can restore reports from Trash for 30 days. After that, Pipeline deletes them permanently.",
         {
@@ -73,14 +75,14 @@ export function RunRetention({
       setPurgeResult(
         removed === 0
           ? "No reports are over these limits."
-          : `Moved ${removed} completed report${removed === 1 ? "" : "s"} to Trash.`,
+          : `Moved ${plural(removed, "completed report")} to Trash.`,
       );
       await loadUsage();
     } catch (error) {
       const detail = workbenchErrorMessage(error);
       setPurgeError(
         purgeStarted
-          ? `Couldn’t move reports to Trash: ${detail}`
+          ? `Couldn’t move reports to Trash. ${detail}`
           : `Couldn’t preview cleanup. No reports were moved. ${detail}`,
       );
     } finally {
@@ -89,32 +91,33 @@ export function RunRetention({
   };
 
   return (
-    <div>
-      <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="text-sm font-medium text-ink">
-          Saved report limits
-        </span>
-        {usage && (
-          <span className="ml-auto text-xs font-normal text-ink-muted">
-            {usage.count} report{usage.count === 1 ? "" : "s"} ·{" "}
-            {formatBytes(usage.bytes)}
-            {usage.trash_count > 0 &&
-              ` · ${formatBytes(usage.trash_bytes)} in Trash`}
-          </span>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
+    <>
+      <SectionHeader
+        title="Review history"
+        action={
+          usage && (
+            <span className="ui-muted">
+              {plural(usage.count, "report")} · {formatBytes(usage.bytes)}
+              {usage.trash_count > 0 &&
+                ` · ${formatBytes(usage.trash_bytes)} in Trash`}
+            </span>
+          )
+        }
+      />
+      {/* The rows keep the names that Settings search and older links use. */}
+      <SettingRow id="Maximum saved reports" label="Reports to keep">
         <ValidatedNumber
-          label="Maximum saved reports"
+          label="Reports to keep"
           value={settings.max_saved_runs}
           max={1000000}
           onChange={(value) =>
             setSettings({ ...settings, max_saved_runs: value })
           }
         />
-        <span className="text-xs text-ink-muted">reports and</span>
+      </SettingRow>
+      <SettingRow id="Review history size limit in GB" label="Size limit (GB)">
         <ValidatedNumber
-          label="Review history size limit in GB"
+          label="Size limit (GB)"
           value={
             (settings.max_saved_run_bytes ?? 5_000_000_000) / 1_000_000_000
           }
@@ -127,39 +130,32 @@ export function RunRetention({
             })
           }
         />
-        <span className="text-xs text-ink-muted">GB</span>
-        <span className="text-xs text-ink-muted">0 = no limit</span>
-        <Button
-          onClick={purgeNow}
-          disabled={
-            purging ||
-            (settings.max_saved_runs === 0 &&
-              settings.max_saved_run_bytes === 0)
-          }
-        >
-          {purging ? "Preparing cleanup…" : "Preview cleanup…"}
-        </Button>
-      </div>
+      </SettingRow>
+      <p className="settings-row-description mt-2">0 = no limit</p>
+      <Button
+        className="mt-3"
+        onClick={purgeNow}
+        disabled={
+          purging ||
+          (settings.max_saved_runs === 0 && settings.max_saved_run_bytes === 0)
+        }
+      >
+        {purging ? "Preparing cleanup…" : "Preview cleanup…"}
+      </Button>
       <p className="settings-row-description mt-3">
-        After each review, Pipeline keeps the newest reports and moves older
-        completed ones to Trash to meet these limits. Reports that are pinned,
-        annotated, in a project, or not completed are never moved, so they can
-        keep history above the limit. Reports in Trash use disk space until
-        permanent deletion, 30 days after they were moved.
+        Older completed reports move to Trash, where they stay for 30 days.
+        Pinned, annotated and project reports are never moved.
       </p>
       {purgeError && (
-        <p role="alert" className="mt-2 text-sm text-danger">
+        <Notice variant="inline" tone="error" role="alert" className="mt-2">
           {purgeError}
-          <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {purgeResult && (
-        <p role="status" className="settings-inline-status">
+        <p role="status" className="ui-muted mt-2">
           {purgeResult}
         </p>
       )}
-    </div>
+    </>
   );
 }
-
-/* ── Shared UI Components ────────────────────────────────────────── */

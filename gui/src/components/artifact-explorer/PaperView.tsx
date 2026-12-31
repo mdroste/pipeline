@@ -12,6 +12,7 @@ import { artifactClient } from "../../lib/artifactClient";
 import type { ArtifactEntry, RunManifest } from "../../lib/artifactTypes";
 import { Button, PaneToolbar, SegmentedControl, Spinner } from "../../ui";
 import { PageBrowser } from "./PageNavigator";
+import { SourceReadingButtons } from "./SourceReading";
 import {
   paperPdf,
   paperSelection,
@@ -124,6 +125,7 @@ export default function PaperView({
                 Retry PDF
               </Button>
             )}
+            <SourceReadingButtons />
             {modes}
           </PaneToolbar>
           <div className="min-h-0 flex-1 overflow-auto">{children}</div>

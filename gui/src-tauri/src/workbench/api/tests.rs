@@ -26,6 +26,8 @@ pub(super) fn turn_on(provider: Provider, thread: &str, id: &str, binding: &str)
             asks: None,
             unsaved: Default::default(),
         },
+        conversation: thread.into(),
+        unasked: None,
         usage: Default::default(),
         inbox: Default::default(),
     }

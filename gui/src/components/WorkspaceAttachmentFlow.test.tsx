@@ -153,7 +153,9 @@ it("moves this chat and its unsent draft into the selected project before import
     target: { value: "Keep this unsent question" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^Add files/ }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: /^Files from this computer/ }),
+  );
   await chooseOption(
     userEvent.setup(),
     await screen.findByRole("combobox", { name: "Project" }),

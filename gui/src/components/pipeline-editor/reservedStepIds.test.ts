@@ -120,7 +120,7 @@ describe("step ids Auto Review keeps for its specialists", () => {
     },
   );
 
-  it("leaves the label's id alone in other workflows", async () => {
+  it("leaves the label’s id alone in other workflows", async () => {
     const { added, ids } = addBlankStep(workflow(false), "Formal Proofs");
     await added;
     expect(ids()).toEqual(["technical", "formal_proofs"]);

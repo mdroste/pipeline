@@ -101,13 +101,13 @@ it("runs an authorized script at once and follows it to the end", async () => {
       testOnly: false,
     }),
   );
-  expect(screen.getByRole("button", { name: "Running…" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Running" })).toBeInTheDocument();
   expect(onShowRun).toHaveBeenCalledWith("code/03_panel.do", "run-1");
   mocks.listExecutions.mockResolvedValue([run("completed")]);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1100);
   });
-  const status = await screen.findByRole("button", { name: "Completed" });
+  const status = await screen.findByRole("button", { name: "Finished" });
   fireEvent.click(status);
   expect(onShowRun).toHaveBeenCalledWith("code/03_panel.do", "run-1");
   expect(
@@ -129,7 +129,7 @@ it("shows the command for review before running one that changed", async () => {
   play();
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "Authorize this command and run",
+      name: "Allow and run",
     }),
   );
   await waitFor(() => expect(mocks.runExecution).toHaveBeenCalled());
@@ -143,7 +143,7 @@ it("tests a profile that has not passed its test yet", async () => {
   show();
   play();
   expect(
-    await screen.findByRole("button", { name: "Test: Running…" }),
+    await screen.findByRole("button", { name: "Test: Running" }),
   ).toBeInTheDocument();
   expect(mocks.runExecution).toHaveBeenCalledWith(
     expect.objectContaining({ testOnly: true }),

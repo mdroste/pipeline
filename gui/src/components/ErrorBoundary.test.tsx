@@ -89,7 +89,7 @@ describe("ErrorBoundary", () => {
     expect(screen.getByText("This view stopped working")).toBeInTheDocument();
     expect(screen.getByText("kaboom")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "GitHub Issues" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Report this" })).toHaveAttribute(
       "href",
       "https://github.com/mdroste/pipeline/issues",
     );
@@ -142,7 +142,7 @@ describe("ErrorBoundary", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("adds no layout box, so children keep the parent's height chain", () => {
+  it("adds no layout box, so children keep the parent’s height chain", () => {
     const { container } = render(
       <ErrorBoundary>
         <Boom fail={false} />

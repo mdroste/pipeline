@@ -73,7 +73,7 @@ describe("project folders", () => {
     ]);
   });
 
-  it("falls back to the one folder when the list can't be read", async () => {
+  it("falls back to the one folder when the list can’t be read", async () => {
     invoke.mockResolvedValueOnce(folders);
     expect(await folderRoots("p", "/work/paper")).toEqual([
       "/work/paper",

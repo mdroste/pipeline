@@ -7,9 +7,11 @@
 //! `runKey`, so the window can follow several runs and return to any of them.
 //! Runs are owned by the queue, not by the invoking window: closing or
 //! reloading the view never cancels them. Each entry keeps the run's planned
-//! schedule, its stages with each reviewer's status, and the reviewers it
-//! chose, so a reloaded window shows the same progress. `waiting` keeps a list
-//! on disk of the reviews that have not started, for the next launch.
+//! schedule, its stages with each reviewer's status, the reviewers it chose,
+//! and the tokens it used, so a reloaded window shows the same progress.
+//! `waiting` keeps a list on disk of the reviews that no run folder records
+//! yet, for the next launch: those that have not started and those still
+//! reading their document.
 
 use super::{
     acquire_run_slot, basename, is_pipeline_cancellation_error, prepare_batch_launch,
@@ -66,6 +68,8 @@ pub struct QueuedRun {
     pub pass_times: std::collections::BTreeMap<String, progress::PassTiming>,
     /// The reviewers the run chose, as it announced them.
     pub review_routing: Option<serde_json::Value>,
+    /// What its model calls have used so far.
+    pub usage: crate::models::CallUsage,
     /// Only present during a live PaddleOCR parse. A pause keeps its run slot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paddle_paused: Option<bool>,
@@ -144,10 +148,40 @@ impl Launch {
             secret_variables,
         }
     }
+
+    fn set_up(&self) -> SetUp {
+        match self {
+            Launch::Review(review) => {
+                let snapshot = &review.setup.snapshot;
+                SetUp {
+                    input_interpretation: review.input_interpretation.clone(),
+                    profile_id: snapshot.settings.active_profile.clone(),
+                    review_handoff_id: snapshot.review_handoff_id.clone(),
+                    run_id: None,
+                }
+            }
+            Launch::Rerun { run_id, .. } => SetUp {
+                run_id: Some(run_id.clone()),
+                ..Default::default()
+            },
+        }
+    }
+}
+
+/// What offering the review again needs beyond its row in the queue. A
+/// started review's `launch` belongs to its worker, so this is a copy.
+#[derive(Default)]
+struct SetUp {
+    input_interpretation: Option<String>,
+    profile_id: String,
+    review_handoff_id: Option<String>,
+    /// The earlier review a re-run repeats.
+    run_id: Option<String>,
 }
 
 struct Entry {
     info: QueuedRun,
+    set_up: SetUp,
     launch: Option<Launch>,
     /// Queued entries have no workers. Register a scope at admission so dropping
     /// a large waiting batch never scans the active-scope list per entry.
@@ -205,7 +239,7 @@ impl crate::emit::Events for QueuedRunEvents {
             }
             if matches!(
                 event,
-                "pipeline:stage" | "pipeline:pass" | "pipeline:routing"
+                "pipeline:stage" | "pipeline:pass" | "pipeline:routing" | "pipeline:usage"
             ) {
                 progress::note(&self.key, event, &payload);
             }
@@ -234,44 +268,53 @@ fn snapshot(queue: &Queue, limit: usize) -> RunQueueSnapshot {
     }
 }
 
-/// What the next launch needs to offer the waiting reviews again. Launch
-/// options, notes, and the settings snapshot stay in memory.
+/// What the next launch needs to offer these reviews again. Launch options,
+/// notes, and the settings snapshot stay in memory.
 fn waiting_reviews(queue: &Queue) -> Vec<waiting::WaitingReview> {
     waiting_rows(&queue.entries)
 }
 
+/// The reviews only the queue knows about. A started one stays until its folder
+/// exists, because Review history has nothing of it before that. One stopped by
+/// hand is done with, even while its worker is still ending.
 fn waiting_rows(entries: &[Entry]) -> Vec<waiting::WaitingReview> {
     entries
         .iter()
-        .filter(|entry| entry.info.status == QueuedRunStatus::Queued)
-        .filter_map(|entry| {
-            let mut waiting = waiting::WaitingReview {
-                key: entry.info.key.clone(),
-                title: entry.info.label.clone(),
-                input_path: entry.info.input_path.clone(),
-                input_interpretation: None,
-                profile_id: String::new(),
-                profile_name: entry.info.profile_name.clone(),
-                queued_at: entry.info.queued_at,
-                run_id: None,
-                review_handoff_id: None,
-            };
-            match entry.launch.as_ref()? {
-                Launch::Review(review) => {
-                    let snapshot = &review.setup.snapshot;
-                    waiting.input_interpretation = review.input_interpretation.clone();
-                    waiting.profile_id = snapshot.settings.active_profile.clone();
-                    waiting.review_handoff_id = snapshot.review_handoff_id.clone();
-                }
-                Launch::Rerun { run_id, .. } => waiting.run_id = Some(run_id.clone()),
-            }
-            Some(waiting)
+        .filter(|entry| match entry.info.status {
+            QueuedRunStatus::Queued => true,
+            QueuedRunStatus::Running => entry
+                .run
+                .as_ref()
+                .is_some_and(|run| run.scope().run_id().is_none() && !run.scope().is_cancelled()),
+            _ => false,
+        })
+        .map(|entry| waiting::WaitingReview {
+            key: entry.info.key.clone(),
+            title: entry.info.label.clone(),
+            input_path: entry.info.input_path.clone(),
+            input_interpretation: entry.set_up.input_interpretation.clone(),
+            profile_id: entry.set_up.profile_id.clone(),
+            profile_name: entry.info.profile_name.clone(),
+            queued_at: entry.info.queued_at,
+            run_id: entry.set_up.run_id.clone(),
+            review_handoff_id: entry.set_up.review_handoff_id.clone(),
+            started: entry.info.status == QueuedRunStatus::Running,
         })
         .collect()
 }
 
+/// Whether this queue started the run, rather than an automation or the
+/// command line.
+fn owns(queue: &Queue, scope: &std::sync::Arc<crate::run_scope::RunScope>) -> bool {
+    queue
+        .entries
+        .iter()
+        .filter_map(|entry| entry.run.as_ref())
+        .any(|run| std::sync::Arc::ptr_eq(run.scope(), scope))
+}
+
 fn publish() {
-    waiting::update(|| waiting_reviews(&lock_queue()));
+    waiting::update();
     // Read settings before taking the queue lock.
     let limit = concurrency_limit();
     let (bus, snapshot) = {
@@ -423,6 +466,7 @@ fn new_entry(
         plan,
         stages: Vec::new(),
         pass_times: Default::default(),
+        usage: Default::default(),
         review_routing: None,
         paddle_paused: None,
         waiting: None,
@@ -438,6 +482,7 @@ fn new_entry(
     };
     Entry {
         info,
+        set_up: launch.set_up(),
         launch: Some(launch),
         run: None,
         result: None,
@@ -653,7 +698,6 @@ pub(super) fn cancel(key: &str) -> Result<(), String> {
                 if let Some(run) = &entry.run {
                     run.scope().cancel();
                 }
-                return Ok(());
             }
             _ => return Ok(()),
         }

@@ -140,7 +140,7 @@ it("deletes a discovery from its details once confirmed, and closes them", async
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("deletes from a History row's right-click menu and shows why it could not", async () => {
+it("deletes from a History row’s right-click menu and shows why it could not", async () => {
   const user = await openHistory();
   const study = screen.getByRole("button", { name: /Mechanism study/ });
   const choose = async () => {
@@ -149,7 +149,7 @@ it("deletes from a History row's right-click menu and shows why it could not", a
     // An investigation's kept methods are offered to later ones.
     expect(mocks.confirm).toHaveBeenLastCalledWith(
       expect.stringContaining("methods you kept from it"),
-      expect.objectContaining({ title: "Delete Mechanism study?" }),
+      expect.objectContaining({ title: "Delete “Mechanism study”?" }),
     );
   };
   refusal = "A step is still stopping. Try again in a moment.";
@@ -170,12 +170,52 @@ it("deletes from a History row's right-click menu and shows why it could not", a
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("offers no delete for an automation that has not ended", async () => {
+it("offers a running automation’s controls on right-click, but no delete", async () => {
+  const conversation = vi.fn();
   const user = userEvent.setup();
-  render(<TasksPage />);
+  const read = {
+    id: "busy",
+    revision: 7,
+    name: "Weekly review",
+    state: "running",
+    scope: { sessionId: "chat" },
+  };
+  const base = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command, args) =>
+    command === "task_get" || command === "task_control"
+      ? read
+      : base(command, args),
+  );
+  render(<TasksPage onConversation={conversation} />);
   const running = await screen.findByRole("button", { name: /Weekly review/ });
-  await user.pointer({ keys: "[MouseRight]", target: running });
-  expect(screen.queryByRole("menu")).toBeNull();
+  const choose = async (name: string) => {
+    await user.pointer({ keys: "[MouseRight]", target: running });
+    const item = await screen.findByRole("menuitem", { name });
+    await waitFor(() => expect(item).toBeEnabled());
+    expect(
+      screen.getAllByRole("menuitem").map((entry) => entry.textContent),
+    ).toEqual(["Open", "Pause", "Stop", "Open conversation"]);
+    await user.click(item);
+  };
+  await choose("Open conversation");
+  expect(conversation).toHaveBeenCalledWith("chat");
+  await choose("Pause");
+  // The row knows neither the revision nor the scope, so the run is read first.
+  await waitFor(() =>
+    expect(calls("task_control")).toEqual([
+      ["task_control", { id: "busy", revision: 7, action: "pause" }],
+    ]),
+  );
+  mocks.confirm.mockResolvedValueOnce(false);
+  await choose("Stop");
+  expect(mocks.confirm).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ title: "Stop “Weekly review”?" }),
+  );
+  expect(calls("task_control")).toHaveLength(1);
+  expect(
+    screen.queryByRole("region", { name: "Automation details" }),
+  ).toBeNull();
 });
 
 it("closes the details of an automation deleted elsewhere", async () => {

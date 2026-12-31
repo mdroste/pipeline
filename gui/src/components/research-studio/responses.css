@@ -10,22 +10,6 @@
   min-height: 0;
   color: var(--ui-text);
 }
-.response-tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: var(--ui-space-2) var(--ui-space-3);
-  gap: var(--ui-space-1) var(--ui-space-3);
-  font-size: var(--ui-text-label);
-  border-bottom: 1px solid var(--ui-border);
-  --ui-control-height-sm: var(--ui-space-6);
-}
-.response-tools .ui-button {
-  padding: 0 var(--ui-space-2);
-  font-size: var(--ui-text-meta);
-  white-space: nowrap;
-}
 .response-matrix {
   --list-width: clamp(17rem, 37%, 23rem);
   position: relative;
@@ -72,20 +56,13 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.response-row:hover,
-.response-row[data-active] {
-  background: var(--ui-sunken);
-}
-.response-row[data-active] {
-  box-shadow: inset 2px 0 var(--ui-text);
-}
 .response-summary {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .response-editor {
   position: absolute;
@@ -109,9 +86,6 @@
 }
 .response-detail > * + * {
   margin-top: var(--ui-space-3);
-}
-.response-detail header {
-  --ui-control-height-sm: var(--ui-space-6);
 }
 .response-original {
   font-size: var(--ui-text-body);
@@ -141,14 +115,14 @@
     overflow: visible;
     border-bottom: 1px solid var(--ui-border);
   }
-  .response-row[data-active="initial"] {
+  .response-row[data-selected="initial"] {
     background: transparent;
     box-shadow: none;
   }
-  .response-row[data-active="initial"] + .response-editor {
+  .response-row[data-selected="initial"] + .response-editor {
     display: none;
   }
-  .response-row[data-active="true"] .response-summary {
+  .response-row[data-selected="true"] .response-summary {
     -webkit-line-clamp: 1;
   }
   .response-tools h2 {
@@ -164,7 +138,7 @@
     width: 100%;
     justify-content: flex-start;
   }
-  .response-tools > div > .ui-button:first-child:not(:last-child) {
+  .response-tools > div > :first-child:not(:last-child) {
     margin-right: auto;
   }
 }

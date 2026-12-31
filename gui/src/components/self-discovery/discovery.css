@@ -1,32 +1,18 @@
-.discovery-detail > details {
+/* A discovery's pane: only what the shared pane and page styles leave out. */
+.discovery-ideas,
+.discovery-papers {
+  margin-block: var(--ui-space-4);
+}
+/* An idea or a paper: a flat entry over a hairline. */
+.discovery-entry {
   padding: var(--ui-space-3) 0;
-  border-top: 1px solid var(--ui-border);
-}
-.discovery-builder details > label {
-  display: grid;
-  gap: var(--ui-space-1-5);
-  margin: var(--ui-space-3) 0;
-}
-.discovery-candidates {
-  display: grid;
-  gap: var(--ui-space-3);
-  margin: var(--ui-space-4) 0;
-}
-.discovery-candidate {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  padding: var(--ui-space-4);
-  margin: var(--ui-space-3) 0;
+  border-bottom: 1px solid var(--ui-border);
   overflow-wrap: anywhere;
 }
-.discovery-candidate h3,
-.discovery-candidate h4 {
-  margin-top: 0;
-}
 .discovery-review {
-  border-top: 1px solid var(--ui-border);
   margin-top: var(--ui-space-3);
   padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-border);
 }
 .discovery-selection {
   padding: var(--ui-space-3) 0;
@@ -40,35 +26,24 @@
   overflow: auto;
 }
 .discovery-paper {
-  border-top: 2px solid var(--ui-border);
-  padding-top: var(--ui-space-5);
-  scroll-margin-top: 1rem;
+  margin-top: var(--ui-space-5);
+  padding-block: var(--ui-space-3);
+  border-top: 1px solid var(--ui-border);
+  scroll-margin-top: var(--ui-space-4);
 }
-/* The reader scrolls inside a bounded pane, like the mission brief. */
+/* The reader scrolls inside a bounded pane, like the research brief. */
 .discovery-reader {
   height: 70vh;
   min-height: 21.875rem;
   overflow: hidden;
 }
-.discovery-detail summary {
-  cursor: pointer;
-}
-.discovery-detail .task-actions {
-  flex-wrap: wrap;
-}
-
 .discovery-activity {
   margin: var(--ui-space-4) 0;
-  padding: var(--ui-space-3) 0;
-  border-block: 1px solid var(--ui-border);
 }
 .discovery-clocks {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ui-space-2) var(--ui-space-6);
-}
-.discovery-clocks p {
-  margin: 0 0 var(--ui-space-3);
 }
 .discovery-agents {
   padding: 0;
@@ -81,11 +56,11 @@
   padding: var(--ui-space-1-5) 0;
 }
 .discovery-agents [data-state="running"] {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .discovery-feed {
   list-style: none;
-  max-height: 320px;
+  max-height: 20rem;
   overflow: auto;
   padding: 0;
 }

@@ -220,7 +220,7 @@ pub(super) fn gpu_server() -> Result<Option<GpuServer>, String> {
     let root = runtime_root()?;
     if path_present(&root) {
         return installed_runtime_at(&root).map(Some).map_err(|error|
-            format!("Graphics runtime failed verification: {error}. Repair Graphics card recognition in Settings → PDF extraction."));
+            format!("Graphics runtime failed verification: {error}. Repair Graphics card recognition in Settings → Reviews → PDF reading."));
     }
     Ok(crate::env::bundled_gpu_server().map(|path| GpuServer {
         path,

@@ -42,10 +42,8 @@ it("uses one default connection control and keeps other providers configurable",
   const provider = await screen.findByLabelText("Default provider");
   const connection = screen.getByLabelText("Default connection");
   expect(selectValue(connection)).toBe("claude-code-api");
-  expect(
-    screen.queryByLabelText("Anthropic connection"),
-  ).not.toBeInTheDocument();
-  expect(screen.getByLabelText("OpenAI connection")).toBeVisible();
+  expect(screen.queryByLabelText("Claude connection")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("ChatGPT connection")).toBeVisible();
 
   await user.click(
     screen.getByRole("button", { name: "Change default connection" }),
@@ -54,11 +52,11 @@ it("uses one default connection control and keeps other providers configurable",
   await user.click(screen.getByRole("button", { name: "Set up connection" }));
   expect(document.activeElement?.closest("#anthropic-provider")).not.toBeNull();
 
-  await chooseOption(user, provider, "OpenAI");
-  expect(screen.queryByLabelText("OpenAI connection")).not.toBeInTheDocument();
-  const other = screen.getByLabelText("Anthropic connection");
+  await chooseOption(user, provider, "ChatGPT");
+  expect(screen.queryByLabelText("ChatGPT connection")).not.toBeInTheDocument();
+  const other = screen.getByLabelText("Claude connection");
   expect(selectValue(other)).toBe("claude-code-api");
-  await chooseOption(user, other, /^Direct API · API key/);
+  await chooseOption(user, other, /^Anthropic API key/);
   expect(selectValue(provider)).toBe("codex");
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("save_settings", {
@@ -68,16 +66,16 @@ it("uses one default connection control and keeps other providers configurable",
       }),
     }),
   );
-  await chooseOption(user, provider, "Anthropic");
+  await chooseOption(user, provider, "Claude");
   expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
     "anthropic-api",
   );
-  expect(screen.getByLabelText("Claude API key")).toBeVisible();
+  expect(screen.getByLabelText("Anthropic API key")).toBeVisible();
 });
 
 it.each([
-  ["claude-code-api", "code_api", /^Claude Code · Console billing/],
-  ["anthropic-api", "api", /^Direct API · API key/],
+  ["claude-code-api", "code_api", /^Claude Code with Console billing/],
+  ["anthropic-api", "api", /^Anthropic API key/],
 ] as const)(
   "refreshes the catalog only after saving the %s connection",
   async (_id, mode, label) => {

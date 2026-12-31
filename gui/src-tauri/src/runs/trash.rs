@@ -149,9 +149,7 @@ pub(super) fn list_trashed_runs_in(
         if validate_run_id(&run_id).is_err() {
             continue;
         }
-        let deleted_at = trashed_at(trash, &run_id, now)
-            .with_timezone(&chrono::Local)
-            .to_rfc3339();
+        let deleted = trashed_at(trash, &run_id, now);
         let manifest = read_utf8_at_most(
             &entry.path().join("manifest.json"),
             MAX_MANIFEST_BYTES,
@@ -169,15 +167,18 @@ pub(super) fn list_trashed_runs_in(
             .and_then(|value| value.to_str())
             .unwrap_or("Report")
             .to_string();
-        entries.push(TrashedRun {
+        let run = TrashedRun {
             run_id,
-            deleted_at,
+            deleted_at: deleted.with_timezone(&chrono::Local).to_rfc3339(),
             title,
             input_name,
-        });
+        };
+        entries.push((deleted, run));
     }
-    entries.sort_by(|left, right| right.deleted_at.cmp(&left.deleted_at));
-    Ok(entries)
+    // By the moment itself: local times written out go back an hour when
+    // daylight saving ends.
+    entries.sort_by_key(|(deleted, _)| std::cmp::Reverse(*deleted));
+    Ok(entries.into_iter().map(|(_, run)| run).collect())
 }
 
 pub fn restore_trashed_run(run_id: &str) -> Result<(), String> {

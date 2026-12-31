@@ -139,7 +139,6 @@ describe("Console", () => {
     expect(screen.getByText("hello world")).toBeInTheDocument();
     expect(screen.getByText("WARNING: careful")).toBeInTheDocument();
     expect(screen.getByText("ERROR: boom")).toBeInTheDocument();
-    expect(screen.getByText("3 lines")).toBeInTheDocument();
   });
 
   it("uses theme-aware chrome and readable log colors", () => {
@@ -163,16 +162,13 @@ describe("Console", () => {
     );
     expect(screen.getByText("info line").parentElement).toHaveClass("text-ink");
     expect(screen.getByText("WARNING: careful").parentElement).toHaveClass(
-      "text-amber-600",
-      "dark:text-yellow-400",
+      "text-warning",
     );
     expect(screen.getByText("ERROR: boom").parentElement).toHaveClass(
-      "text-red-600",
-      "dark:text-red-400",
+      "text-danger",
     );
     expect(screen.getByText("[stderr] diagnostic").parentElement).toHaveClass(
-      "text-orange-600",
-      "dark:text-orange-400",
+      "text-warning",
     );
   });
 
@@ -190,7 +186,6 @@ describe("Console", () => {
     );
     expect(screen.queryByText("apple pie")).not.toBeInTheDocument();
     expect(screen.getByText("banana split")).toBeInTheDocument();
-    expect(screen.getByText("1 lines")).toBeInTheDocument();
   });
 
   it("filters to errors only via the level chip", async () => {
@@ -256,7 +251,6 @@ describe("Console", () => {
     ];
     render(<Console logs={logs} usage={EMPTY_USAGE} />);
 
-    expect(screen.getByText("651 lines")).toBeVisible();
     expect(screen.getByText(/Showing 600 of 651 matching lines/)).toBeVisible();
     expect(screen.queryByText("ERROR: earliest")).not.toBeInTheDocument();
     expect(screen.getByText("line 649")).toBeVisible();
@@ -443,7 +437,7 @@ describe("Console", () => {
       screen.queryByText("Transcribe the attached paper."),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Prompt/ }));
+    await user.click(screen.getByText("Prompt"));
     expect(screen.getByText("Return Markdown.")).toBeInTheDocument();
     expect(
       screen.getByText("Transcribe the attached paper."),
@@ -567,7 +561,7 @@ describe("Console", () => {
     await chooseCall(user, "Planning the review · Claude");
     let details = screen.getByRole("region", { name: "Request details" });
     expect(details).toHaveTextContent(
-      "Modelclaude-opus-5-5 · Claude Code's choice",
+      "Modelclaude-opus-5-5 · Claude Code’s choice",
     );
     expect(details).toHaveTextContent("EffortClaude Code default");
 
@@ -650,7 +644,7 @@ describe("Console", () => {
 
     await chooseCall(user, "Bounded request · Claude");
     expect(screen.getByText("Preview truncated")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /Prompt/ }));
+    await user.click(screen.getByText("Prompt"));
 
     expect(screen.getAllByText("Preview truncated")).toHaveLength(3);
     expect(screen.getByText("System prompt (24,000 characters)")).toBeVisible();
@@ -702,14 +696,19 @@ describe("Console", () => {
   });
 });
 
-it("uses the activity log's Times toggle and a named copy control", async () => {
+it("shows times from its View menu and names its copy control", async () => {
   const user = userEvent.setup();
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   render(<Console logs={[log("A line to copy")]} usage={EMPTY_USAGE} />);
-  const timestamps = screen.getByRole("button", { name: "Times" });
-  expect(timestamps).toHaveAttribute("aria-pressed", "false");
-  await user.click(timestamps);
-  expect(timestamps).toHaveAttribute("aria-pressed", "true");
+  const showTimes = async () => {
+    await user.click(screen.getByRole("button", { name: "View" }));
+    return screen.getByRole("menuitemradio", { name: "Show times" });
+  };
+  const item = await showTimes();
+  expect(item).toHaveAttribute("aria-checked", "false");
+  await user.click(item);
+  expect(await showTimes()).toHaveAttribute("aria-checked", "true");
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Copy this line" }));
   expect(copy).toHaveBeenCalledWith("A line to copy");
 });
@@ -723,5 +722,5 @@ it("says when nothing is logged and when a search matches no line", async () => 
     screen.getByRole("searchbox", { name: "Search activity" }),
     "zebra",
   );
-  expect(screen.getByText("No lines match.")).toBeVisible();
+  expect(screen.getByText("No matches.")).toBeVisible();
 });

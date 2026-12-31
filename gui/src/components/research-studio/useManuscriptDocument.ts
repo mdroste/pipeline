@@ -8,23 +8,29 @@ import {
   useLayoutEffect,
   useCallback,
 } from "react";
-import { manuscriptDraftStorage } from "../../lib/manuscriptDraftStorage";
+import {
+  legacyManuscriptDraft,
+  legacyManuscriptPaths,
+  manuscriptDraftStorage,
+} from "../../lib/manuscriptDraftStorage";
 import {
   listFileDraftPaths,
   readFileDraft,
   writeFileDraft,
   publishFileDraft,
   subscribeFileDrafts,
+  subscribeFileMoves,
   projectFileScope,
   removeFileDraft,
   type SharedFileDraft,
 } from "../../lib/sharedFileDrafts";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { movedPath } from "../../lib/fileTree";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import { useDraftFlush } from "../../hooks/useDraftFlush";
 import { studioClient } from "../../lib/studioClient";
 import type { EditorFile } from "../../lib/studioTypes";
 import { textBase64 } from "../../lib/textBase64";
-import { confirmDialog } from "../DialogService";
+import { confirmDiscard } from "../confirmDiscard";
 import {
   alreadyExists,
   askNewFilePath,
@@ -68,6 +74,8 @@ export function useManuscriptDocument({
   const [file, setFile] = useState<EditorFile | null>(null);
   const [draft, setDraft] = useState("");
   const [recoveredDraft, setRecoveredDraft] = useState<string | null>(null);
+  /** The file a recovered draft is stored under, which a rename leaves behind. */
+  const recoveredFile = useRef<EditorFile | null>(null);
   const draftOwner = useRef({});
   const pendingOpen = useRef<(() => void) | null>(null);
   const activeSubscription = useRef<(() => void) | null>(null);
@@ -97,7 +105,7 @@ export function useManuscriptDocument({
   const followDraft = useCallback(
     (copy: string | null) => {
       activeSubscription.current?.();
-      activeSubscription.current = subscribeFileDrafts(
+      const stopDrafts = subscribeFileDrafts(
         projectFileScope(workspaceId, copy),
         (value, source) => {
           const current = draftState.current.file;
@@ -123,6 +131,25 @@ export function useManuscriptDocument({
           if (next.file.hash !== current.hash) setFileState("current");
         },
       );
+      // Files renamed or moved the open file, and its draft with it.
+      const stopMoves = subscribeFileMoves(
+        projectFileScope(workspaceId, copy),
+        (from, to) => {
+          const { file: opened, draft: text } = draftState.current;
+          const target = opened && movedPath(opened.path, from, to);
+          if (!target || opened.checkpointId !== copy) return;
+          const file = { ...opened, path: target };
+          draftState.current = { file, draft: text };
+          setFile(file);
+          setPath(target);
+          setFileState((old) => (old === "missing" ? "current" : old));
+          setNotice((old) => (old === MISSING_FILE ? "" : old));
+        },
+      );
+      activeSubscription.current = () => {
+        stopDrafts();
+        stopMoves();
+      };
     },
     [workspaceId],
   );
@@ -225,14 +252,15 @@ export function useManuscriptDocument({
           draft: shared.draft,
         }
       : legacy;
-    setRecoveredDraft(
+    const recovered =
       shared &&
-        legacy?.file.path === next.path &&
-        legacy.file.checkpointId === next.checkpointId &&
-        legacy.draft !== shared.draft
-        ? legacy.draft
-        : null,
-    );
+      legacy?.file.path === next.path &&
+      legacy.file.checkpointId === next.checkpointId &&
+      legacy.draft !== shared.draft
+        ? legacy
+        : null;
+    recoveredFile.current = recovered?.file ?? null;
+    setRecoveredDraft(recovered?.draft ?? null);
     setPath(next.path);
     setCheckpoint(next.checkpointId ?? "");
     if (
@@ -285,7 +313,8 @@ export function useManuscriptDocument({
   const forgetDraft = () => {
     cached.current = null;
     try {
-      draftStorage.forget(file);
+      draftStorage.forget(recoveredFile.current ?? file);
+      recoveredFile.current = null;
     } catch {
       /* Current draft is still discarded. */
     }
@@ -305,17 +334,11 @@ export function useManuscriptDocument({
     const { file: opened, draft: confirmed } = draftState.current;
     if (
       !opened ||
-      !(await confirmDialog(
-        reload
-          ? `Reload ${opened.path} from the project and discard your unsaved draft?`
-          : fileState === "missing"
-            ? `Discard your unsaved draft of ${opened.path}? The file was moved or deleted, so this text can't be brought back.`
-            : `Discard your unsaved draft of ${opened.path}?`,
-        {
-          title: "Discard unsaved draft?",
-          confirmLabel: reload ? "Discard and reload" : "Discard changes",
-          destructive: true,
-        },
+      !(await confirmDiscard(
+        opened.path,
+        !reload && fileState === "missing"
+          ? "The file was moved or deleted, so this text can’t be brought back."
+          : undefined,
       ))
     )
       return;
@@ -502,9 +525,7 @@ export function useManuscriptDocument({
           .catch(() => null);
         if (!taken) {
           const { message } = (cause ?? {}) as { message?: unknown };
-          throw new Error(
-            `Couldn't save ${to}. ${workbenchErrorMessage({ message })}`,
-          );
+          throw new Error(couldnt(`save ${to}`, { message }));
         }
         // The file came back at its own path, so this is an ordinary save, which
         // never replaces a version the draft didn't start from.
@@ -532,14 +553,20 @@ export function useManuscriptDocument({
       await onRefresh();
     });
   };
-  /** Files here with a draft kept, so one whose file is gone can be reopened. */
+  /** Files here with a draft kept, so one whose file is gone can be reopened.
+   * Drafts made in Files are listed on the return from there. */
   const draftPaths = useMemo(() => {
     try {
-      return listFileDraftPaths(projectFileScope(workspaceId, checkpoint));
+      return [
+        ...listFileDraftPaths(projectFileScope(workspaceId, checkpoint)),
+        ...legacyManuscriptPaths(workspaceId, checkpoint).filter(
+          (kept) => legacyManuscriptDraft(workspaceId, checkpoint, kept).value,
+        ),
+      ];
     } catch {
       return [];
     }
-  }, [workspaceId, checkpoint, file?.path]);
+  }, [workspaceId, checkpoint, file?.path, reopened]);
   return {
     path,
     setPath,

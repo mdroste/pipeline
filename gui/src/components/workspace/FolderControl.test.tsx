@@ -76,7 +76,7 @@ describe("Works in", () => {
     expect(onSnapshot).toHaveBeenCalledOnce();
   });
 
-  it("says when the conversation's folder is not on this computer", async () => {
+  it("says when the conversation’s folder is not on this computer", async () => {
     const user = userEvent.setup();
     const opened = vi.fn();
     const off = appEvents.on("workspace-destination", opened);
@@ -109,10 +109,10 @@ describe("Works in", () => {
     });
   });
 
-  it("says why it can't move, and never tries a folder that isn't here", async () => {
+  it("says why it can’t move, and never tries a folder that isn’t here", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "workbench_project_folders") return three;
-      throw { message: "Accept or discard this conversation's changes first." };
+      throw { message: "Accept or discard this conversation’s changes first." };
     });
     const user = userEvent.setup();
     const onSnapshot = show();

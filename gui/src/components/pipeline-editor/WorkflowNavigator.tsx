@@ -1,6 +1,7 @@
 import "./WorkflowNavigator.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { stageOptions } from "./stageOptions";
+import { SCHEMAS_STAGE, stageOptions } from "./stageOptions";
+import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
@@ -10,19 +11,22 @@ import { Menu, MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { Icon } from "../../ui/icons";
 
+import { comboLabel } from "../app/shortcuts";
 import { lintCrossStepReferences } from "../../lib/workflowLint";
 import { stepSelection } from "../../lib/workflowOverview";
 import WorkflowWarnings from "./WorkflowWarnings";
 import { SchemaBrowser } from "./SchemaBrowser";
-import { confirmDialog } from "../DialogService";
+import { confirmDiscard } from "../confirmDiscard";
 import { forgetWorkflowDraft } from "../../lib/workflowDraftRecovery";
 import type { WorkflowEditor } from "./useWorkflowEditor";
 import type { ProfileOperations } from "./useProfileOperations";
 import type { WorkflowView } from "./useWorkflowView";
+
 /** The one action list for the open workflow: the header's "⋯" menu
  * and a right-click on the workflow's name show these items, in this order. */
-function DesignMenuItems({
+function WorkflowMenuItems({
   operations,
+  history,
   activeProfile,
   activeProfileName,
   stepSelected,
@@ -30,6 +34,7 @@ function DesignMenuItems({
   onOpenGallery,
 }: {
   operations: ProfileOperations;
+  history: WorkflowEditor["history"];
   activeProfile: string;
   activeProfileName: string;
   /** Whether a step is open, so it can be exported on its own. */
@@ -56,8 +61,24 @@ function DesignMenuItems({
     <MenuGroups
       groups={[
         [
+          <MenuItem
+            shortcut={comboLabel(["mod", "Z"])}
+            disabled={!history.canUndo || profileMutationPending}
+            onSelect={history.undo}
+          >
+            Undo
+          </MenuItem>,
+          <MenuItem
+            shortcut={comboLabel(["mod", "shift", "Z"])}
+            disabled={!history.canRedo || profileMutationPending}
+            onSelect={history.redo}
+          >
+            Redo
+          </MenuItem>,
+        ],
+        [
           <MenuItem disabled={profileMutationPending} onSelect={onSettings}>
-            Review settings
+            Workflow settings
           </MenuItem>,
           onOpenGallery && (
             <MenuItem onSelect={onOpenGallery}>Workflow gallery</MenuItem>
@@ -86,15 +107,15 @@ function DesignMenuItems({
           ),
         ],
         [
-          <MenuItem onSelect={handleImport}>Import</MenuItem>,
+          <MenuItem onSelect={handleImport}>Import…</MenuItem>,
           <MenuItem onSelect={handleExportItem} disabled={!stepSelected}>
-            Export selected step
+            Export selected step…
           </MenuItem>,
           <MenuItem onSelect={handleExportProfile}>
-            Export workflow &ldquo;{activeProfileName}&rdquo;
+            Export workflow &ldquo;{activeProfileName}&rdquo;…
           </MenuItem>,
           <MenuItem onSelect={handleExportBundle}>
-            Export all (workflows + settings)
+            Export all workflows and settings…
           </MenuItem>,
         ],
         [
@@ -104,7 +125,7 @@ function DesignMenuItems({
               disabled={profileMutationPending}
               danger
             >
-              Delete
+              Delete…
             </MenuItem>
           ),
         ],
@@ -141,13 +162,11 @@ export function WorkflowNavigator({
     editingStep,
     setEditing,
   } = editor;
-  const { undo, redo, canUndo, canRedo } = editor.history;
   const {
     profiles,
     saving,
     saved,
     profileMutationPending,
-    reviewProfile,
     usingForReview,
     handleUseForReview,
     handleSwitchProfile,
@@ -164,7 +183,7 @@ export function WorkflowNavigator({
   } = view;
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileTrigger = useRef<HTMLButtonElement>(null);
-  const designMenu = useContextMenu<string>();
+  const workflowMenu = useContextMenu<string>();
   const surface = useRef<HTMLDivElement>(null);
   const returnStage = useRef<string | null>(null);
   const schemas = navigatorView === "schemas" && editing !== null;
@@ -190,6 +209,11 @@ export function WorkflowNavigator({
     )?.focus();
   }, [overview]);
   function openStage(id: string) {
+    if (id === SCHEMAS_STAGE) {
+      if (!editingStep) setEditing("orientation");
+      setNavigatorView("schemas");
+      return;
+    }
     setNavigatorView("stage");
     setEditing(id);
   }
@@ -205,9 +229,10 @@ export function WorkflowNavigator({
   const activeBuiltin = Boolean(
     profiles.find((p) => p.id === activeProfile)?.builtin,
   );
-  const designItems = (
-    <DesignMenuItems
+  const workflowItems = (
+    <WorkflowMenuItems
       operations={operations}
+      history={editor.history}
       onSettings={() => openStage("pipeline_settings")}
       activeProfile={activeProfile}
       activeProfileName={activeProfileName}
@@ -216,28 +241,22 @@ export function WorkflowNavigator({
     />
   );
 
-  const inReview = reviewProfile === activeProfile;
-  const reviewName = reviewProfile
-    ? (profiles.find((p) => p.id === reviewProfile)?.name ?? reviewProfile)
-    : null;
+  const status = !schemaDraftValid
+    ? "Fix the invalid schema draft to save."
+    : activeBuiltin
+      ? ""
+      : dirty
+        ? "Unsaved changes"
+        : saved
+          ? "Saved"
+          : "";
   const leave = () =>
     void (async () => {
       if (leaveGuardedByShell) {
         onClose();
         return;
       }
-      if (
-        dirty &&
-        !(await confirmDialog(
-          "You have unsaved changes. Leave and discard them?",
-          {
-            title: "Discard unsaved changes?",
-            confirmLabel: "Discard and leave",
-            destructive: true,
-          },
-        ))
-      )
-        return;
+      if (dirty && !(await confirmDiscard("this workflow"))) return;
       forgetWorkflowDraft(activeProfile);
       onClose();
     })();
@@ -252,7 +271,7 @@ export function WorkflowNavigator({
             <div
               className="designer-review-name"
               aria-busy={profileMutationPending}
-              onContextMenu={designMenu.onContextMenu(activeProfile)}
+              onContextMenu={workflowMenu.onContextMenu(activeProfile)}
             >
               <Select
                 label="Workflow"
@@ -267,16 +286,6 @@ export function WorkflowNavigator({
                   badge: p.builtin ? "Built-in" : undefined,
                 }))}
               />
-              <div className="text-ui-meta text-ink-muted">
-                {activeBuiltin && (
-                  <span role="note">Changes save as a copy · </span>
-                )}
-                {inReview
-                  ? "New review uses this workflow"
-                  : reviewName
-                    ? `New review uses ${reviewName}`
-                    : "Not used by New review"}
-              </div>
               {showBack && (
                 <Button size="sm" variant="link" onClick={leave}>
                   Back to review
@@ -286,15 +295,17 @@ export function WorkflowNavigator({
           }
           action={
             <div className="designer-save">
-              {(!schemaDraftValid || (!activeBuiltin && (dirty || saved))) && (
-                <span role="status" className="text-ui-meta text-ink-muted">
-                  {!schemaDraftValid
-                    ? "Fix the invalid schema draft to save."
-                    : dirty
-                      ? editor.recoveryWarning
-                        ? "Unsaved changes."
-                        : "Unsaved draft is recoverable."
-                      : "Saved."}
+              {status && (
+                <span
+                  role="status"
+                  className={
+                    // The button already shows that a save went through.
+                    status === "Saved"
+                      ? "sr-only"
+                      : "text-ui-meta text-ink-muted"
+                  }
+                >
+                  {status}
                 </span>
               )}
               {!dirty && schemaDraftValid ? (
@@ -341,7 +352,7 @@ export function WorkflowNavigator({
                 aria-expanded={profileMenuOpen}
                 onClick={() => setProfileMenuOpen((open) => !open)}
               >
-                <Icon name="more" className="h-4 w-4" />
+                <Icon name="more" />
               </IconButton>
               <Menu
                 open={profileMenuOpen}
@@ -352,14 +363,14 @@ export function WorkflowNavigator({
                 align="end"
                 width={256}
               >
-                {designItems}
+                {workflowItems}
               </Menu>
             </div>
           }
         />
         {activeInvalid && (
           <Notice tone="warning" role="alert" className="designer-notice">
-            This saved workflow can't run until it is repaired. Fix it here and
+            This saved workflow can’t run until it is repaired. Fix it here and
             save, or export it to keep a copy. Reason: {activeInvalid}
           </Notice>
         )}
@@ -383,67 +394,48 @@ export function WorkflowNavigator({
                 Back to overview
               </Button>
             )}
-            {schemas ? (
+            <Select
+              label="Choose a stage"
+              placeholder="Choose a stage"
+              size="sm"
+              className="designer-stage-picker"
+              value={
+                schemas
+                  ? SCHEMAS_STAGE
+                  : editing === "pipeline_settings"
+                    ? ""
+                    : (editing ?? "")
+              }
+              options={stageOptions(config, editorMode === "advanced")}
+              onChange={openStage}
+            />
+            {schemas && (
               <Button size="sm" onClick={() => setNavigatorView("stage")}>
                 Edit stage
               </Button>
-            ) : (
-              <Select
-                label="Choose a stage"
-                placeholder="Choose a stage"
-                size="sm"
-                className="designer-stage-picker"
-                value={editing === "pipeline_settings" ? "" : (editing ?? "")}
-                options={stageOptions(config)}
-                onChange={openStage}
-              />
             )}
             <Button size="sm" onClick={() => setAddStepOpen(true)}>
-              + Add step
-            </Button>
-            {editorMode === "advanced" && !schemas && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  if (!editingStep) setEditing("orientation");
-                  setNavigatorView("schemas");
-                }}
-              >
-                Schemas
-              </Button>
-            )}
-          </div>
-          <div className="designer-secondary">
-            <div
-              className="ui-segmented"
-              role="group"
-              aria-label="Editor detail level"
-            >
-              {(["basic", "advanced"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  aria-pressed={editorMode === mode}
-                  onClick={() => {
-                    setEditorMode(mode);
-                    if (mode === "basic" && navigatorView === "schemas")
-                      setNavigatorView("stage");
-                  }}
-                >
-                  {mode === "basic" ? "Basic" : "Advanced"}
-                </button>
-              ))}
-            </div>
-            <Button size="sm" variant="link" onClick={undo} disabled={!canUndo}>
-              Undo
-            </Button>
-            <Button size="sm" variant="link" onClick={redo} disabled={!canRedo}>
-              Redo
+              <Icon name="plus" />
+              Add step
             </Button>
           </div>
+          <SegmentedControl
+            label="Editor detail level"
+            value={editorMode}
+            options={[
+              { value: "basic", label: "Basic" },
+              { value: "advanced", label: "Advanced" },
+            ]}
+            onChange={(mode) => {
+              setEditorMode(mode);
+              if (mode === "basic" && navigatorView === "schemas")
+                setNavigatorView("stage");
+            }}
+          />
         </div>
       </header>
-      <ContextMenu menu={designMenu} label="Workflow actions">
-        {designItems}
+      <ContextMenu menu={workflowMenu} label="Workflow actions">
+        {workflowItems}
       </ContextMenu>
       {schemas ? (
         <SchemaBrowser

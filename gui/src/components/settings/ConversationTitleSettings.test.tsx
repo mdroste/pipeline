@@ -26,7 +26,7 @@ it("shows the message of a structured save failure", async () => {
     }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Couldn’t save conversation titles: Missing",
+    "Couldn’t save conversation titles. Missing",
   );
 });
 

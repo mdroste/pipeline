@@ -690,6 +690,110 @@ fn interrupted_private_copy_update_resumes_after_the_files_land() {
     );
 }
 
+/// An edit of two files. `a.tex` is accepted, `paper.tex` changed in the folder
+/// since, and bringing that up to date stopped after its file landed.
+fn interrupted_after_accepting(f: &Fixture) -> (ProjectRecord, ProjectRecord, PathBuf) {
+    for path in ["a.tex", "paper.tex"] {
+        fs::write(f.root.join(path), "intro\n\nmethods\n\nresults\n").unwrap();
+    }
+    let c = copy(f, &["a.tex", "paper.tex"]);
+    let task = PathBuf::from(decode::<Checkpoint>(&c).unwrap().task_root);
+    for path in ["a.tex", "paper.tex"] {
+        fs::write(task.join(path), "INTRO\n\nmethods\n\nresults\n").unwrap();
+    }
+    let c = capture(f, &c);
+    let accepted = tasks::apply(&f.store, &f.ws, &c.id, vec!["a.tex".into()], c.revision).unwrap();
+    fs::write(f.root.join("paper.tex"), "intro\n\nmethods\n\nRESULTS\n").unwrap();
+    let c = reread(f, &c);
+    let connection = f.store.connection().unwrap();
+    connection.execute_batch("CREATE TRIGGER interrupt_update BEFORE DELETE ON project_copy_updates BEGIN SELECT RAISE(ABORT,'interrupted'); END;").unwrap();
+    assert!(tasks::bring_up_to_date(&f.store, &f.ws, &c.id, c.revision).is_err());
+    connection
+        .execute_batch("DROP TRIGGER interrupt_update")
+        .unwrap();
+    (c, accepted, task)
+}
+fn pending_updates(f: &Fixture) -> i64 {
+    f.store
+        .connection()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM project_copy_updates", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+#[test]
+fn an_interrupted_update_resumes_after_an_accepted_file_is_undone() {
+    let f = fixture();
+    let (c, accepted, task) = interrupted_after_accepting(&f);
+    mutation(
+        &f,
+        ProjectAction::Undo {
+            application_id: accepted.id,
+        },
+    );
+    let c = reread(&f, &c);
+    let update = bring_up_to_date(&f, &c);
+    assert_eq!(update["conflicts"], serde_json::json!([]));
+    assert_eq!(pending_updates(&f), 0);
+    prepare_backup(&f.store).unwrap();
+    let c = reread(&f, &c);
+    let merged = "INTRO\n\nmethods\n\nRESULTS\n";
+    assert_eq!(fs::read_to_string(task.join("paper.tex")).unwrap(), merged);
+    let both = vec!["a.tex".into(), "paper.tex".into()];
+    tasks::apply(&f.store, &f.ws, &c.id, both, c.revision).unwrap();
+    assert_eq!(
+        fs::read_to_string(f.root.join("a.tex")).unwrap(),
+        "INTRO\n\nmethods\n\nresults\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.join("paper.tex")).unwrap(),
+        merged
+    );
+}
+
+#[test]
+fn an_edit_whose_update_cannot_finish_can_still_be_discarded() {
+    for copy_is_gone in [false, true] {
+        let f = fixture();
+        let (c, _, task) = interrupted_after_accepting(&f);
+        // The update no longer matches the edit, and stopped with the file of the
+        // copy set aside and nothing in its place.
+        let connection = f.store.connection().unwrap();
+        connection
+            .execute("UPDATE project_copy_updates SET revision=revision-1", [])
+            .unwrap();
+        let claim: String = connection
+            .query_row(
+                "SELECT json_extract(files_json,'$[0].claim') FROM project_copy_updates",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let set_aside = task.join(format!(".pipeline-apply-{claim}"));
+        fs::rename(task.join("paper.tex"), &set_aside).unwrap();
+        if copy_is_gone {
+            fs::remove_dir_all(&task).unwrap();
+        }
+        let refused = tasks::bring_up_to_date(&f.store, &f.ws, &c.id, c.revision).err();
+        assert!(refused.unwrap().message.contains("Discard the edit"));
+        assert!(prepare_backup(&f.store).is_err());
+
+        let discarded = mutation(
+            &f,
+            ProjectAction::Reject {
+                checkpoint_id: c.id.clone(),
+            },
+        );
+        assert_eq!(discarded.body["state"], "rejected");
+        assert_eq!(pending_updates(&f), 0);
+        assert!(!set_aside.exists());
+        assert_eq!(task.join("paper.tex").exists(), !copy_is_gone);
+        prepare_backup(&f.store).unwrap();
+    }
+}
+
 #[test]
 fn a_second_file_failure_can_resume_after_reopening_the_private_copy() {
     let f = fixture();

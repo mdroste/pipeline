@@ -24,17 +24,13 @@ import "./ScheduleCard.css";
 function ScheduleMenuItems({
   schedule,
   busy,
-  showRuns,
   onRunNow,
-  onPastRuns,
   onUseConversation,
   onDelete,
 }: {
   schedule: Schedule;
   busy: boolean;
-  showRuns: boolean;
   onRunNow: () => void;
-  onPastRuns: () => void;
   onUseConversation: () => void;
   onDelete: () => void;
 }) {
@@ -52,9 +48,6 @@ function ScheduleMenuItems({
             onSelect={onRunNow}
           >
             Run now
-          </MenuItem>,
-          <MenuItem onSelect={onPastRuns}>
-            {showRuns ? "Hide past runs" : "Past runs"}
           </MenuItem>,
         ],
         [
@@ -117,7 +110,7 @@ export default function ScheduleCard({
     const confirmed = await confirmDialog(
       "No further runs will start. Past runs stay in History, and a run in progress keeps going.",
       {
-        title: `Delete ${schedule.name}?`,
+        title: `Delete “${schedule.name}”?`,
         confirmLabel: "Delete schedule",
         cancelLabel: "Keep schedule",
         destructive: true,
@@ -155,15 +148,21 @@ export default function ScheduleCard({
     }
   };
   const last = schedule.lastRun;
-  const toggleRuns = () => setShowRuns((visible) => !visible);
+  // The one way to its past runs. The run that holds it back is named above.
+  const runsLabel =
+    held && (!last || last.id === held.id)
+      ? "Past runs"
+      : last
+        ? `Last run ${scheduledTime(last.updatedAt, zone)} · ${stateLabel(last.state)}`
+        : schedule.blockingRun
+          ? `Last run · ${stateLabel(schedule.blockingRun.state)}`
+          : null;
   const menu = useContextMenu<Schedule>();
   const items = (
     <ScheduleMenuItems
       schedule={schedule}
       busy={busy}
-      showRuns={showRuns}
       onRunNow={runNow}
-      onPastRuns={toggleRuns}
       onUseConversation={() => void update(schedule.enabled, true)}
       onDelete={() => void remove()}
     />
@@ -221,26 +220,24 @@ export default function ScheduleCard({
                 Open previous run
               </Button>
             )}
-            {last && last.id !== held?.id && (
+            {runsLabel ? (
               <Button
                 className="schedule-last"
                 size="sm"
                 align="start"
                 variant="quiet"
                 aria-expanded={showRuns}
-                tooltip={`${showRuns ? "Hide" : "Show"} past runs · ${occurrenceTime(last.updatedAt, zone)}`}
-                onClick={toggleRuns}
+                tooltip={
+                  last
+                    ? `${showRuns ? "Hide" : "Show"} past runs · ${occurrenceTime(last.updatedAt, zone)}`
+                    : undefined
+                }
+                onClick={() => setShowRuns((visible) => !visible)}
               >
-                Last run {scheduledTime(last.updatedAt, zone)} ·{" "}
-                {stateLabel(last.state)}
+                {runsLabel}
               </Button>
-            )}
-            {!last && !held && (
-              <span className="schedule-meta">
-                {schedule.blockingRun
-                  ? `Last run · ${stateLabel(schedule.blockingRun.state)}`
-                  : "No runs yet"}
-              </span>
+            ) : (
+              <span className="schedule-meta">No runs yet</span>
             )}
           </div>
           <div className="schedule-actions">

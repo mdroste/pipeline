@@ -50,7 +50,7 @@ pub(super) fn update_project_issue_in(
 fn ensure_unchanged(issue: &ProjectIssue, expected_updated: Option<&str>) -> Result<(), String> {
     if expected_updated.is_some_and(|previous| previous != issue.updated) {
         return Err(
-            "This finding changed elsewhere. Reload reviews before editing it again.".into(),
+            "This finding changed elsewhere. Reload the findings before editing it again.".into(),
         );
     }
     Ok(())

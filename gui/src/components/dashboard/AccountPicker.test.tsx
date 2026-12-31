@@ -8,12 +8,15 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConnectionSettings } from "./Sources";
+import DialogService from "../DialogService";
+import { standInForDialogs } from "../../test/dialogElement";
 import { googleEvents } from "./googleEvents";
 const invoke = vi.hoisted(() => vi.fn());
 const open = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open }));
+standInForDialogs();
 afterEach(cleanup);
 
 it("keeps a private repository credential out of save, refresh, rendered settings and local storage", async () => {
@@ -53,7 +56,11 @@ it("keeps a private repository credential out of save, refresh, rendered setting
     }
     throw Error(cmd);
   });
-  render(<ConnectionSettings />);
+  render(
+    <DialogService>
+      <ConnectionSettings />
+    </DialogService>,
+  );
   await user.click(
     await screen.findByRole("combobox", { name: "Connection method" }),
   );
@@ -75,7 +82,7 @@ it("keeps a private repository credential out of save, refresh, rendered setting
     }),
   });
   expect(invoke).toHaveBeenCalledWith("dashboard_feed", { id: "private" });
-  expect(await screen.findByText(/@reader.*Private/)).toBeVisible();
+  expect(await screen.findByText(/@reader/)).toBeVisible();
   expect(document.body.innerHTML + JSON.stringify(localStorage)).not.toContain(
     token,
   );
@@ -85,9 +92,10 @@ it("keeps a private repository credential out of save, refresh, rendered setting
     ),
   ).not.toContain(token);
   await click("Manage");
+  expect(screen.getByText(/Private/)).toBeVisible();
   expect(screen.queryByLabelText("Replace link")).toBeNull();
   await click("Disconnect");
-  await click("Confirm disconnect");
+  await click("Disconnect source");
 });
 
 it("opens provider consent and cancels the pending login when switching methods", async () => {

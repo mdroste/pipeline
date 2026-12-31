@@ -183,7 +183,7 @@ it("reads a paragraph from the project picked for the report", async () => {
   expect(found.loadSource).toBeDefined();
   await user.click(screen.getByRole("button", { name: "Using schools.tex…" }));
   await user.click(
-    await screen.findByRole("button", { name: "Don't use LaTeX" }),
+    await screen.findByRole("button", { name: "Don’t use LaTeX" }),
   );
   expect(found.loadSource).toBeUndefined();
   expect(savedPaper("run-1")).toBeNull();
@@ -307,7 +307,7 @@ it("asks for the project when nothing says which, and goes on from the answer", 
   });
 });
 
-it("says when the paragraph isn't in the paper, and offers another", async () => {
+it("says when the paragraph isn’t in the paper, and offers another", async () => {
   render(<Report />);
   source = {
     root: "draft/schools.tex",
@@ -385,30 +385,37 @@ it.each([
   expect(notify).not.toHaveBeenCalled();
 });
 
-it("lets a return from Files pick another paper for the same paragraph", async () => {
-  const user = userEvent.setup();
-  render(<Report chooseFor="P2" file="/work/schools/schools.tex" />);
-  const dialog = await screen.findByRole("dialog");
-  await user.click(
-    await within(dialog).findByRole("combobox", { name: /Paper/ }),
-  );
-  await user.click(
-    await screen.findByRole("option", { name: "old/schools.tex" }),
-  );
-  const usePaper = within(dialog).getByRole("button", {
-    name: "Use this LaTeX",
-  });
-  await vi.waitFor(() => expect(usePaper).toBeEnabled());
-  await user.click(usePaper);
-  await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
-  expect(invoke).toHaveBeenLastCalledWith("workbench_review_edit_source", {
-    workspaceId: "p2",
-    runId: "run-1",
-    edit: "P2",
-    root: "old/schools.tex",
-  });
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
+it.each([
+  ["paragraph", "P2"],
+  // All there is to open in a paragraph that doesn't read as AI.
+  ["sentence", "M1"],
+])(
+  "lets a return from Files pick another paper for the same %s",
+  async (_, edit) => {
+    const user = userEvent.setup();
+    render(<Report chooseFor={edit} file="/work/schools/schools.tex" />);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("combobox", { name: /Paper/ }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "old/schools.tex" }),
+    );
+    const usePaper = within(dialog).getByRole("button", {
+      name: "Use this LaTeX",
+    });
+    await vi.waitFor(() => expect(usePaper).toBeEnabled());
+    await user.click(usePaper);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(invoke).toHaveBeenLastCalledWith("workbench_review_edit_source", {
+      workspaceId: "p2",
+      runId: "run-1",
+      edit,
+      root: "old/schools.tex",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
 
 it("ignores a location returned after leaving the report", async () => {
   localStorage.setItem(

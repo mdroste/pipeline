@@ -1,5 +1,5 @@
 // Document details, from the More menu or Choose source: a document's name,
-// type and pin, and the working source file its Edit source opens. Saving
+// type and pin, and the source file its Open source in Files opens. Saving
 // details never creates a new document or version.
 import { useId, useState } from "react";
 import {
@@ -103,7 +103,7 @@ export default function DocumentDetails({
           }}
         >
           <TextField
-            label="Working source"
+            label="Source file"
             data-autofocus={focusSource || undefined}
             list={sourceList}
             placeholder={inferred ?? "Project-relative source path"}

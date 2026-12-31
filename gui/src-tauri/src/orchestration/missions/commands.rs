@@ -203,10 +203,29 @@ pub async fn mission_control(
     action: String,
 ) -> Result<Mission> {
     let coordinator = super::super::manager(app).await?;
+    control(&coordinator, id, revision, action).await
+}
+
+pub(super) async fn control(
+    coordinator: &Coordinator,
+    id: String,
+    revision: i64,
+    action: String,
+) -> Result<Mission> {
     let _gate = coordinator.gate.lock().await;
     let mut m = coordinator.db(move |s| storage::get(&s, &id)).await?;
     if m.revision != revision {
-        return Err("This research automation changed; reload before continuing".into());
+        // An action can finish while the researcher reads the Stop confirmation.
+        // Stop and Pause mean the same for the automation as it is now, and one
+        // that has already ended or stopped moving is only shown again.
+        let applies = match action.as_str() {
+            "stop" => !m.terminal() && m.state != "stopping",
+            "pause" => matches!(m.state.as_str(), "queued" | "running" | "waiting"),
+            _ => return Err("This research automation changed; reload before continuing".into()),
+        };
+        if !applies {
+            return Ok(m);
+        }
     }
     let mut previous = m.state.clone();
     match action.as_str() {
@@ -243,7 +262,7 @@ pub async fn mission_control(
             m.due_at = m.active_child.as_ref().map(|_| now() + 2);
         }
         "resume" if m.state == "paused" => {
-            resume(&coordinator, &mut m).await?;
+            resume(coordinator, &mut m).await?;
             // Going back to a wait the researcher already knows about is no news.
             if m.state == "waiting" {
                 previous = m.state.clone();
@@ -261,7 +280,7 @@ pub async fn mission_control(
             m.reason =
                 "Stopped by you; completed work and unresolved outcomes remain available".into();
             end_owner(
-                &coordinator,
+                coordinator,
                 Owner {
                     state: &mut m.state,
                     stop_outcome: &mut m.stop_outcome,
@@ -274,14 +293,14 @@ pub async fn mission_control(
             .await?;
         }
         "reconcile" if m.state == "attention" && m.active_child.is_some() => {
-            reconcile(&coordinator, &mut m).await?;
+            reconcile(coordinator, &mut m).await?;
         }
-        "retry" if m.state == "attention" => retry(&coordinator, &mut m).await?,
-        "reconsider" if m.state == "attention" => reconsider(&coordinator, &mut m).await?,
+        "retry" if m.state == "attention" => retry(coordinator, &mut m).await?,
+        "reconsider" if m.state == "attention" => reconsider(coordinator, &mut m).await?,
         _ => return Err("This action is unavailable in the automation's current state".into()),
     }
-    save(&coordinator, &mut m, &action).await?;
-    notify(&coordinator, &m, &previous);
+    save(coordinator, &mut m, &action).await?;
+    notify(coordinator, &m, &previous);
     Ok(m)
 }
 
@@ -336,7 +355,7 @@ pub(super) async fn reconcile(coordinator: &Coordinator, m: &mut Mission) -> Res
         .values()
         .any(|r| r.state == "unknown")
     {
-        return Err("No saved result was found for this step. Inspect the action, then choose Retry interrupted action.".into());
+        return Err("No saved result was found for this step. Open the interrupted action to check it, then choose Retry interrupted action.".into());
     }
     child.state = "queued".into();
     child.due_at = Some(now());

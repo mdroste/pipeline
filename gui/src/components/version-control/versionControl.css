@@ -15,30 +15,12 @@
   flex-shrink: 0;
 }
 .vc-branch {
-  display: inline-flex;
-  min-width: 0;
   max-width: min(100%, 20rem);
-  min-height: var(--ui-control-height-sm);
-  align-items: center;
-  gap: var(--ui-space-1-5);
-  padding: var(--ui-space-1) var(--ui-space-2);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
 }
-.vc-branch:hover:not(:disabled) {
-  border-color: var(--ui-border-strong);
-}
-.vc-branch-label,
 .vc-remote,
 .vc-checked {
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-}
-.vc-branch-name {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .vc-branch-list {
   max-height: 17.5rem;
@@ -53,26 +35,15 @@
 .vc-checked {
   white-space: nowrap;
 }
+/* A row's ⋯ shows on the row under the pointer, the current row and focus. */
 .vc-row-more {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  width: 1.5rem;
-  height: 1.5rem;
-  flex-shrink: 0;
   opacity: 0;
 }
 .vc-file:hover .vc-row-more,
-.vc-file.is-selected .vc-row-more,
+.vc-file[data-selected] .vc-row-more,
 .vc-row-more:focus-visible,
 .vc-row-more[aria-expanded="true"] {
   opacity: 1;
-}
-.vc-row-more:hover {
-  background: var(--ui-sunken);
-  color: var(--ui-text);
 }
 /* A failed action or an unfinished merge, inside the page under its bar. */
 .vc-notice {
@@ -134,17 +105,6 @@
   gap: var(--ui-space-1-5);
   padding: 0 var(--ui-space-2) 0 var(--ui-space-3);
 }
-.vc-file:hover,
-.vc-commit-row:hover,
-.vc-commit-files .vc-file-open:hover {
-  background: var(--ui-sunken);
-}
-.vc-file.is-selected,
-.vc-commit-row.is-selected,
-.vc-commit-files .vc-file-open.is-selected {
-  background: var(--ui-sunken);
-  box-shadow: inset 2px 0 0 var(--ui-action);
-}
 .vc-file-open {
   display: flex;
   min-width: 0;
@@ -163,21 +123,11 @@
   justify-content: center;
   border-radius: var(--ui-radius-xs);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-muted);
 }
-.vc-status.is-added,
-.vc-status.is-untracked {
-  color: var(--ui-action);
-}
-.vc-status.is-deleted,
 .vc-status.is-conflicted {
   color: var(--ui-danger);
-}
-.vc-status.is-modified,
-.vc-status.is-renamed,
-.vc-status.is-copied {
-  color: var(--ui-warning);
 }
 .vc-file-name {
   display: flex;
@@ -213,10 +163,8 @@
   flex-direction: column;
   gap: var(--ui-space-2);
 }
-.vc-identity p {
-  margin: 0;
-  color: var(--ui-muted);
-  line-height: var(--ui-leading-snug);
+.vc-identity h3 {
+  font-weight: var(--ui-weight-semibold);
 }
 .vc-held p {
   margin: 0 0 var(--ui-space-1-5);
@@ -258,7 +206,7 @@
 .vc-commit-head h2 {
   overflow: hidden;
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -294,50 +242,6 @@
   padding: var(--ui-space-6) var(--ui-space-5);
   color: var(--ui-muted);
   line-height: var(--ui-leading-normal);
-}
-.vc-diff-table {
-  font-family: var(--ui-font-mono);
-  font-size: var(--ui-text-meta);
-  line-height: var(--ui-leading-normal);
-}
-.vc-diff-row {
-  display: grid;
-  grid-template-columns: 3rem 3rem 1.125rem minmax(0, 1fr);
-}
-.vc-diff-number {
-  padding-right: var(--ui-space-2);
-  color: var(--ui-muted);
-  text-align: right;
-  user-select: none;
-}
-.vc-diff-mark {
-  color: var(--ui-muted);
-  text-align: center;
-  user-select: none;
-}
-/* Manuscript paragraphs are single long lines, so changes wrap to be read. */
-.vc-diff-text {
-  min-width: 0;
-  padding-right: var(--ui-space-5);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.vc-diff-row.is-add {
-  background: color-mix(in srgb, var(--ui-success) 13%, transparent);
-}
-.vc-diff-row.is-del {
-  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
-}
-.vc-diff-row.is-hunk {
-  background: var(--ui-sunken);
-  color: var(--ui-muted);
-}
-.vc-diff-row.is-hunk .vc-diff-text {
-  min-height: 1.55em;
-}
-.vc-diff-row.is-note {
-  color: var(--ui-muted);
-  font-style: italic;
 }
 .vc-commit-row {
   display: flex;

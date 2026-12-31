@@ -1,4 +1,6 @@
 import ModelPicker from "../ModelPicker";
+import ThinkingSelect from "../ThinkingSelect";
+import Field from "../../ui/Field";
 import Select from "../../ui/Select";
 import { providerFamilies } from "../../lib/connections";
 import {
@@ -17,12 +19,7 @@ import {
   withoutDefaultModel,
 } from "../../lib/modelChoice";
 import { SectionHeader, selectClass } from "./controls";
-import {
-  ModelConnectionField,
-  SETTINGS_PROVIDERS,
-} from "./ModelConnectionSettings";
-
-const labelClass = "flex min-w-0 flex-col gap-1 text-xs text-ink-muted";
+import { ModelConnectionField } from "./ModelConnectionSettings";
 
 /**
  * One provider, model, and thinking level for Reviews and new conversations.
@@ -30,14 +27,12 @@ const labelClass = "flex min-w-0 flex-col gap-1 text-xs text-ink-muted";
  * it never moves one that has already started.
  */
 export default function DefaultModelSettings({
-  comparison = false,
   settings,
   setSettings,
   catalogs,
   catalogBlocked,
   dependencies,
 }: {
-  comparison?: boolean;
   settings: Settings;
   setSettings: (s: Settings) => void;
   catalogs: Record<string, ModelCatalog>;
@@ -67,28 +62,28 @@ export default function DefaultModelSettings({
   return (
     <>
       <SectionHeader
-        title={comparison ? "Comparison model" : "Default model"}
-        description={
-          comparison ? undefined : "Used for reviews and new conversations."
-        }
+        title="Default model"
+        description="Used for reviews and new conversations."
       />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
-        <label className={labelClass}>
-          Provider
-          <Select
-            label="Default provider"
-            className={selectClass}
-            placeholder="Choose a provider"
-            value={chosen ? provider : ""}
-            onChange={(next) =>
-              setSettings(withDefaultProvider(settings, next as Provider))
-            }
-            options={providerFamilies.map(({ id }) => ({
-              value: id,
-              label: SETTINGS_PROVIDERS[id].label,
-            }))}
-          />
-        </label>
+        <Field label="Provider">
+          {(field) => (
+            <Select
+              id={field.id}
+              label="Default provider"
+              className={selectClass}
+              placeholder="Choose a provider"
+              value={chosen ? provider : ""}
+              onChange={(next) =>
+                setSettings(withDefaultProvider(settings, next as Provider))
+              }
+              options={providerFamilies.map(({ id, label }) => ({
+                value: id,
+                label,
+              }))}
+            />
+          )}
+        </Field>
         {chosen && (
           <ModelConnectionField
             provider={provider as Provider}
@@ -101,34 +96,33 @@ export default function DefaultModelSettings({
         )}
       </div>
       <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
-        <label className={labelClass}>
-          Model
-          <ModelPicker
-            label="Default model"
-            value={model}
-            catalog={catalog}
-            disabled={!chosen}
-            onChange={chooseModel}
-            automaticLabel={
-              local
-                ? "Automatic"
-                : unsetModelOption(providerDefaults, provider, catalog)
-            }
-          />
-        </label>
-        <label className={labelClass}>
-          Thinking
-          <Select
-            label="Default thinking"
-            className={selectClass}
-            value={settings.default_effort ?? ""}
-            disabled={!chosen || !supported.length}
-            onChange={(effort) =>
-              setSettings({ ...settings, default_effort: effort })
-            }
-            options={[
-              {
-                value: "",
+        <Field label="Model">
+          {(field) => (
+            <ModelPicker
+              id={field.id}
+              label="Default model"
+              value={model}
+              catalog={catalog}
+              disabled={!chosen}
+              onChange={chooseModel}
+              automaticLabel={
+                local
+                  ? "Automatic"
+                  : unsetModelOption(providerDefaults, provider, catalog)
+              }
+            />
+          )}
+        </Field>
+        <Field label="Thinking">
+          {(field) => (
+            <ThinkingSelect
+              id={field.id}
+              label="Default thinking"
+              className={selectClass}
+              value={settings.default_effort ?? ""}
+              levels={supported}
+              loaded={!!catalog}
+              unset={{
                 label: unsetEffortOption(
                   providerDefaults,
                   provider,
@@ -141,16 +135,16 @@ export default function DefaultModelSettings({
                   catalog,
                   model ? { mode: "pinned", model } : undefined,
                 ),
-              },
-              ...supported.map((effort) => ({
-                value: effort,
-                label: effort.charAt(0).toUpperCase() + effort.slice(1),
-              })),
-            ]}
-          />
-        </label>
+              }}
+              disabled={!chosen || !supported.length}
+              onChange={(effort) =>
+                setSettings({ ...settings, default_effort: effort })
+              }
+            />
+          )}
+        </Field>
       </div>
-      {!chosen ? (
+      {!chosen && (
         <p className="settings-row-description mt-2">
           {provider === "codex"
             ? "Until you choose, reviews and new conversations use ChatGPT."
@@ -158,12 +152,6 @@ export default function DefaultModelSettings({
                 PROVIDER_LABELS[provider as Provider] ?? provider
               } and new conversations start on ChatGPT.`}
         </p>
-      ) : (
-        !model && (
-          <p className="settings-row-description mt-2">
-            Choose a model to set a thinking level.
-          </p>
-        )
       )}
     </>
   );

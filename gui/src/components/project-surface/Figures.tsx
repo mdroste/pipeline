@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { scriptClient } from "../../lib/scriptClient";
 import { dateTimeLabel } from "../../lib/time";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import Button from "../../ui/Button";
 import Dialog from "../../ui/Dialog";
@@ -91,11 +91,7 @@ function Panel({ figure, large }: { figure: Figure; large: boolean }) {
           onClick={() =>
             void scriptClient
               .export(figure.name, data)
-              .catch((e) =>
-                setError(
-                  "Couldn't export the copy. " + workbenchErrorMessage(e),
-                ),
-              )
+              .catch((e) => setError(couldnt("export the copy", e)))
           }
         >
           Export copy…
@@ -118,7 +114,7 @@ function Panel({ figure, large }: { figure: Figure; large: boolean }) {
         <Spinner inline label="Loading plot…" />
       ) : (
         <div
-          className="flex min-w-0 flex-col overflow-hidden rounded border border-line"
+          className="flex min-w-0 flex-col overflow-hidden rounded-ui-xs border border-line"
           style={{ height: large ? "70vh" : "clamp(10rem, 26vh, 20rem)" }}
         >
           <Suspense fallback={<Spinner label="Opening preview…" />}>

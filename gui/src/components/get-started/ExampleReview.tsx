@@ -236,7 +236,7 @@ export default function ExampleReview({
           onEditAuthorNote={() => goTo(S.instructions)}
           plan={SAMPLE_PLAN}
           config={SAMPLE_CONFIG}
-          designName={SAMPLE_DESIGN_NAME}
+          workflowName={SAMPLE_DESIGN_NAME}
           inputPath={SAMPLE_PATH}
           onCancel={() => goTo(S.previewAction)}
           onRun={() => goTo(S.running)}
@@ -255,7 +255,7 @@ export default function ExampleReview({
       />
       {complete && (
         <span className="sr-only">
-          Tutorial complete. Explore the report and its sources. Exports are off
+          Example complete. Explore the report and its sources. Exports are off
           in this example.
         </span>
       )}

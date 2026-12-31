@@ -13,7 +13,8 @@
 //!   sentence has the words that show it. In the workflow of release 1.8.4,
 //!   where searches list sentences, it joins the marks they put on one.
 //! - `versions` drops a version that loses a number or a reference, repeats
-//!   the habit it was meant to remove, or cites a source that isn't there.
+//!   the habit it was meant to remove, or cites a source that isn't there. It
+//!   also notes the marks no writer answered for.
 //! - `report` publishes the marks with the versions that kept the meaning.
 //!
 //! Every step reads the same document text, so a paragraph's number means the
@@ -34,7 +35,7 @@ pub(crate) mod schemas;
 mod verdicts;
 mod versions;
 
-pub(super) use product::from_outputs;
+pub(super) use product::{from_outputs, say_what_was_checked};
 
 use crate::pipeline::analyzers::prose::passages::{self, Passage};
 use crate::pipeline::analyzers::UpstreamReport;
@@ -81,6 +82,10 @@ struct Mark {
     versions: Vec<Version>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     question: String,
+    /// No writer answered for it, so an empty `versions` doesn't mean that none
+    /// was good enough. The step that reads the writers' answers sets it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unwritten: bool,
 }
 
 /// A version the host accepted, before its meaning is checked.

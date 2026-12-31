@@ -1,13 +1,16 @@
 /**
  * Records shown to researchers in automation detail panes. RecordView reads a
  * stored record (evidence, a round, a challenge) as nested lists with plain
- * labels instead of JSON. TechnicalDetails is the one closed disclosure at
+ * labels instead of JSON. TechnicalDetails is the one closed fold at
  * the bottom of a pane for identifiers and raw records, with Copy diagnostic;
  * the rest of a pane never shows IDs, operation names or JSON.
  */
 import { useState, type ReactNode } from "react";
-import Button from "../../ui/Button";
+import { copyToClipboard } from "../../lib/clipboard";
 import type { Json } from "../../lib/taskTypes";
+import Button from "../../ui/Button";
+import { Fact, Facts } from "../../ui/Facts";
+import Fold from "../../ui/Fold";
 
 /** "testedDomain" and "tested_domain" read as "Tested domain". */
 function label(key: string) {
@@ -29,11 +32,11 @@ export function RecordView({
   depth?: number;
 }): ReactNode {
   if (value === null || value === undefined || value === "")
-    return <span className="task-muted">None</span>;
+    return <span className="ui-muted">None</span>;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value !== "object") return String(value);
   if (depth >= MAX_DEPTH)
-    return <span className="task-muted">More in Technical details</span>;
+    return <span className="ui-muted">More in Technical details</span>;
   if (Array.isArray(value))
     return value.length ? (
       <ol className="task-record-list">
@@ -44,22 +47,19 @@ export function RecordView({
         ))}
       </ol>
     ) : (
-      <span className="task-muted">None</span>
+      <span className="ui-muted">None</span>
     );
   const entries = Object.entries(value);
   return entries.length ? (
-    <dl className="task-record">
+    <Facts className="whitespace-pre-wrap">
       {entries.map(([key, item]) => (
-        <div key={key}>
-          <dt>{label(key)}</dt>
-          <dd>
-            <RecordView value={item} depth={depth + 1} />
-          </dd>
-        </div>
+        <Fact key={key} label={label(key)}>
+          <RecordView value={item} depth={depth + 1} />
+        </Fact>
       ))}
-    </dl>
+    </Facts>
   ) : (
-    <span className="task-muted">None</span>
+    <span className="ui-muted">None</span>
   );
 }
 
@@ -84,40 +84,37 @@ export function TechnicalDetails({
     2,
   );
   return (
-    <details className="task-technical">
-      <summary>Technical details</summary>
-      <dl className="task-record">
+    <Fold title="Technical details">
+      <Facts>
         {rows.map(([key, value]) => (
-          <div key={key}>
-            <dt>{key}</dt>
-            <dd>{value || "None"}</dd>
-          </div>
+          <Fact key={key} label={key}>
+            {value || "None"}
+          </Fact>
         ))}
-      </dl>
+      </Facts>
       {children}
-      <div className="task-actions">
+      <div className="ui-actions">
         <Button
           size="sm"
           onClick={() =>
-            void navigator.clipboard
-              ?.writeText(text)
-              .then(() => setStatus("Diagnostic copied."))
-              .catch(() =>
-                setStatus(
-                  "Couldn't copy the diagnostic. Select the text below to copy it.",
-                ),
-              )
+            void copyToClipboard(text).then((copied) =>
+              setStatus(
+                copied
+                  ? "Diagnostic copied."
+                  : "Couldn’t copy the diagnostic. Select the text below to copy it.",
+              ),
+            )
           }
         >
           Copy diagnostic
         </Button>
         {status && (
-          <span className="task-muted" role="status">
+          <span className="ui-muted" role="status">
             {status}
           </span>
         )}
       </div>
       <pre className="task-result">{text}</pre>
-    </details>
+    </Fold>
   );
 }

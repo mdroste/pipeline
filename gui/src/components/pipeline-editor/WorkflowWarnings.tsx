@@ -1,6 +1,16 @@
+import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
+import { plural } from "../../lib/format";
 import type { StepConfig } from "../../lib/workflowTypes";
 import type { WorkflowLintWarning } from "../../lib/workflowLint";
+
+const FIELD_LABELS: Record<WorkflowLintWarning["field"], string> = {
+  prompt: "Prompt",
+  condition: "Run condition",
+  iteration: "Repeated items",
+};
 
 export default function WorkflowWarnings({
   warnings,
@@ -14,42 +24,39 @@ export default function WorkflowWarnings({
   if (!warnings.length) return null;
   const groups = [...new Set(warnings.map((warning) => warning.stepId))];
   return (
-    <Notice tone="warning" className="mx-4 mb-2">
-      <details open className="text-xs">
-        <summary className="font-semibold">
-          Step references · {warnings.length}{" "}
-          {warnings.length === 1 ? "warning" : "warnings"}
-        </summary>
-        {groups.map((id) => (
-          <div key={id} className="mt-3">
-            <h3 className="font-medium">
-              {steps.find((step) => step.id === id)?.label || id}
-            </h3>
-            <ul className="mt-1 space-y-2">
-              {warnings
-                .filter((warning) => warning.stepId === id)
-                .map((warning, index) => (
-                  <li key={index}>
-                    <button
-                      type="button"
-                      className="text-left underline underline-offset-2"
-                      onClick={() => onSelect(warning)}
-                    >
-                      {
-                        {
-                          prompt: "Prompt",
-                          condition: "Run condition",
-                          iteration: "Repeated items",
-                        }[warning.field]
-                      }
-                      : {warning.message}
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-      </details>
+    <Notice tone="warning" className="designer-notice">
+      <Fold
+        variant="row"
+        open
+        title="Step references"
+        detail={plural(warnings.length, "warning")}
+      >
+        <div className="space-y-3">
+          {groups.map((id) => (
+            <div key={id}>
+              <SectionHeading level={3} look="label">
+                {steps.find((step) => step.id === id)?.label || id}
+              </SectionHeading>
+              <ul>
+                {warnings
+                  .filter((warning) => warning.stepId === id)
+                  .map((warning, index) => (
+                    <li key={index}>
+                      <Button
+                        variant="link"
+                        size="sm"
+                        align="start"
+                        onClick={() => onSelect(warning)}
+                      >
+                        {FIELD_LABELS[warning.field]}: {warning.message}
+                      </Button>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </Fold>
     </Notice>
   );
 }

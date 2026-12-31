@@ -32,7 +32,7 @@ export class ReportRenderErrorBoundary extends React.Component<
     return (
       <div className="h-full overflow-auto p-6">
         <Notice role="alert" tone="warning" className="mb-4">
-          This response couldn't be formatted, so the saved text is shown
+          This response couldn’t be formatted, so the saved text is shown
           instead.
           <ReportIssueLink />
         </Notice>

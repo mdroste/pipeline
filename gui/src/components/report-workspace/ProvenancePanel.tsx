@@ -1,27 +1,27 @@
-/** The Details tab: headline numbers, how the run was set up, the automatic
+/** The Details tab: how the review was set up and what it used, the automatic
  * checks, time and usage by step, and what became of each reviewer comment.
  * The report header above already names the document and its status. */
 import AuthorNoteSummary from "../AuthorNoteSummary";
 import { useArtifactLabels } from "../report-viewer/artifactLabels";
 import Button from "../../ui/Button";
+import { Fact, Facts } from "../../ui/Facts";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import Notice from "../../ui/Notice";
 import { copyText } from "../../lib/clipboard";
 import type { RunManifest } from "../../lib/artifactTypes";
 import { fileName } from "../../lib/format";
+import { isUnrecordedModelLabel } from "../../lib/modelChoice";
 import { fmtTokens } from "../../lib/consolePresentation";
-import {
-  formatRunDate,
-  formatRunDuration,
-  type RunProvenance,
-} from "../../lib/runProvenance";
+import { formatRunDuration, type RunProvenance } from "../../lib/runProvenance";
 import {
   reportStatusDisplay,
   reportStatusSentence,
 } from "../../lib/reportPresentation";
 import { runModels } from "../../lib/stepUsageTable";
+import { dateTimeLabel } from "../../lib/time";
 import type { PipelineReport, ReportQuality } from "../../lib/reviewTypes";
-import { DetailHeading, FactRow, Stat } from "./DetailParts";
+import { DetailHeading } from "./DetailParts";
 import EditingFacts from "./EditingFacts";
 import ReportChecks from "./ReportChecks";
 import ReviewerDecisions from "./ReviewerDecisions";
@@ -57,11 +57,7 @@ function SavedDocuments({
           <Button
             variant="link"
             size="sm"
-            tooltip={
-              folder
-                ? "Open folder inventory in Sources"
-                : "Open saved text in Sources"
-            }
+            tooltip="Open in Sources"
             onClick={() => open(path)}
             className="max-w-full"
           >
@@ -108,13 +104,26 @@ function Copyable({
         label={label}
         onClick={() => void copyText(value, what)}
       >
-        <Icon name="copy" className="h-3.5 w-3.5" />
+        <Icon name="copy" />
       </IconButton>
     </span>
   );
 }
 
-function SummaryStats({
+/** Who chose the models no step reported: "Claude Code", for example. */
+function modelChoosers({ usage }: RunProvenance): string {
+  const names = usage
+    .filter(({ model }) => isUnrecordedModelLabel(model))
+    .map(({ model }) => model.split("’s choice")[0])
+    .map((name) =>
+      /^(?:Provider|Local server)$/.test(name)
+        ? `the ${name.toLowerCase()}`
+        : name,
+    );
+  return [...new Set(names)].join(" or ");
+}
+
+function ReviewFacts({
   report,
   provenance,
   quality,
@@ -123,77 +132,26 @@ function SummaryStats({
   provenance: RunProvenance;
   quality?: ReportQuality;
 }) {
-  const ledger = quality && quality.schema_version > 0 ? quality : undefined;
-  const completed = ledger?.completed_steps?.length ?? 0;
-  // A step skipped by its condition was not meant to run, so it is counted
-  // apart rather than as a step that did not complete.
-  const skipped = ledger?.skipped_steps?.length ?? 0;
-  const steps = completed + (ledger?.failed_steps?.length ?? 0);
-  const checked = ledger
-    ? ledger.verified_evidence +
-      ledger.partially_verified_evidence +
-      ledger.unverified_evidence
-    : 0;
+  const { lines, usesProviderDefault } = runModels(provenance);
   const comments = report?.products?.findings?.paper_review?.comments?.length;
   const { input_tokens: input, output_tokens: output } = provenance.totals;
   return (
-    <div className="flex flex-wrap gap-x-10 gap-y-3 border-b border-line pb-5">
-      {!!provenance.duration_secs && (
-        <Stat
-          value={formatRunDuration(provenance.duration_secs)}
-          label="total time"
-        />
-      )}
-      {steps > 0 ? (
-        <Stat
-          value={`${completed} of ${steps}`}
-          label={`steps completed${skipped ? ` · ${skipped} skipped` : ""}`}
-        />
-      ) : (
-        skipped > 0 && (
-          <Stat
-            value={skipped}
-            label={skipped === 1 ? "step skipped" : "steps skipped"}
-          />
-        )
-      )}
-      {!!comments && (
-        <Stat value={comments} label="reviewer comments before combining" />
-      )}
-      {ledger && checked > 0 && (
-        <Stat
-          value={`${ledger.verified_evidence} of ${checked}`}
-          label="checked quotations verified"
-        />
-      )}
-      {input + output > 0 && (
-        <Stat
-          value={`${fmtTokens(input)} → ${fmtTokens(output)}`}
-          label="input → output tokens"
-        />
-      )}
-    </div>
-  );
-}
-
-function RunFacts({
-  provenance,
-  quality,
-}: {
-  provenance: RunProvenance;
-  quality?: ReportQuality;
-}) {
-  const { lines, usesProviderDefault } = runModels(provenance);
-  return (
-    <section aria-labelledby="report-run-heading" className="min-w-0">
-      <DetailHeading id="report-run-heading">Run</DetailHeading>
-      <dl>
-        <FactRow label="Review">{provenance.workflow}</FactRow>
+    <section aria-labelledby="report-review-heading" className="min-w-0">
+      <DetailHeading id="report-review-heading">Review</DetailHeading>
+      <Facts>
+        <Fact label="Workflow">{provenance.workflow}</Fact>
         {provenance.authors.length > 0 && (
-          <FactRow label="Authors">{provenance.authors.join(", ")}</FactRow>
+          <Fact label="Authors">{provenance.authors.join(", ")}</Fact>
         )}
-        <FactRow label="Started">{formatRunDate(provenance.started)}</FactRow>
-        <FactRow label={lines.length > 1 ? "Models" : "Model"}>
+        <Fact label="Started">
+          {dateTimeLabel(provenance.started) || provenance.started || "—"}
+        </Fact>
+        {!!provenance.duration_secs && (
+          <Fact label="Duration">
+            {formatRunDuration(provenance.duration_secs)}
+          </Fact>
+        )}
+        <Fact label={lines.length > 1 ? "Models" : "Model"}>
           {lines.length ? (
             lines.map((line) => (
               <div key={`${line.model}\u0000${line.provider}`}>
@@ -212,23 +170,32 @@ function RunFacts({
           )}
           {usesProviderDefault && (
             <div className="mt-0.5 text-ui-meta text-ink-muted">
-              Some steps ran on a model the CLI chose and did not report.
+              Some steps ran on a model {modelChoosers(provenance)} chose and
+              did not report.
             </div>
           )}
-        </FactRow>
-        <FactRow label="Report ID">
+        </Fact>
+        {input + output > 0 && (
+          <Fact label="Tokens">
+            {fmtTokens(input)} input · {fmtTokens(output)} output
+          </Fact>
+        )}
+        {!!comments && (
+          <Fact label="Reviewer comments">{comments} before combining</Fact>
+        )}
+        <Fact label="Review ID">
           {provenance.run_id ? (
             <Copyable
               value={provenance.run_id}
-              label="Copy report ID"
-              what="report ID"
+              label="Copy review ID"
+              what="review ID"
             />
           ) : (
             "Unsaved"
           )}
-        </FactRow>
+        </Fact>
         {quality && quality.schema_version > 0 && (
-          <FactRow label="Reproducibility">
+          <Fact label="Reproducibility">
             {quality.reproducibility_hash ? (
               <Copyable
                 value={quality.reproducibility_hash}
@@ -238,9 +205,9 @@ function RunFacts({
             ) : (
               "Unavailable"
             )}
-          </FactRow>
+          </Fact>
         )}
-      </dl>
+      </Facts>
     </section>
   );
 }
@@ -282,23 +249,20 @@ export default function ProvenancePanel({
         className="mx-auto max-w-6xl px-[var(--ui-page-gutter)] py-6"
       >
         {statusLine && (
-          <p
-            className={`mb-5 rounded-ui-sm px-3 py-2 text-ui-label ${
-              display.tone === "bad"
-                ? "bg-danger-soft text-danger"
-                : "bg-warning-soft text-warning"
-            }`}
+          <Notice
+            variant="inline"
+            tone={display.tone === "bad" ? "error" : "warning"}
+            className="mb-5"
           >
             {statusLine}
-          </p>
+          </Notice>
         )}
-        <SummaryStats
-          report={report}
-          provenance={provenance}
-          quality={quality}
-        />
-        <div className="mt-6 flex flex-wrap gap-x-12 gap-y-6 [&>*]:min-w-0 [&>:first-child]:flex-[1_1_22rem] [&>:nth-child(2)]:flex-[1.35_1_28rem]">
-          <RunFacts provenance={provenance} quality={quality} />
+        <div className="flex flex-wrap gap-x-12 gap-y-6 [&>*]:min-w-0 [&>:first-child]:flex-[1_1_22rem] [&>:nth-child(2)]:flex-[1.35_1_28rem]">
+          <ReviewFacts
+            report={report}
+            provenance={provenance}
+            quality={quality}
+          />
           {(ledger || !!manualChecks?.length) && (
             <ReportChecks
               quality={ledger}

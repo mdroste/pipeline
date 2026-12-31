@@ -400,7 +400,7 @@ pub(crate) fn wait_execution(prepared: &PreparedExecution) -> ExecutionOutput {
         .map(|(m, _, _)| m["files"] != prepared.manifest["files"])
         .unwrap_or(true)
     {
-        return ExecutionOutput { outcome:"failed".into(),status:None,stdout:vec![],stderr:b"Declared inputs changed while queued; no command was launched. Review and authorize current inputs.".to_vec(),stdout_truncated:false,stderr_truncated:false,wrapper_completed_after_stop:false,process_started:false,refused_before_launch:true };
+        return ExecutionOutput { outcome:"failed".into(),status:None,stdout:vec![],stderr:b"Input files changed while the command waited, so it did not run. Review and approve it again.".to_vec(),stdout_truncated:false,stderr_truncated:false,wrapper_completed_after_stop:false,process_started:false,refused_before_launch:true };
     }
     run_profile_process(
         &prepared.execution_id,
@@ -713,9 +713,15 @@ pub fn cancel_execution(store: &Store, request: CancelExecutionRequest) -> Workb
             [&request.execution_id],
         )
         .map_err(|e| WorkbenchError::storage("Failed to request cancellation", e))?;
-    cancelled_executions()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(request.execution_id.clone());
+    // The job's owner takes its ID out again when it ends. One that is shown as
+    // running but has no owner, as after a crash, would leave it here for good.
+    if active.outcome == "queued"
+        || crate::workbench::research::jobs::execution_active(&request.execution_id)
+    {
+        cancelled_executions()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(request.execution_id.clone());
+    }
     Ok(())
 }

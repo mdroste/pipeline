@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import {
   checkSummary,
   localModelLabel,
@@ -20,12 +19,17 @@ import {
   type LocalOverview,
   type LocalSource,
 } from "../../lib/localModels";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Menu, MenuItem } from "../../ui/Menu";
 import Notice from "../../ui/Notice";
+import Radio from "../../ui/Radio";
+import SectionHeading from "../../ui/SectionHeading";
+import SettingRow from "../../ui/SettingRow";
+import Spinner from "../../ui/Spinner";
 import { confirmDialog } from "../DialogService";
 import Downloads from "./Downloads";
 import "./local-models.css";
@@ -33,8 +37,11 @@ import { formatBytes } from "../../lib/format";
 
 const GetModelDialog = lazy(() => import("./GetModelDialog"));
 
-/** What a source needs before its models can be chosen. */
-function need(source: LocalSource): string {
+/**
+ * What a source needs before its models can be chosen. `ownEngine` is whether
+ * Pipeline can run models itself on this computer.
+ */
+function need(source: LocalSource, ownEngine: boolean): string {
   switch (source.state) {
     case "running":
       return source.models.length ? "" : "No models yet";
@@ -45,7 +52,9 @@ function need(source: LocalSource): string {
     case "notInstalled":
       return "Not installed";
     case "folder":
-      return "To use one, set up Pipeline’s engine or import it into LM Studio";
+      return ownEngine
+        ? "To use one, set up Pipeline to run models, or import it into LM Studio"
+        : "To use one, import it into LM Studio";
   }
 }
 
@@ -57,14 +66,19 @@ function installedVersions(downloads: LocalDownload[]) {
   );
 }
 
-/** The download a model in Pipeline's list came from, if Pipeline made it. */
+/**
+ * The download a model in Pipeline's list came from, if Pipeline made it. Both
+ * are named by the model's file; one version's label can contain another's.
+ */
 function ownDownload(model: LocalModel, downloads: LocalDownload[]) {
-  return downloads.find(
-    (item) =>
+  return downloads.find((item) => {
+    const file = item.pieces[0]?.name.split("/").pop();
+    return (
       item.state === "done" &&
-      model.id.startsWith(`pipeline::${item.model}/`) &&
-      model.id.toUpperCase().includes(item.label.toUpperCase()),
-  );
+      !!file &&
+      model.id === `pipeline::${item.model}/${file.replace(/\.gguf$/i, "")}`
+    );
+  });
 }
 
 /** What stands in the way of running a model here, or how its check went. */
@@ -133,12 +147,15 @@ function ModelActions({
  */
 export default function LocalModelList({
   serverUrl,
+  checks = 0,
   value,
   onChange,
   onSources,
   onRefresh,
 }: {
   serverUrl: string;
+  /** Looks through the apps again each time it changes. */
+  checks?: number;
   value: string;
   onChange: (id: string) => void;
   onSources?: (sources: LocalSource[]) => void;
@@ -167,9 +184,7 @@ export default function LocalModelList({
       report.current?.(found.sources);
     } catch (cause) {
       if (latest.current !== request) return;
-      setError(
-        `Couldn’t look for models. ${workbenchErrorMessage(cause)}`.trim(),
-      );
+      setError(couldnt("look for models", cause).trim());
     }
   }, [serverUrl]);
   useEffect(() => {
@@ -177,7 +192,7 @@ export default function LocalModelList({
     return () => {
       latest.current += 1;
     };
-  }, [load]);
+  }, [load, checks]);
 
   const sources = overview?.sources ?? null;
   const engine = overview?.engine;
@@ -255,13 +270,20 @@ export default function LocalModelList({
     }).finally(() => setChecking(null));
   };
   const removeDownload = async (item: LocalDownload) => {
+    const name = `“${item.model} ${item.label}”`;
     const sure =
       item.received === 0 ||
       (await confirmDialog(
-        `Pipeline will remove its own files for this download (${formatBytes(item.received)} received). Shared files and files of uncertain origin will stay on disk.`,
+        `Pipeline removes its own files for this download (${formatBytes(item.received)} received). Shared files and files of uncertain origin stay on disk.`,
         {
-          title: `Remove ${item.model} ${item.label}?`,
-          confirmLabel: "Remove",
+          ...(item.state === "done"
+            ? { title: `Remove ${name}?`, confirmLabel: "Remove model" }
+            : ["waiting", "downloading"].includes(item.state)
+              ? {
+                  title: `Stop downloading ${name}?`,
+                  confirmLabel: "Stop download",
+                }
+              : { title: `Remove ${name}?`, confirmLabel: "Remove download" }),
           destructive: true,
         },
       ));
@@ -283,50 +305,30 @@ export default function LocalModelList({
     }
   };
 
-  const site = (name: string, url: string) => (
-    <a
-      href={url}
-      onClick={(event) => {
-        event.preventDefault();
-        setError(null);
-        openUrl(url).catch((cause) =>
-          setError(`Couldn’t open ${url}. ${workbenchErrorMessage(cause)}`),
-        );
-      }}
-      className="cursor-pointer underline hover:text-ink"
-    >
-      {name}
-    </a>
-  );
   const listed = sources?.some((source) =>
     source.models.some((model) => sameLocalModel(model.id, value)),
   );
 
   return (
     <div className="local-models">
-      <div className="settings-provider-header">
-        <h3>On this computer</h3>
-        {engine?.installed && (
-          <Button onClick={() => setGetting(true)}>Get a model…</Button>
-        )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <SectionHeading level={3} look="label" className="flex-1">
+          On this computer
+        </SectionHeading>
         {downloads.some((item) => item.state === "done") && (
           <Button
+            size="sm"
             variant="link"
             onClick={() => void act(localModelsClient.updates)}
           >
             Check for updates
           </Button>
         )}
-        <Button
-          variant="link"
-          disabled={!sources || starting !== null}
-          onClick={() => {
-            void load();
-            onRefresh();
-          }}
-        >
-          Refresh
-        </Button>
+        {engine?.installed && (
+          <Button size="sm" onClick={() => setGetting(true)}>
+            Get a model…
+          </Button>
+        )}
       </div>
       {error && (
         <Notice tone="error" role="alert">
@@ -347,31 +349,31 @@ export default function LocalModelList({
           }
         >
           <p>
-            This computer restarted unexpectedly while Pipeline had{" "}
-            {engine.interrupted} loaded. Pipeline won’t load a model again until
-            you allow it. Choose a smaller model or Context size first.
+            Pipeline didn’t unload {engine.interrupted} properly before this
+            computer last restarted, so it won’t load a model again until you
+            allow it. If the computer froze or crashed, choose a smaller model
+            or Context size first.
           </p>
         </Notice>
       )}
       {engine?.supported && !engine.installed && (
-        <div className="settings-row">
-          <div className="settings-row-copy">
-            <span className="settings-row-label">
-              Run models in Pipeline, without another app
-            </span>
-            {engine.received !== null && (
-              <p role="status" className="settings-row-description">
+        <SettingRow
+          label="Run models in Pipeline, without another app"
+          description={
+            engine.received !== null && (
+              <span role="status">
                 {formatBytes(engine.received)} of{" "}
                 {formatBytes(engine.downloadBytes)}
-              </p>
-            )}
-          </div>
+              </span>
+            )
+          }
+        >
           <Button disabled={engine.received !== null} onClick={setUpEngine}>
             {engine.received !== null
               ? "Setting up…"
               : `Set up (${formatBytes(engine.downloadBytes)})`}
           </Button>
-        </div>
+        </SettingRow>
       )}
       <Downloads
         downloads={downloads}
@@ -384,23 +386,21 @@ export default function LocalModelList({
           {checking ? "Checking the model. This takes a minute or so…" : note}
         </p>
       )}
-      {!sources && !error && (
-        <p role="status" className="settings-row-description">
-          Looking for models…
-        </p>
-      )}
+      {!sources && !error && <Spinner inline label="Looking for models…" />}
       {sources?.every(
         (source) => !source.models.length && !source.canStart,
       ) && (
         <p className="settings-row-description">
-          Models you download with {site("Ollama", "https://ollama.com")} or{" "}
-          {site("LM Studio", "https://lmstudio.ai")} appear here.
+          Models you download with{" "}
+          <ExternalLink url="https://ollama.com">Ollama</ExternalLink> or{" "}
+          <ExternalLink url="https://lmstudio.ai">LM Studio</ExternalLink>{" "}
+          appear here.
         </p>
       )}
       {!!sources?.length && (
-        <table aria-label="Models on this computer">
+        <table className="ui-table" aria-label="Models on this computer">
           {sources.map((source) => {
-            const missing = need(source);
+            const missing = need(source, !!engine?.supported);
             return (
               <tbody key={source.id} aria-label={source.name}>
                 <tr>
@@ -410,6 +410,7 @@ export default function LocalModelList({
                       {missing && <span>{missing}</span>}
                       {source.canStart && (
                         <Button
+                          size="sm"
                           disabled={starting !== null}
                           onClick={() => void start(source)}
                         >
@@ -426,28 +427,19 @@ export default function LocalModelList({
                     <td>
                       {source.state === "running" ||
                       source.state === "stopped" ? (
-                        <label>
-                          <input
-                            type="radio"
-                            name="local-model"
-                            className="ui-check-input"
-                            checked={sameLocalModel(model.id, value)}
-                            disabled={
-                              source.state !== "running" ||
-                              !model.id ||
-                              model.room === "tooLarge"
-                            }
-                            onChange={() => onChange(model.id)}
-                          />
-                          <span>
-                            {model.name}
-                            {remark(model) && (
-                              <span className="local-models-remark">
-                                {remark(model)}
-                              </span>
-                            )}
-                          </span>
-                        </label>
+                        <Radio
+                          name="local-model"
+                          value={model.id}
+                          label={model.name}
+                          description={remark(model)}
+                          checked={sameLocalModel(model.id, value)}
+                          disabled={
+                            source.state !== "running" ||
+                            !model.id ||
+                            model.room === "tooLarge"
+                          }
+                          onChange={(id) => onChange(id)}
+                        />
                       ) : (
                         // No app here can run it.
                         <span className="text-ink-muted">{model.name}</span>
@@ -455,7 +447,7 @@ export default function LocalModelList({
                     </td>
                     <td>{modelAbilities(model)}</td>
                     <td>{modelReads(model)}</td>
-                    <td>{modelSize(model)}</td>
+                    <td className="num">{modelSize(model)}</td>
                     <td>
                       {source.id === "pipeline" && (
                         <ModelActions
@@ -485,14 +477,11 @@ export default function LocalModelList({
         </table>
       )}
       {engine?.loaded && (
-        <div className="settings-row">
-          <span className="settings-row-copy settings-row-description">
-            {engine.loaded} is in memory.
-          </span>
+        <SettingRow label="In memory" description={engine.loaded}>
           <Button size="sm" onClick={() => void act(localModelsClient.unload)}>
             Unload
           </Button>
-        </div>
+        </SettingRow>
       )}
       {getting && overview && (
         <Suspense>

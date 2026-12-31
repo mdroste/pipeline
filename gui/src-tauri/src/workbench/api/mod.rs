@@ -11,6 +11,7 @@ mod drive;
 mod fit;
 mod guidance;
 mod inbox;
+mod mentions;
 mod result_budget;
 #[cfg(test)]
 use crate::agent_runtime::api::streaming;
@@ -28,11 +29,12 @@ mod streaming_tests;
 mod tests;
 #[cfg(test)]
 mod tool_budget_tests;
+use super::capabilities::ApprovalMode;
 use super::runtime::local_turns::{
     acknowledge, identity, Added, LocalRuntime, LocalTurn, LocalTurnStart, LocalTurns,
 };
 use super::runtime::{RuntimeCommandError, SendTurnResult};
-use super::runtime_kind::{RuntimeKind, API_NAMESPACE, API_THREAD};
+use super::runtime_kind::{chosen_approval_mode, RuntimeKind, API_NAMESPACE, API_THREAD};
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::api::wire;
@@ -71,6 +73,11 @@ pub(crate) fn error(message: impl Into<String>) -> RuntimeCommandError {
 #[derive(Clone)]
 pub(super) struct Turn {
     pub local: LocalTurn,
+    /// The conversation it belongs to, whichever thread it is on.
+    pub conversation: String,
+    /// The folder of a turn that runs commands without asking because the
+    /// conversation is set so, which the researcher may change meanwhile.
+    pub unasked: Option<String>,
     pub usage: Arc<Mutex<Vec<Value>>>,
     /// Messages sent while this turn runs.
     pub inbox: inbox::Inbox,
@@ -124,18 +131,27 @@ pub(crate) async fn submit(
     let text = request.text.clone();
     let second = request.second.clone();
     // A conversation that can only read has nothing to ask about.
-    let asks_first = asks_first && prepared.effective.mode == "edit";
-    let (history, results, asks) = run_store(move |store| {
-        let asks = if asks_first {
+    let edits = prepared.effective.mode == "edit";
+    let (history, results, asks, unasked) = run_store(move |store| {
+        let root = if edits && (asks_first || !automated) {
             Some(store.runtime_root(&session)?.to_string_lossy().into_owned())
         } else {
             None
+        };
+        let saved = store.session_snapshot(&session)?.session.overrides;
+        // One that is set to ask and still doesn't is kept from asking.
+        let free = chosen_approval_mode(&saved)? != ApprovalMode::Ask;
+        let (asks, unasked) = if asks_first {
+            (root, None)
+        } else {
+            (None, root.filter(|_| free))
         };
         Ok((
             super::history::long_turn_context(&store, &session, second.as_ref())?,
             // Room for this is decided once the model's window is known.
             super::history::recent_results(&store, &session, RESULTS_BYTES, second.as_ref())?,
             asks,
+            unasked,
         ))
     })
     .await?;
@@ -157,7 +173,10 @@ pub(crate) async fn submit(
     };
     let prompt = format!("{history}{results}\n\nCurrent user message:\n{text}");
     let client = wire::client_for(&connection).map_err(error)?;
-    let tool_specs = guidance::tools(&connection, &prepared.effective.dynamic_tools);
+    let tool_specs = super::shell::shown(
+        guidance::tools(&connection, &prepared.effective.dynamic_tools),
+        prepared.effective.command_network,
+    );
     let instructions = guidance::instructions(
         &connection,
         prepared.effective.preset.base_instructions.as_deref(),
@@ -177,6 +196,8 @@ pub(crate) async fn submit(
     let sent = started.turn.clone();
     let turn = Turn {
         local: started.turn,
+        conversation: request.session_id.clone(),
+        unasked,
         usage: Arc::default(),
         inbox,
     };

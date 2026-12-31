@@ -8,29 +8,20 @@ import type {
   ProjectIssueOccurrence,
   ProjectIssueStatus,
 } from "../../lib/reviewCollectionTypes";
+import { COLLECTION_STATE_LABELS } from "../../lib/findingState";
+import type { IssueEvidence } from "../../lib/issues";
 import type { RunSummary } from "../../lib/reviewTypes";
 import { dateLabel, dateTimeLabel } from "../../lib/time";
-import type { TagTone } from "../../ui";
+import {
+  evidenceCitation,
+  evidenceLabel,
+} from "../report-viewer/evidenceLabel";
 
 export const STATUS_ORDER: Record<ProjectIssueStatus, number> = {
   regressed: 0,
   open: 1,
   addressed: 2,
   dismissed: 3,
-};
-
-export const STATUS_TONES: Record<ProjectIssueStatus, TagTone> = {
-  open: "running",
-  addressed: "ok",
-  dismissed: "neutral",
-  regressed: "attention",
-};
-
-export const STATUS_LABELS: Record<ProjectIssueStatus, string> = {
-  open: "Open",
-  addressed: "Addressed",
-  dismissed: "Dismissed",
-  regressed: "Regressed",
 };
 
 export function occurrenceLabel(
@@ -42,20 +33,21 @@ export function occurrenceLabel(
   );
 }
 
-export function sourceLabel(evidence: ProjectIssueEvidence): string {
-  const lines = evidence.line_start
-    ? `:${evidence.line_start}${evidence.line_end && evidence.line_end !== evidence.line_start ? `–${evidence.line_end}` : ""}`
-    : "";
-  if (evidence.page) return `Page ${evidence.page}`;
-  if (evidence.artifact_path) return `${evidence.artifact_path}${lines}`;
-  if (evidence.source_path) return `${evidence.source_path}${lines}`;
-  if (evidence.source_hash) return `Source ${evidence.source_hash}`;
-  if (evidence.description) return `${evidence.description}${lines}`;
-  if (lines) return `Line ${lines.slice(1)}`;
-  if (evidence.asset_id) return `Asset ${evidence.asset_id}`;
-  if (evidence.node_id) return `Node ${evidence.node_id}`;
-  return "Evidence";
-}
+/** Evidence in the form a report's own findings use. */
+const reportEvidence = (evidence: ProjectIssueEvidence): IssueEvidence => ({
+  page: evidence.page,
+  lineStart: evidence.line_start,
+  lineEnd: evidence.line_end,
+  artifactPath: evidence.artifact_path,
+  sourcePath: evidence.source_path,
+  description: evidence.description,
+  quote: evidence.quote,
+});
+
+/** The name of a piece of evidence, by the report's rule: its page, file and
+ *  lines, or what it is, and never an internal id. */
+export const sourceLabel = (evidence: ProjectIssueEvidence, index: number) =>
+  evidenceLabel(reportEvidence(evidence), index);
 
 export function evidenceTarget(
   evidence: ProjectIssueEvidence,
@@ -75,42 +67,28 @@ export function issueLastObserved(issue: ProjectIssue): string {
   );
 }
 
-export function exportEvidence(evidence: ProjectIssueEvidence): string {
-  const references = [
-    evidence.page ? `p. ${evidence.page}` : "",
-    evidence.line_start
-      ? `line ${evidence.line_start}${evidence.line_end && evidence.line_end !== evidence.line_start ? `–${evidence.line_end}` : ""}`
-      : "",
-    evidence.node_id ? `node ${evidence.node_id}` : "",
-    evidence.asset_id ? `asset ${evidence.asset_id}` : "",
-    evidence.artifact_path ? `artifact ${evidence.artifact_path}` : "",
-    evidence.source_path ? `source ${evidence.source_path}` : "",
-    evidence.source_hash ? `source hash ${evidence.source_hash}` : "",
-  ].filter(Boolean);
-  const location = references.join(", ") || evidence.description || "source";
-  const description =
-    evidence.description && evidence.description !== location
-      ? ` — ${evidence.description}`
-      : "";
-  return `${location}${description}${evidence.quote ? ` (“${evidence.quote}”)` : ""}`;
-}
+/** A piece of evidence in copied or exported text, as a report cites it. */
+export const exportEvidence = (evidence: ProjectIssueEvidence): string =>
+  evidenceCitation(reportEvidence(evidence));
 
-/** A finding as Markdown, for Copy: its latest observation and evidence. */
+/** A finding as Markdown, for Copy: its latest report and evidence. */
 export function issueMarkdown(issue: ProjectIssue): string {
   const latest = issue.occurrences[issue.occurrences.length - 1];
   const evidence = latest?.evidence.length
     ? `\n\n**Evidence:** ${latest.evidence.map(exportEvidence).join("; ")}`
     : "";
-  return `## ${issue.title}${issue.severity ? ` _(${issue.severity})_` : ""}\n\n**Status:** ${issue.status}${latest?.body ? `\n\n${latest.body}` : ""}${evidence}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}`;
+  return `## ${issue.title}${issue.severity ? ` _(${issue.severity})_` : ""}\n\n**Status:** ${COLLECTION_STATE_LABELS[issue.status]}${latest?.body ? `\n\n${latest.body}` : ""}${evidence}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}`;
 }
 
-export const LIFECYCLE = [
-  ["automatic", "Follow report annotations"],
-  ["open", "Open"],
-  ["addressed", "Addressed"],
-  ["dismissed", "Dismissed"],
-  ["regressed", "Regressed"],
-] as const;
+/** The decisions for a finding. The first leaves its status to the decisions
+ *  made in the reports. */
+export const STATUS_CHOICES: ["automatic" | ProjectIssueStatus, string][] = [
+  ["automatic", "Follow the reports"],
+  ["open", COLLECTION_STATE_LABELS.open],
+  ["addressed", COLLECTION_STATE_LABELS.addressed],
+  ["dismissed", COLLECTION_STATE_LABELS.dismissed],
+  ["regressed", COLLECTION_STATE_LABELS.regressed],
+];
 
 export function exportLedger(project: Project, issues: ProjectIssue[]): string {
   const body = issues
@@ -124,8 +102,8 @@ export function exportLedger(project: Project, issues: ProjectIssue[]): string {
           return `- ${dateLabel(occurrence.observed_at)} · ${occurrence.input_name} · ${occurrence.profile_name}${section}\n  - ${occurrence.body.replaceAll("\n", " ")}${evidence}`;
         })
         .join("\n");
-      return `## ${issueIndex + 1}. ${issue.title}\n\n- Status: ${issue.status}\n- Severity: ${issue.severity || "unspecified"}\n- First observed: ${dateLabel(issueFirstObserved(issue))}\n- Last observed: ${dateLabel(issueLastObserved(issue))}\n- Occurrences: ${issue.occurrences.length}${issue.section ? `\n- Current section/location: ${issue.section}` : ""}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}\n\n### Observations\n\n${occurrences}`;
+      return `## ${issueIndex + 1}. ${issue.title}\n\n- Status: ${COLLECTION_STATE_LABELS[issue.status]}\n- Severity: ${issue.severity || "unspecified"}\n- First observed: ${dateLabel(issueFirstObserved(issue))}\n- Last observed: ${dateLabel(issueLastObserved(issue))}\n- Occurrences: ${issue.occurrences.length}${issue.section ? `\n- Current section/location: ${issue.section}` : ""}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}\n\n### In these reviews\n\n${occurrences}`;
     })
     .join("\n\n");
-  return `# ${project.name} — Findings across reviews\n\nExported ${dateTimeLabel(new Date())}. Lifecycle decisions are collection-level; observations retain their original report provenance.\n\n${body || "No findings match the current filters."}\n`;
+  return `# ${project.name} — Findings across reviews\n\nExported ${dateTimeLabel(new Date())}. Each status is this collection’s own. Reports keep their own decisions.\n\n${body || "No findings match the current filters."}\n`;
 }

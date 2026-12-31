@@ -41,6 +41,7 @@ import { EXAMPLE_EXTRACTED_TEXT } from "./exampleReviewPaper";
 import "./ReviewTour.css";
 import "./ProjectTour.css";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Notice from "../../ui/Notice";
 
 const noop = () => {};
 
@@ -217,7 +218,11 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
             <ProjectPage view="tasks">
               <div data-project-tour="action-items">
                 <ProjectActionItems key={generation} {...api} />
-                {error && <p role="alert">{error}</p>}
+                {error && (
+                  <Notice variant="inline" tone="error" role="alert">
+                    {error}
+                  </Notice>
+                )}
               </div>
             </ProjectPage>
           )}
@@ -239,7 +244,7 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
         root={root}
         steps={PROJECT_TUTORIAL_STEPS}
         step={step}
-        label="Projects tutorial"
+        label="Example project"
         icon="project"
         completionTitle="Set up your own project"
         skipLabel={

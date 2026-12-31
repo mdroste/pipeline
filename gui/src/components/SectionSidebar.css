@@ -1,0 +1,98 @@
+/* The left column of Help and Settings. */
+.section-sidebar {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--ui-space-4) var(--ui-space-2) var(--ui-space-2);
+  border-right: 1px solid var(--ui-border);
+  background: var(--ui-sunken);
+}
+.section-sidebar-title {
+  margin: 0 var(--ui-space-2) var(--ui-space-3);
+  font-size: var(--ui-text-title);
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: var(--ui-tracking-title);
+}
+.section-sidebar-search {
+  position: relative;
+  flex-shrink: 0;
+  margin-bottom: var(--ui-space-3);
+}
+.section-sidebar-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 0.625rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ui-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.section-sidebar nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ui-space-0-5);
+  overflow-y: auto;
+}
+.section-sidebar-gap {
+  flex: none;
+  height: var(--ui-space-3);
+}
+.section-sidebar-item {
+  flex: none;
+  width: 100%;
+  min-height: 2.125rem;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+  font-weight: var(--ui-weight-medium);
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+/* Inside the item, because the scrolling list would cut it off at the sides. */
+.section-sidebar-item:focus-visible {
+  outline-offset: -2px;
+}
+.section-sidebar-item:hover {
+  color: var(--ui-text);
+}
+.section-sidebar-item[aria-current] {
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-1);
+  color: var(--ui-text);
+}
+
+/* The width is set inline, so narrower windows limit it instead. */
+@media (max-width: 900px) {
+  .section-sidebar {
+    max-width: 12rem;
+  }
+}
+/* The sections move above the page. */
+@media (max-width: 640px) {
+  .section-sidebar {
+    min-width: 100%;
+    max-width: none;
+    padding: var(--ui-space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .section-sidebar-title,
+  .section-sidebar-gap,
+  .section-sidebar [role="separator"] {
+    display: none;
+  }
+  .section-sidebar nav {
+    flex: none;
+    flex-flow: row wrap;
+  }
+  .section-sidebar-item {
+    width: auto;
+  }
+}

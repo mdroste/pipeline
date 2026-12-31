@@ -105,7 +105,7 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 
-it("lists the project's used conversations in its Conversations section and opens one", async () => {
+it("lists the project’s used conversations in its Conversations section and opens one", async () => {
   localStorage.setItem("pipeline.workspace.sessionId", "conversation");
   render(
     <WorkspacePage

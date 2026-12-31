@@ -245,7 +245,7 @@ pub struct ExchangeConflict {
     pub relation: String,
     /// The object's title as the package listed it.
     pub title: String,
-    /// Whether **Take imported** can replace the local copy. Papers, sources,
+    /// Whether **Use theirs** can replace the local copy. Papers, sources,
     /// runs, claims and evidence always keep the local version.
     pub can_take: bool,
 }

@@ -44,7 +44,7 @@ it.each(["/project", "\\\\?\\C:\\project"])(
     // The first test to reach this loads the preview's lazy module.
     fireEvent.click(
       await screen.findByRole(
-        "button",
+        "radio",
         { name: "Preview" },
         { timeout: 15_000 },
       ),
@@ -86,7 +86,7 @@ it("keeps captured Markdown isolated from live absolute paths", async () => {
       initial={{ path: "review.md" }}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Preview" }));
   expect(screen.queryByRole("link", { name: "Live" })).toBeNull();
   await screen.findByText(/Image is not available/);
   expect(read).toHaveBeenCalledTimes(1);
@@ -113,7 +113,7 @@ it("releases the stream a Markdown image opens without needing it", async () => 
       initial={{ path: "report.md" }}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Preview" }));
   await screen.findByRole("img", { name: "Chart" });
   expect(release).toHaveBeenCalledWith("image-token");
 });

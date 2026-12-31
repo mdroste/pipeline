@@ -7,26 +7,25 @@ import { useCallback, useMemo, useState } from "react";
 import { appClient } from "../lib/appClient";
 import { batchRows } from "../lib/reviewBatch";
 import { relativeTime } from "../lib/time";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { copyText } from "../lib/clipboard";
+import { couldnt } from "../lib/workbenchError";
 import type { QueuedRun } from "../lib/reviewTypes";
-import { confirmDialog, notify } from "./DialogService";
-import ReportIssueLink from "./ReportIssueLink";
+import { confirmDialog } from "./DialogService";
 import PageHeader from "../ui/PageHeader";
 import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import EmptyState from "../ui/EmptyState";
+import Fold from "../ui/Fold";
 import Tooltip from "../ui/Tooltip";
 import WorkStatus from "../ui/WorkStatus";
 import "../ui/page.css";
 import "./BatchPanel.css";
-import { fileName, formatDuration } from "../lib/format";
+import { fileName, formatDuration, plural } from "../lib/format";
 
 interface Props {
   batchId?: string;
-  onClose?: () => void;
   /** Opens a saved review from Review history. */
   onOpenRun: (runId: string) => void;
-  showClose?: boolean;
   /** The run queue, which holds a New review batch's reviews. */
   runs?: QueuedRun[];
   /** Opens a review that is still in the queue. */
@@ -127,7 +126,7 @@ export default function BatchPanel({
     .filter(Boolean)
     .join(" · ");
   const progress = [
-    `${finished} of ${rows.length} ${rows.length === 1 ? "review" : "reviews"} finished`,
+    `${finished} of ${plural(rows.length, "review")} finished`,
     partial > 0 && `${partial} with a partial result`,
     failed > 0 && `${failed} failed`,
     stopped > 0 && `${stopped} stopped`,
@@ -160,20 +159,16 @@ export default function BatchPanel({
             .map((run) => appClient.cancelRun(run.key)),
         );
     } catch (caught) {
-      setError(`Couldn't stop the batch. ${workbenchErrorMessage(caught)}`);
+      setError(couldnt("stop the batch", caught));
     } finally {
       setStopping(false);
     }
   }, [batchId, queued]);
 
   return (
-    <div className="ui-page ui-page--index batch-page">
+    <div className="ui-page batch-page">
       <PageHeader
-        title={
-          rows.length
-            ? `Batch reviews · ${rows.length} ${rows.length === 1 ? "document" : "documents"}`
-            : "Batch reviews"
-        }
+        title="Batch reviews"
         description={description || undefined}
         action={
           running && (
@@ -186,13 +181,12 @@ export default function BatchPanel({
       {error && (
         <Notice tone="error" role="alert" className="mb-4">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {rows.length === 0 ? (
         <EmptyState
           title="No batch yet."
-          description="Choose several documents on New review to review each one separately. Their progress and reports appear here."
+          description="Choose several documents on New review."
           action={
             onNewReview && (
               <Button variant="primary" onClick={onNewReview}>
@@ -238,29 +232,24 @@ export default function BatchPanel({
                   )}
                 </span>
                 {row.error && (
-                  <details className="batch-row-error text-ui-label text-danger">
-                    <summary className="cursor-pointer">
-                      Why {row.name} failed
-                    </summary>
-                    <p className="mt-2 whitespace-pre-wrap break-words select-text">
+                  <Fold
+                    variant="quiet"
+                    className="batch-row-error"
+                    title={
+                      <span className="text-danger">Why {row.name} failed</span>
+                    }
+                  >
+                    <p className="whitespace-pre-wrap break-words text-danger select-text">
                       {row.error}
                     </p>
                     <Button
                       size="sm"
                       className="mt-2"
-                      onClick={() =>
-                        void navigator.clipboard.writeText(row.error!).then(
-                          () => notify("Details copied.", "success"),
-                          () =>
-                            setError(
-                              "Couldn't copy the details. Select the message to copy it.",
-                            ),
-                        )
-                      }
+                      onClick={() => void copyText(row.error!, "details")}
                     >
                       Copy details
                     </Button>
-                  </details>
+                  </Fold>
                 )}
               </li>
             ))}

@@ -7,7 +7,7 @@ mod availability;
 
 /// How a researcher approves a check that changed, in the words of the page
 /// that does it. Captured plans have no such page.
-pub(crate) const APPROVE_CHECK: &str = "Approve it in Project settings → Commands: choose Run, check the command, then choose Authorize this command and run";
+pub(crate) const APPROVE_CHECK: &str = "Approve it in Project settings → Commands: choose Run, check the command, then choose Allow and run";
 
 pub const VERSION: u32 = 1;
 pub const MAX_STEPS: usize = 128;
@@ -51,6 +51,17 @@ impl Kind {
             | Action::Parallel { .. }
             | Action::Chain { .. } => Self::Control,
         }
+    }
+}
+
+impl Action {
+    /// The step only waits, for a time or for the researcher. It runs in no
+    /// worker and asks nothing of an assistant, so the step limits skip it.
+    pub(crate) fn only_waits(&self) -> bool {
+        matches!(
+            self,
+            Self::Delay { .. } | Self::Until { .. } | Self::Input { .. }
+        )
     }
 }
 
@@ -489,7 +500,9 @@ pub fn render_prompt(template: &str, outputs: &Value, inputs: &Value) -> Result<
             Ok(())
         }
     }
-    const LIMIT: &str = "Task context exceeds 256 KiB; select a smaller output";
+    const LIMIT: &str = "This step's instructions and the earlier results they include are too long. Together they can hold 256 KB, or about 40,000 words. Have the step include less of an earlier result, such as the findings of a review instead of its report.";
+    // A paper too long to include is missing on purpose, so say what to do.
+    const NO_PAPER_TEXT: &str = "This step includes the text of the reviewed paper, but the paper is longer than about 20,000 words or the review found no text in it. Set up a new automation whose step revises the file in the conversation's folder instead.";
     let mut result = Limited(Vec::new());
     let mut start = 0;
     for c in regex.captures_iter(template) {
@@ -503,6 +516,12 @@ pub fn render_prompt(template: &str, outputs: &Value, inputs: &Value) -> Result<
         match root.get(&c[2]).and_then(|v| v.pointer(pointer)) {
             Some(Value::String(v)) => result.write_all(v.as_bytes()).map_err(|_| LIMIT)?,
             Some(v) if !v.is_null() => serde_json::to_writer(&mut result, v).map_err(|_| LIMIT)?,
+            _ if &c[1] == "output"
+                && pointer == "/paperText"
+                && root[&c[2]]["revisionTextAvailable"] == false =>
+            {
+                return Err(NO_PAPER_TEXT.into())
+            }
             _ => return Err(format!("Missing task input: {}", &c[0])),
         }
     }

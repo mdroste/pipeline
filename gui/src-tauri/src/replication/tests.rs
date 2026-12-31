@@ -382,6 +382,10 @@ fn stata_seed_warnings_follow_the_sample_command_and_not_the_word() {
         let seeded = package_with("main.do", &format!("set seed 42\n{random}"));
         assert_eq!(status(&seeded, "random_seeds"), "pass", "{random}");
     }
+    for comment in ["* set seed 42", "// set seed 42", "/* set seed 42 */"] {
+        let output = package_with("main.do", &format!("{comment}\ngen u = runiform()\n"));
+        assert_eq!(status(&output, "random_seeds"), "warn", "{comment}");
+    }
     let output = package_with("main.do", "bootstrap, reps(100) seed(7): reg y x\n");
     assert_eq!(status(&output, "random_seeds"), "pass");
 }
@@ -394,6 +398,7 @@ fn numpy_and_julia_seeds_are_recognized_however_they_are_passed() {
         "rng = np.random.default_rng(12345)\n",
         "rng = np.random.default_rng(\n    SEED,\n)\n",
         "np.random.seed(1)\nx = np.random.normal()\n",
+        "rng = np.random.default_rng(\n    7,  # fixed\n)\n",
     ] {
         let output = package_with("main.py", seeded);
         assert_eq!(status(&output, "random_seeds"), "pass", "{seeded}");
@@ -401,9 +406,17 @@ fn numpy_and_julia_seeds_are_recognized_however_they_are_passed() {
     for unseeded in [
         "rng = np.random.default_rng()\n",
         "x = np.random.normal()\nreseed(1)\n",
+        "# np.random.seed(1)\nx = np.random.normal()\n",
     ] {
         let output = package_with("main.py", unseeded);
         assert_eq!(status(&output, "random_seeds"), "warn", "{unseeded}");
+    }
+    for (seed, expected) in [("np", "pass"), ("# np", "warn")] {
+        let notebook = format!(
+            "{{\"cells\": [{{\"source\": [\n    \"{seed}.random.seed(1)\\n\",\n    \"x = np.random.normal()\"\n]}}]}}\n"
+        );
+        let output = package_with("main.ipynb", &notebook);
+        assert_eq!(status(&output, "random_seeds"), expected, "{notebook}");
     }
     let output = package_with("main.jl", "using Random\nseed!(1)\nx = rand(3)\n");
     assert_eq!(status(&output, "random_seeds"), "pass");

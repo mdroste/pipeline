@@ -1,5 +1,5 @@
 //! Which marks stand, and the batches the writers get.
-use super::verdicts::{verdicts, Verdicts};
+use super::verdicts::{importance, verdicts, Verdicts};
 use super::{
     counted, habits, item, reports, said_elsewhere, Mark, Marked, Parts, Passage, BATCH,
     MAX_SENTENCES,
@@ -86,10 +86,18 @@ pub(super) fn accept(part: &[Passage], found: &FoundMark) -> Option<Mark> {
 pub(super) fn placed(mut mark: Mark, passages: &[Passage]) -> Mark {
     static NUMBER: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\bP(\d+)\b").expect("valid paragraph pattern"));
-    static OPENS: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^\W*P(\d+)\b").expect("valid opening pattern"));
+    // Brackets or quotation marks around the number alone go with it: "[P5]
+    // says it" names a page as "P5 says it" does. Other punctuation before it,
+    // the first group, is the reason's own.
+    static OPENS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"^(\W*?)(?:\[P(\d+)\]|\(P(\d+)\)|“P(\d+)”|"P(\d+)"|‘P(\d+)’|'P(\d+)'|P(\d+)\b)"#,
+        )
+        .expect("valid opening pattern")
+    });
     let named = |found: &regex::Captures| {
-        let number: usize = found[1].parse().ok()?;
+        let number = found.iter().skip(2).flatten().next()?;
+        let number: usize = number.as_str().parse().ok()?;
         passages.get(number.checked_sub(1)?)
     };
     let percentiles = passages
@@ -106,14 +114,17 @@ pub(super) fn placed(mut mark: Mark, passages: &[Passage]) -> Mark {
             .and_then(|found| Some(named(&found)?.number))
             .filter(|number| *number != mark.paragraph);
     }
-    let why = OPENS.replace(&mark.why, |found: &regex::Captures| match named(found) {
-        Some(passage) if passage.number == mark.paragraph => "This paragraph".into(),
-        Some(passage) => match passage.pages.first().copied().flatten() {
-            Some(page) => format!("Page {page}"),
-            None if !passage.section.is_empty() => format!("“{}”", passage.section),
-            None => "Another paragraph".into(),
-        },
-        None => found[0].to_string(),
+    let why = OPENS.replace(&mark.why, |found: &regex::Captures| {
+        let name = match named(found) {
+            Some(passage) if passage.number == mark.paragraph => "This paragraph".into(),
+            Some(passage) => match passage.pages.first().copied().flatten() {
+                Some(page) => format!("Page {page}"),
+                None if !passage.section.is_empty() => format!("“{}”", passage.section),
+                None => "Another paragraph".into(),
+            },
+            None => return found[0].to_string(),
+        };
+        format!("{}{name}", &found[1])
     });
     mark.why = why.into_owned();
     mark
@@ -285,25 +296,26 @@ fn batched(
         mark.id = format!("M{}", index + 1);
     }
 
-    // Strong marks get a writer first when there are more than all can take.
+    // Strong marks get a writer first when there are more than all can take, and
+    // among those the ones an author gets to first.
     let waiting = marks.iter().filter(|mark| mark.versions.is_empty()).count();
     let size = BATCH.max(waiting.div_ceil(limit.max(1))).min(FULL_BATCH);
     let mut order: Vec<&Mark> = marks
         .iter()
         .filter(|mark| mark.versions.is_empty())
         .collect();
-    order.sort_by_key(|mark| !mark.strong);
+    order.sort_by_key(|mark| (!mark.strong, importance(&passages[mark.paragraph - 1])));
     let room = size * limit;
-    if order.len() > room {
+    let left = order.split_off(room.min(order.len()));
+    if !left.is_empty() {
         result.notes.push(format!(
             "{} no suggested versions: the review writes them for up to {room}.",
-            if order.len() - room == 1 {
-                "1 likely mark has".into()
-            } else {
-                format!("{} marks have", order.len() - room)
+            match left[..] {
+                [only] if !only.strong => "1 likely mark has".into(),
+                [_] => "1 mark has".into(),
+                _ => format!("{} marks have", left.len()),
             }
         ));
-        order.truncate(room);
     }
     order.sort_by_key(|mark| (mark.paragraph, mark.sentences));
     let examples: Vec<_> = examples(passages, &marks, verdicts)

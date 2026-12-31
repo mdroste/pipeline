@@ -2,7 +2,11 @@
 // raw values, clipping flags and extended missing codes through every sort.
 import { useMemo, useState } from "react";
 import type { FileTable } from "../../../lib/fileWorkspaceClient";
+import Button from "../../../ui/Button";
+import PaneToolbar from "../../../ui/PaneToolbar";
 import Select from "../../../ui/Select";
+import TextField from "../../../ui/TextField";
+import { useViewerControlSize, VIEWER_INPUT } from "../PaneTools";
 
 type Filter = "contains" | "equals" | "above" | "below" | "missing" | "present";
 type Sort = "original" | "ascending" | "descending";
@@ -36,6 +40,9 @@ const numeric = (value: string) =>
   Number.isFinite(Number(value))
     ? Number(value)
     : null;
+/** An index column, or one beside the table, may have no name. */
+const columnName = (table: FileTable, column: number) =>
+  table.columns[column] || "Column " + (column + 1);
 const number = (value: number) =>
   value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
 export function explore(table: FileTable, q: Query) {
@@ -93,11 +100,14 @@ export function explore(table: FileTable, q: Query) {
   if (sort !== "original") {
     const direction = sort === "ascending" ? 1 : -1;
     const collator = new Intl.Collator(undefined, { numeric: true });
+    // Text comes after the numbers in both directions, as missing cells come
+    // last, so either end of the numbers is at the top.
     items.sort(
       (a, b) =>
         Number(a.missing) - Number(b.missing) ||
+        Number(a.num === null) - Number(b.num === null) ||
         direction *
-          (excluded === 0 && a.num !== null && b.num !== null
+          (a.num !== null && b.num !== null
             ? a.num - b.num
             : collator.compare(a.raw, b.raw)),
     );
@@ -202,9 +212,9 @@ function Scatter({
   const a = axis(points.map((p) => p.a)),
     b = axis(points.map((p) => p.b));
   const label =
-    table.columns[y] +
+    columnName(table, y) +
     " against " +
-    table.columns[x] +
+    columnName(table, x) +
     " · " +
     points.length +
     " pairs";
@@ -252,6 +262,7 @@ function Scatter({
   );
 }
 export function useExplore(table: FileTable | null) {
+  const size = useViewerControlSize();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(initial);
   const [other, setOther] = useState(-1);
@@ -268,52 +279,60 @@ export function useExplore(table: FileTable | null) {
   const peak = Math.max(1, ...(result?.bars.map((b) => b.count) ?? []));
   return {
     button: table?.columns.length ? (
-      <button aria-pressed={open} onClick={() => setOpen(!open)}>
+      <Button
+        size={size}
+        variant="quiet"
+        pressed={open}
+        onClick={() => setOpen(!open)}
+      >
         Explore loaded rows
-      </button>
+      </Button>
     ) : null,
     rows: result?.indices ?? table?.rows.map((_, i) => i) ?? [],
     panel: result && table && (
       <section
-        className="max-h-[45%] shrink-0 overflow-auto border-b border-line bg-surface text-xs"
+        className="max-h-[45%] shrink-0 overflow-auto border-b border-line bg-surface text-ui-meta"
         aria-label="Explore loaded rows"
       >
-        <div className="file-toolbar">
+        <PaneToolbar plain>
           <strong>
             Loaded rows only · {result.indices.length} of {table.rows.length}{" "}
             match
           </strong>
           <Select
-            size="sm"
+            size={size}
             className="max-w-44"
             label="Explore column"
             value={String(column)}
             onChange={(value) =>
               setQuery({ ...initial, column: Number(value) })
             }
-            options={table.columns.map((name, i) => ({
+            options={table.columns.map((_, i) => ({
               value: String(i),
-              label: name || "Column " + (i + 1),
+              label: columnName(table, i),
             }))}
           />
           <Select
-            size="sm"
+            size={size}
             label="Filter condition"
             value={query.filter}
             onChange={(filter) => update({ filter })}
             options={FILTERS}
           />
           {!["missing", "present"].includes(query.filter) && (
-            <input
-              aria-label="Filter value"
-              className="w-28"
+            <TextField
+              type="search"
+              hideLabel
+              label="Filter value"
+              className="w-32"
+              inputClassName={VIEWER_INPUT[size]}
               placeholder="Filter value"
               value={query.text}
               onChange={(e) => update({ text: e.target.value })}
             />
           )}
           <Select
-            size="sm"
+            size={size}
             label="Sort rows"
             value={query.sort}
             onChange={(sort) => update({ sort })}
@@ -321,35 +340,37 @@ export function useExplore(table: FileTable | null) {
           />
           {table.columns.length > 1 && (
             <Select
-              size="sm"
+              size={size}
               className="max-w-44"
               label="Scatter against"
               value={String(y)}
               onChange={(value) => setOther(Number(value))}
               options={[
                 { value: "-1", label: "Scatter against…" },
-                ...table.columns.flatMap((name, i) =>
+                ...table.columns.flatMap((_, i) =>
                   i === column
                     ? []
                     : [
                         {
                           value: String(i),
-                          label: name || "Column " + (i + 1),
+                          label: columnName(table, i),
                         },
                       ],
                 ),
               ]}
             />
           )}
-          <button
+          <Button
+            size={size}
+            variant="quiet"
             onClick={() => {
               setOther(-1);
               setQuery({ ...initial, column });
             }}
           >
             Reset
-          </button>
-        </div>
+          </Button>
+        </PaneToolbar>
         <div className="flex flex-wrap items-center gap-4 px-3 py-2">
           <div className="space-y-1 tabular-nums">
             <p>
@@ -385,7 +406,7 @@ export function useExplore(table: FileTable | null) {
               <figure className="min-w-48 max-w-96 flex-1">
                 <figcaption>
                   {result.n ? "Histogram" : "Most frequent values"} ·{" "}
-                  {table.columns[column]}
+                  {columnName(table, column)}
                 </figcaption>
                 <div
                   className="flex h-16 items-end gap-1"
@@ -396,7 +417,7 @@ export function useExplore(table: FileTable | null) {
                 >
                   {result.bars.map((bar, index) => (
                     <div
-                      className="flex-1 rounded-t-sm"
+                      className="flex-1 rounded-t-ui-xs"
                       style={{
                         height: (100 * bar.count) / peak + "%",
                         background: "var(--ui-accent)",

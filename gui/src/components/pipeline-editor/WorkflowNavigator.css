@@ -14,9 +14,9 @@
   border-bottom: 1px solid var(--ui-border);
 }
 .designer-toolbar,
+.designer-review-name,
 .designer-stage-nav,
 .designer-save,
-.designer-secondary,
 .designer-outline-title,
 .designer-picker {
   display: flex;
@@ -25,8 +25,8 @@
   gap: var(--ui-space-2);
 }
 .designer-toolbar {
-  padding-inline: var(--ui-page-gutter);
   justify-content: space-between;
+  padding: 0 var(--ui-page-gutter) var(--ui-space-1);
 }
 /* The page header and the toolbar share one band above the canvas. */
 .designer-page-head .ui-page-header--workspace {
@@ -36,28 +36,12 @@
 .designer-notice {
   margin: 0 var(--ui-page-gutter) var(--ui-space-3);
 }
-/* Give the title the remaining row width. Measure its trigger at the actual
-   title font size, with the chevron outside the text. Long names can wrap. */
 .designer-review-name {
   flex: 1 1 16rem;
   min-width: 0;
 }
-:root .designer-page-head .designer-profile {
-  width: max-content;
-  max-width: 100%;
-  padding: 0 var(--ui-space-1);
-  margin-left: calc(-1 * var(--ui-space-1));
-  font-size: var(--ui-text-label);
-  font-weight: 600;
-  letter-spacing: normal;
-  line-height: var(--ui-leading-snug);
-  border-color: transparent;
-}
-.designer-profile > span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  overflow: visible;
+.designer-profile {
+  max-width: min(28rem, 100%);
 }
 .designer-stage-nav {
   min-width: 0;
@@ -65,10 +49,6 @@
 }
 .designer-stage-picker {
   max-width: min(24rem, 100%);
-}
-.designer-toolbar {
-  row-gap: var(--ui-space-2);
-  padding-bottom: var(--ui-space-1);
 }
 .designer-body {
   display: flex;
@@ -83,11 +63,6 @@
   padding: var(--ui-space-2) var(--ui-page-gutter);
   border-bottom: 1px solid var(--ui-border);
 }
-.designer-picker .ui-select-trigger {
-  max-width: 100%;
-  min-width: 0;
-  flex: 1;
-}
 .designer-body .designer-nav {
   background: var(--ui-surface);
   border-color: var(--ui-border);
@@ -97,7 +72,7 @@
   justify-content: space-between;
   padding: var(--ui-space-3) var(--ui-space-4);
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .designer-section {
   padding: 0 var(--ui-space-2) var(--ui-space-3);
@@ -109,7 +84,7 @@
   color: var(--ui-muted);
   background: var(--ui-surface);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .designer-row {
   display: block;
@@ -125,26 +100,20 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
-.designer-row:hover,
-.designer-row[aria-pressed="true"] {
-  background: var(--ui-sunken);
-}
-.designer-row[aria-pressed="true"] {
-  box-shadow: inset 2px 0 var(--ui-inverse);
-  font-weight: 500;
-}
-.designer-step-title.ui-input {
+/* The step's name, edited where it is read. */
+.designer-step-title {
   width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  padding: var(--ui-space-0-5) 0;
   color: var(--ui-text);
   font-size: var(--ui-text-display);
-  font-weight: 600;
-  letter-spacing: -0.03em;
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: var(--ui-tracking-title);
   background: transparent;
-  border-color: transparent;
-  padding-inline: 0;
 }
-.designer-step-title.ui-input:hover,
-.designer-step-title.ui-input:focus {
+.designer-step-title:hover,
+.designer-step-title:focus {
   border-color: var(--ui-control-border);
 }
 .designer-canvas > div {
@@ -153,28 +122,7 @@
   margin-inline: auto;
 }
 .designer-prompt {
-  height: calc(100% - 5.5rem);
+  height: 100%;
   max-width: 88ch;
   min-height: 14rem;
-}
-.designer-prompt textarea {
-  color: var(--ui-text);
-  background: var(--ui-surface);
-  border-color: var(--ui-control-border);
-  border-radius: var(--ui-radius-md);
-  font-family: inherit;
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-relaxed);
-}
-
-.designer-advanced {
-  max-width: 88ch;
-  margin-top: var(--ui-space-4);
-  border-top: 1px solid var(--ui-border);
-  padding-top: var(--ui-space-3);
-  font-size: var(--ui-text-label);
-}
-.designer-advanced summary {
-  cursor: pointer;
-  font-weight: 500;
 }

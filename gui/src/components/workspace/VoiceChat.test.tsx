@@ -102,6 +102,7 @@ function start() {
   const page = render(view());
   click("Voice chat");
   expect(invoke).not.toHaveBeenCalled();
+  expect(screen.getByText(/sends the text when you pause/)).toBeVisible();
   click("Start talking");
   expect(starts()[0].text).toBeNull();
   return page;
@@ -188,7 +189,7 @@ it("allows interruption during playback without letting a late completion restar
   const page = start();
   await event(0, "final", "Read the table");
   page.rerender(view(send.mock.calls[0][1]));
-  fireEvent.click(await screen.findByRole("button", { name: "Skip reply" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Skip answer" }));
   await event(1, "spoken");
   expect(starts().map(({ text }) => text)).toEqual([
     null,

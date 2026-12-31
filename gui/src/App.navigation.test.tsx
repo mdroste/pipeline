@@ -3,6 +3,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -10,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { router } from "./lib/router";
+import { useUnsavedText } from "./lib/unsavedText";
 import { queuedRun } from "./test/queuedRunFixture";
 import {
   createAppTestFixture,
@@ -235,7 +237,7 @@ describe("App navigation", () => {
     expect(screen.queryByText("Dashboard workspace")).not.toBeInTheDocument();
   });
 
-  it("says so when a listed conversation can't be opened", async () => {
+  it("says so when a listed conversation can’t be opened", async () => {
     const user = userEvent.setup();
     localStorage.setItem("pipeline.ui.page", "home");
     const unhandled = invoke.getMockImplementation()!;
@@ -264,6 +266,7 @@ describe("App navigation", () => {
     await waitFor(() =>
       expect(mocks.notify).toHaveBeenCalledWith(
         expect.stringContaining("Conversation not found"),
+        "error",
       ),
     );
   });
@@ -315,7 +318,8 @@ describe("App navigation", () => {
 
       await waitFor(() =>
         expect(mocks.notify).toHaveBeenCalledWith(
-          `Couldn't ${word === "opened" ? "open" : "start"} the conversation. This conversation no longer exists. Choose another conversation.`,
+          `Couldn’t ${word === "opened" ? "open" : "start"} the conversation. This conversation no longer exists. Choose another conversation.`,
+          "error",
         ),
       );
     },
@@ -470,20 +474,18 @@ describe("App navigation", () => {
     expect(localStorage.getItem("pipeline.ui.page")).toBe("project-index");
   });
 
-  it("keeps a concise privacy link beside Start review without an acknowledgement step", async () => {
+  it("starts a review without an acknowledgement step", async () => {
     render(<App />);
-    const preview = await screen.findByRole("button", { name: "Start review" });
-    const privacy = screen.getByRole("button", { name: "Data and privacy" });
-    expect(privacy).toBeVisible();
-    expect(preview.parentElement).toContainElement(privacy);
+    await screen.findByRole("button", { name: "Start review" });
     expect(
       screen.queryByRole("button", { name: "Got it" }),
     ).not.toBeInTheDocument();
   });
 
-  it("links review setup to the detailed privacy explanation", async () => {
+  it("links Review details to the detailed privacy explanation", async () => {
     const user = userEvent.setup();
     render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Details" }));
     await user.click(screen.getByRole("button", { name: "Data and privacy" }));
     expect(
       await screen.findByRole("heading", {
@@ -576,6 +578,24 @@ describe("App navigation", () => {
       expect.anything(),
     );
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before quitting would lose text typed into a project's view", async () => {
+    renderHook(() => useUnsavedText("referee response", true));
+    confirmDialog.mockResolvedValue(false);
+    render(<App />);
+    const close = onCloseRequested.mock.calls[0][0] as (event: {
+      preventDefault: () => void;
+    }) => Promise<void>;
+    await act(async () => close({ preventDefault: vi.fn() }));
+    expect(confirmDialog).toHaveBeenCalledExactlyOnceWith(
+      "Quitting will discard your unsaved changes.",
+      expect.objectContaining({ confirmLabel: "Discard and quit" }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith(
+      "complete_app_close",
+      expect.anything(),
+    );
   });
 
   it("asks before closing the window would stop a running review", async () => {

@@ -175,7 +175,7 @@ pub(super) fn add_remote(context: &Context<'_>, name: &str, url: &str) -> Workbe
     let url = remote_address(url)?;
     context.local(&["remote", "add", name, &url])?;
     Ok(Outcome::notice(
-        "Remote added. Select its destination branch before pulling or publishing.",
+        "Remote added. Select a branch on it before pulling or publishing.",
     ))
 }
 

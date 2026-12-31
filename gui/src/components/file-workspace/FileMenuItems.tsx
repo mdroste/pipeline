@@ -8,7 +8,7 @@ import type { FileAdapter } from "../../lib/fileWorkspaceClient";
 import { baseName } from "../../lib/fileTree";
 import { copyText } from "../../lib/clipboard";
 import { SHOW_IN_FOLDER, SYSTEM_TRASH } from "../../lib/platform";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { MenuGroups, MenuItem } from "../../ui";
 
 export interface FileMenuActions {
@@ -45,9 +45,7 @@ export default function FileMenuItems({
 }) {
   const file = kind === "file";
   const attempt = (work: Promise<void> | undefined) =>
-    void work?.catch((e) =>
-      onError(`Couldn't open ${path}. ${workbenchErrorMessage(e)}`),
-    );
+    void work?.catch((e) => onError(couldnt(`open ${path}`, e)));
   const full = adapter.absolutePath?.(path);
   return (
     <MenuGroups
@@ -78,7 +76,7 @@ export default function FileMenuItems({
         ],
         [
           file && actions.ask && (
-            <MenuItem onSelect={actions.ask}>Ask about this</MenuItem>
+            <MenuItem onSelect={actions.ask}>Ask</MenuItem>
           ),
           file && actions.addToDocuments && (
             <MenuItem onSelect={actions.addToDocuments}>
@@ -86,21 +84,19 @@ export default function FileMenuItems({
             </MenuItem>
           ),
           file && actions.run && (
-            <MenuItem onSelect={actions.run}>Run…</MenuItem>
+            <MenuItem onSelect={actions.run}>Run settings…</MenuItem>
           ),
         ],
         kind === "folder"
           ? [
               actions.newFile && (
-                <MenuItem onSelect={actions.newFile}>New file here…</MenuItem>
+                <MenuItem onSelect={actions.newFile}>New file…</MenuItem>
               ),
               actions.newFolder && (
-                <MenuItem onSelect={actions.newFolder}>
-                  New folder here…
-                </MenuItem>
+                <MenuItem onSelect={actions.newFolder}>New folder…</MenuItem>
               ),
               actions.addFiles && (
-                <MenuItem onSelect={actions.addFiles}>Add files here…</MenuItem>
+                <MenuItem onSelect={actions.addFiles}>Add files…</MenuItem>
               ),
               actions.collapse && (
                 <MenuItem onSelect={actions.collapse}>Collapse all</MenuItem>
@@ -129,7 +125,7 @@ export default function FileMenuItems({
           actions.move && <MenuItem onSelect={actions.move}>Move…</MenuItem>,
           actions.trash && (
             <MenuItem danger shortcut="Del" onSelect={actions.trash}>
-              Move to {SYSTEM_TRASH}
+              Move to {SYSTEM_TRASH}…
             </MenuItem>
           ),
         ],

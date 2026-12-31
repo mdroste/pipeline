@@ -3,7 +3,6 @@
 // screen follows one selection (artifact-explorer/sources.ts).
 // A compact explorer is the source pane beside the findings: it shows only the
 // requested file, never the sources list or file tabs.
-import { Icon } from "../ui/icons";
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type { ArtifactExplorerProps, RunExhibit } from "../lib/artifactTypes";
 export type {
@@ -36,14 +35,23 @@ import {
   FILES,
   TABLES,
   exhibitSelection,
+  fileLabel,
   placeOf,
   resultCounts,
   reviewersOf,
   type SourcesPlace,
 } from "./artifact-explorer/sources";
-import ReportIssueLink from "./ReportIssueLink";
-import { Button, Notice, Spinner } from "../ui";
-import { QuoteBar, ReturnToFinding } from "./artifact-explorer/SourceBars";
+import { Button, Notice, PaneToolbar, Spinner } from "../ui";
+import {
+  BackButton,
+  QuoteBar,
+  SourceTitle,
+} from "./artifact-explorer/SourceBars";
+import {
+  SourceReader,
+  SourceReading,
+  SourceReadingButtons,
+} from "./artifact-explorer/SourceReading";
 const FileWorkspace = lazy(() => import("./file-workspace/FileWorkspace"));
 
 const NO_EXHIBITS: RunExhibit[] = [];
@@ -158,12 +166,12 @@ export default function ArtifactExplorer({
   // Graceful degradation: no manifest → plain report view.
   if (manifestError) {
     return (
-      <div className="h-full overflow-y-auto">
+      <div className="flex h-full min-h-0 flex-col">
         <Notice
           tone="error"
           role="alert"
-          className="m-4"
-          title="Couldn’t load this review’s saved outputs."
+          className="m-4 shrink-0"
+          title="Couldn’t load this review’s sources."
           action={
             <Button size="sm" onClick={retryManifest}>
               Retry
@@ -171,20 +179,32 @@ export default function ArtifactExplorer({
           }
         >
           <p>{manifestError}</p>
-          <ReportIssueLink />
         </Notice>
         {fallbackMarkdown && (
-          <section aria-label="Saved report text">
-            <p className="mx-4 text-xs text-ink-muted">
-              Showing the fallback report.
-            </p>
-            <ReportViewer markdown={fallbackMarkdown} />
-          </section>
+          <SourceReading>
+            <section
+              aria-label="Saved report text"
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <PaneToolbar>
+                <SourceTitle>Saved report text</SourceTitle>
+                {!compact && <SourceReadingButtons />}
+              </PaneToolbar>
+              <div className="min-h-0 flex-1">
+                <SourceReader>
+                  <ReportViewer
+                    markdown={fallbackMarkdown}
+                    initialContentsOpen={false}
+                  />
+                </SourceReader>
+              </div>
+            </section>
+          </SourceReading>
         )}
       </div>
     );
   }
-  if (!manifest) return <Spinner label="Loading saved outputs…" />;
+  if (!manifest) return <Spinner label="Loading sources…" />;
 
   // From a figure or a finding to its page, and back.
   const origin =
@@ -201,6 +221,7 @@ export default function ArtifactExplorer({
         )
       : null;
   const isFile = !compact && (place.kind === "file" || !!fileTab);
+  const openName = entry && fileLabel(entry);
 
   const loaded = loadError ? (
     <Notice tone="error" className="m-6">
@@ -237,7 +258,7 @@ export default function ArtifactExplorer({
       )}
     </RunMarkdown>
   ) : (
-    <Spinner label={`Loading ${entry?.label ?? "file"}…`} />
+    <Spinner label={`Loading ${openName ?? "file"}…`} />
   );
 
   const view = () => {
@@ -284,99 +305,100 @@ export default function ArtifactExplorer({
   };
 
   return (
-    <div className="flex h-full min-h-0">
-      {!compact && (
-        <SourcesNav
-          open={navigationOpen}
-          setOpen={setNavigationOpen}
-          manifest={manifest}
-          place={place}
-          exhibits={listed}
-          reviewers={reviewers}
-          findingCounts={counts}
-          onSelect={showArtifact}
-        />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {(returnTo || originName || isFile) && (
-          <div className="file-toolbar bg-surface">
-            {returnTo && <ReturnToFinding returnTo={returnTo} />}
-            {originName && (
-              <ReturnToFinding
-                returnTo={{
-                  label: `Back to ${originName}`,
-                  onReturn: () => goBackTo(origin),
-                }}
-              />
-            )}
-            {isFile && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => showArtifact(FILES)}
-                  className="inline-flex items-center gap-1 font-medium text-ink"
-                >
-                  <Icon name="chevron-left" className="h-3.5 w-3.5" />
-                  All files
-                </button>
-                <span className="min-w-0 truncate">{entry?.label}</span>
-                <button
-                  type="button"
-                  className="ml-auto"
-                  onClick={() =>
-                    setFileTab(fileTab ? null : { path: selected })
-                  }
-                >
-                  {fileTab ? "Return to file preview" : "Open in tabs"}
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        {selectionNotice && (
-          <Notice tone="warning" role="status" className="mx-4 my-2 shrink-0">
-            {selectionNotice}
-          </Notice>
-        )}
-        {quote && (
-          <QuoteBar
-            quote={quote.quote}
-            found={quoteFound?.key === quote.key ? quoteFound.found : null}
+    <SourceReading>
+      <div className="flex h-full min-h-0">
+        {!compact && (
+          <SourcesNav
+            open={navigationOpen}
+            setOpen={setNavigationOpen}
+            manifest={manifest}
+            place={place}
+            exhibits={listed}
+            reviewers={reviewers}
+            findingCounts={counts}
+            onSelect={showArtifact}
           />
         )}
-        {fileTab && (
-          <div className="min-h-0 flex-1">
-            <Suspense fallback={<Spinner label="Loading files…" />}>
-              <FileWorkspace
-                key={runId}
-                adapter={fileAdapter}
-                paths={manifest.artifacts.map((a) => a.rel_path)}
-                initial={fileTab}
-              />
-            </Suspense>
-          </div>
-        )}
-        <div className={fileTab ? "hidden" : "min-h-0 flex-1"}>
-          {!compact && paper.current && (
-            <PaperView
-              key={runId}
-              runId={runId}
-              manifest={manifest}
-              place={paper.current}
-              selected={selected}
-              visit={visit}
-              previews={previews}
-              canRetry={canRetry}
-              onPdfFailure={setFailedPdf}
-              hidden={place.kind !== "paper"}
-              onSelect={showArtifact}
-            >
-              {loaded}
-            </PaperView>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {(returnTo || originName || isFile) && (
+            <PaneToolbar>
+              {returnTo && (
+                <BackButton
+                  label={returnTo.label}
+                  onClick={returnTo.onReturn}
+                />
+              )}
+              {originName && (
+                <BackButton
+                  label={`Back to ${originName}`}
+                  onClick={() => goBackTo(origin)}
+                />
+              )}
+              {isFile && (
+                <>
+                  <BackButton
+                    label="All files"
+                    onClick={() => showArtifact(FILES)}
+                  />
+                  <SourceTitle>{openName}</SourceTitle>
+                  {!fileTab && <SourceReadingButtons />}
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      setFileTab(fileTab ? null : { path: selected })
+                    }
+                  >
+                    {fileTab ? "Return to file preview" : "Open in tabs"}
+                  </Button>
+                </>
+              )}
+            </PaneToolbar>
           )}
-          {view()}
+          {selectionNotice && (
+            <Notice tone="warning" role="status" className="mx-4 my-2 shrink-0">
+              {selectionNotice}
+            </Notice>
+          )}
+          {quote && (
+            <QuoteBar
+              quote={quote.quote}
+              found={quoteFound?.key === quote.key ? quoteFound.found : null}
+            />
+          )}
+          {fileTab && (
+            <div className="min-h-0 flex-1">
+              <Suspense fallback={<Spinner label="Loading files…" />}>
+                <FileWorkspace
+                  key={runId}
+                  adapter={fileAdapter}
+                  paths={manifest.artifacts.map((a) => a.rel_path)}
+                  initial={fileTab}
+                />
+              </Suspense>
+            </div>
+          )}
+          <div className={fileTab ? "hidden" : "min-h-0 flex-1"}>
+            {!compact && paper.current && (
+              <PaperView
+                key={runId}
+                runId={runId}
+                manifest={manifest}
+                place={paper.current}
+                selected={selected}
+                visit={visit}
+                previews={previews}
+                canRetry={canRetry}
+                onPdfFailure={setFailedPdf}
+                hidden={place.kind !== "paper"}
+                onSelect={showArtifact}
+              >
+                {loaded}
+              </PaperView>
+            )}
+            {view()}
+          </div>
         </div>
       </div>
-    </div>
+    </SourceReading>
   );
 }

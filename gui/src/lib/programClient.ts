@@ -9,7 +9,11 @@ export interface Followup {
     text: string;
     model: string | null;
     effort: string | null;
-    binding: { runtimeRoot: string };
+    binding: {
+      runtimeRoot: string;
+      presetId?: string | null;
+      permissionProfile?: string | null;
+    };
     context: { items: ContextItem[] };
     turnBudget: number;
   };

@@ -103,7 +103,7 @@ fn a_project_recipe_blocks_the_move_by_name() {
     let refused = move_to(&fixture, Some(&other)).unwrap_err();
     assert!(refused.message.contains("Journal checklist"), "{refused:?}");
     assert!(
-        refused.message.contains("Disable the recipe"),
+        refused.message.contains("Turn off the guided task"),
         "{refused:?}"
     );
     resolve_harness(&fixture.store, &fixture.session_id).unwrap();

@@ -116,7 +116,7 @@ async function launch(
       fireEvent.click(screen.getByRole("button", { name })),
     choose: async (path: string, item: string) => {
       fireEvent.click(
-        screen.getByRole("button", { name: `More actions for ${path}` }),
+        screen.getByRole("button", { name: `Actions for ${path}` }),
       );
       fireEvent.click(await screen.findByRole("menuitem", { name: item }));
     },
@@ -133,14 +133,14 @@ it("keeps a file unchecked, and the unsent message, after a restart", async () =
   let page = await launch(repository([paper, interviews]));
   page.toggle("data/interviews.csv");
   page.type("Commit summary", "Tighten the introduction");
-  page.type("Commit description", "After the referee's first point.");
+  page.type("Commit description", "After the referee’s first point.");
   page.quit();
 
   page = await launch(repository([paper, interviews]));
   expect(page.included("data/interviews.csv")).not.toBeChecked();
   expect(page.included("paper.tex")).toBeChecked();
   expect(page.summary().value).toBe("Tighten the introduction");
-  expect(page.description().value).toBe("After the referee's first point.");
+  expect(page.description().value).toBe("After the referee’s first point.");
   page.click("Commit 1 file to main");
   await page.waitFor(() =>
     expect(page.actions).toEqual([
@@ -148,7 +148,7 @@ it("keeps a file unchecked, and the unsent message, after a restart", async () =
         kind: "commit",
         paths: ["paper.tex"],
         summary: "Tighten the introduction",
-        description: "After the referee's first point.",
+        description: "After the referee’s first point.",
       },
     ]),
   );
@@ -291,7 +291,7 @@ it("leaves out an unchecked file that Git reports as renamed", async () => {
   expect(page.included(renamed.path)).toBeChecked();
 });
 
-it("drops Git's merge message when the merge ended while Pipeline was closed", async () => {
+it("drops Git’s merge message when the merge ended while Pipeline was closed", async () => {
   let page = await launch(
     repository([paper], {
       operation: "merge",

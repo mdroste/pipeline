@@ -6,7 +6,9 @@ import AssistantAccessChoice, {
   isAssistantAccess,
   type AssistantAccess,
 } from "../AssistantAccessChoice";
-import { Card, muted } from "./shared";
+import SaveFeedback from "../SaveFeedback";
+import { Card } from "./shared";
+import useSaveFeedback from "./useSaveFeedback";
 
 /** The project setting sent with every conversation's instructions. */
 const FIELD_CONVENTIONS_KEY = "fieldConventions";
@@ -51,7 +53,6 @@ export default function ProjectAssistantAccess({
   const { harnessClient, researcherClient } = useProjectEnvironment();
   const report = useRef(reportError);
   report.current = reportError;
-  const examplesHintId = useId();
   const examplesGroup = useId();
   const [hasProposals, setHasProposals] = useState(false);
   useEffect(() => {
@@ -76,7 +77,14 @@ export default function ProjectAssistantAccess({
   const [inherited, setInherited] = useState<AssistantAccess>("inspect");
   const [conventions, setConventions] = useState("");
   const [aboutYouDefault, setAboutYouDefault] = useState(true);
-  const [saving, setSaving] = useState(false);
+  // One save at a time, each reported beside the control that made it.
+  const access = useSaveFeedback();
+  const field = useSaveFeedback();
+  const background = useSaveFeedback();
+  const samples = useSaveFeedback();
+  const saving = [access, field, background, samples].some(
+    (save) => save.feedback.pending,
+  );
   useEffect(() => {
     let stale = false;
     setConfig(null);
@@ -107,22 +115,15 @@ export default function ProjectAssistantAccess({
     change: (body: Record<string, unknown>) => Record<string, unknown>,
     operation: string,
   ) => {
-    setSaving(true);
-    try {
-      // The full profile editor writes the same record; start from its latest.
-      const latest = await harnessClient.getWorkspaceConfig(workspaceId);
-      const next = await harnessClient.saveWorkspaceConfig({
-        workspaceId,
-        expectedRevision: latest.revision,
-        body: change({ ...latest.body }),
-        operationId: `${operation}-${crypto.randomUUID()}`,
-      });
-      setConfig(next);
-    } catch (cause) {
-      report.current(cause);
-    } finally {
-      setSaving(false);
-    }
+    // The full profile editor writes the same record; start from its latest.
+    const latest = await harnessClient.getWorkspaceConfig(workspaceId);
+    const next = await harnessClient.saveWorkspaceConfig({
+      workspaceId,
+      expectedRevision: latest.revision,
+      body: change({ ...latest.body }),
+      operationId: `${operation}-${crypto.randomUUID()}`,
+    });
+    setConfig(next);
   };
   const trimmed = conventions.trim();
   const tooLong =
@@ -131,20 +132,24 @@ export default function ProjectAssistantAccess({
   // An empty setting is removed, so a project that never sets one, and one
   // that clears it, send the same instructions.
   const saveConventions = () =>
-    save((body) => {
-      if (trimmed) body[FIELD_CONVENTIONS_KEY] = trimmed;
-      else delete body[FIELD_CONVENTIONS_KEY];
-      return body;
-    }, "project-conventions");
+    void field.run(() =>
+      save((body) => {
+        if (trimmed) body[FIELD_CONVENTIONS_KEY] = trimmed;
+        else delete body[FIELD_CONVENTIONS_KEY];
+        return body;
+      }, "project-conventions"),
+    );
   const ownAboutYou = config?.body[ABOUT_YOU_KEY];
   const aboutYou =
     typeof ownAboutYou === "boolean" ? ownAboutYou : aboutYouDefault;
   const saveAboutYou = (use: boolean) =>
-    save((body) => {
-      if (use === aboutYouDefault) delete body[ABOUT_YOU_KEY];
-      else body[ABOUT_YOU_KEY] = use;
-      return body;
-    }, "project-about-you");
+    void background.run(() =>
+      save((body) => {
+        if (use === aboutYouDefault) delete body[ABOUT_YOU_KEY];
+        else body[ABOUT_YOU_KEY] = use;
+        return body;
+      }, "project-about-you"),
+    );
   // Saved even when it matches what comes first already, so a choice of papers
   // outlasts a retired grant Kind that another computer may still save.
   const ownExamples = config?.body[WRITING_EXAMPLES_KEY];
@@ -155,20 +160,25 @@ export default function ProjectAssistantAccess({
         ? "grant"
         : "paper";
   const saveExamples = (kind: WritingExamples) =>
-    save(
-      (body) => ({ ...body, [WRITING_EXAMPLES_KEY]: kind }),
-      "project-writing-examples",
+    void samples.run(() =>
+      save(
+        (body) => ({ ...body, [WRITING_EXAMPLES_KEY]: kind }),
+        "project-writing-examples",
+      ),
     );
   return (
     <Card title="Assistants">
       <AssistantAccessChoice
         value={value}
         onChange={(mode) =>
-          void save((body) => ({ ...body, mode }), "project-access")
+          void access.run(() =>
+            save((body) => ({ ...body, mode }), "project-access"),
+          )
         }
         disabled={!config || saving}
-        hint="Conversations in this project use this from their next message. A conversation that sets its own access in Assistant settings keeps that choice."
+        hint="Applies from the next message, unless a conversation sets its own access."
       />
+      <SaveFeedback {...access.feedback} />
       <TextField
         multiline
         className="mt-4"
@@ -176,13 +186,9 @@ export default function ProjectAssistantAccess({
         rows={4}
         value={conventions}
         disabled={!config}
-        placeholder="Economics. Use the field's notation; report standard errors clustered as in the paper."
+        placeholder="Economics. Use the field’s notation. Report standard errors clustered as in the paper."
         onChange={(event) => setConventions(event.target.value)}
-        help={
-          tooLong
-            ? undefined
-            : "Your field and the conventions assistants should follow. Every conversation in this project follows it from its next message, on every connection and with every assistant profile."
-        }
+        help={tooLong ? undefined : "Applies from the next message."}
         error={
           tooLong ? (
             <span role="alert">
@@ -195,23 +201,28 @@ export default function ProjectAssistantAccess({
       <Button
         className="mt-2"
         disabled={!config || saving || !changed || tooLong}
-        onClick={() => void saveConventions()}
+        onClick={saveConventions}
       >
         Save field and conventions
       </Button>
+      <SaveFeedback
+        {...field.feedback}
+        dirty={Boolean(config) && changed}
+        retry={saveConventions}
+      />
       <Switch
         className="mt-4"
         label="Use About you in this project"
-        description="Sends your background from Settings → About you with every conversation here, before this project’s field and conventions. Turn it off for work written in someone else’s voice."
+        description="Sends your background from Settings → About you with every conversation here."
         checked={aboutYou}
         disabled={!config || saving}
-        onChange={(use) => void saveAboutYou(use)}
+        onChange={saveAboutYou}
       />
+      <SaveFeedback {...background.feedback} />
       {aboutYou && (hasProposals || examples === "grant") && (
         <fieldset
-          className="mt-3 space-y-1.5 pl-6 text-xs"
+          className="mt-3 space-y-1.5 pl-6 text-ui-meta"
           disabled={!config || saving}
-          aria-describedby={examplesHintId}
         >
           <legend className="mb-1">Start with</legend>
           {examplesChoices.map(([kind, label]) => (
@@ -221,13 +232,10 @@ export default function ProjectAssistantAccess({
               name={examplesGroup}
               value={kind}
               checked={examples === kind}
-              onChange={(value) => void saveExamples(value)}
+              onChange={saveExamples}
             />
           ))}
-          <p id={examplesHintId} className={muted}>
-            Conversations here read these writing examples from About you first.
-            Choose Grant proposals for a grant project.
-          </p>
+          <SaveFeedback {...samples.feedback} />
         </fieldset>
       )}
     </Card>

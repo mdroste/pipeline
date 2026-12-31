@@ -94,12 +94,12 @@ impl Children {
     }
     pub fn start(&mut self, id: &str, requested: u8) -> Result<(), String> {
         if id.is_empty() || id.len() > 512 {
-            return Err("Invalid native idea subagent identity".into());
+            return Err("Invalid idea assistant identity".into());
         }
         let fresh = self.started.insert(id.to_owned());
         if self.started.len() > usize::from(requested) {
             return Err(format!(
-                "The provider started more than the requested {requested} idea subagents."
+                "The provider started more than the requested {requested} idea assistants."
             ));
         }
         if fresh {
@@ -117,7 +117,7 @@ impl Children {
     }
     pub fn verify(&self, requested: u8) -> Result<(), String> {
         if self.started.len() != usize::from(requested) || self.completed != self.started {
-            return Err(format!("Requested {requested} idea subagents. The provider confirmed {} started and {} completed. Review the step before retrying.", self.started.len(), self.completed.len()));
+            return Err(format!("Requested {requested} idea assistants. The provider confirmed {} started and {} completed. Review the step before retrying.", self.started.len(), self.completed.len()));
         }
         Ok(())
     }

@@ -6,7 +6,7 @@ const marked = (original: string, words: string[]) =>
     marked ? `[${text}]` : text,
   );
 
-it("marks the words, whatever the document's spacing", () => {
+it("marks the words, whatever the document’s spacing", () => {
   expect(marked("Pay  also reflects\nhours.", ["also reflects hours"])).toEqual(
     ["Pay ", "[also reflects hours]", "."],
   );
@@ -27,7 +27,7 @@ it("marks a formula whole", () => {
   ]);
 });
 
-it("doesn't take two dollar amounts for a formula", () => {
+it("doesn’t take two dollar amounts for a formula", () => {
   expect(marked("From $214,000 to $305K, pay rose.", ["pay rose"])).toEqual([
     "From $214,000 to $305K, ",
     "[pay rose]",

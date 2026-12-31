@@ -3,7 +3,8 @@ import Badge, { type StatusTone } from "../../ui/Badge";
 import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { Menu, MenuItem } from "../../ui/Menu";
+import { Menu } from "../../ui/Menu";
+import PageHeader from "../../ui/PageHeader";
 import Tooltip from "../../ui/Tooltip";
 import ExportControls from "../ExportControls";
 import { router } from "../../lib/router";
@@ -20,7 +21,12 @@ import ApplyEdits from "./ApplyEdits";
 import ReportAttention, {
   type ReportAttentionNotices,
 } from "./ReportAttention";
-import { ReportRevisionsButton } from "./ReportRevisions";
+import {
+  AutomateItem,
+  ReportRevisionsButton,
+  useRevisionProject,
+} from "./ReportRevisions";
+import "./reportHeader.css";
 
 interface Props {
   onBack?: () => void;
@@ -73,13 +79,13 @@ function useProjectName(projectId?: string) {
 }
 
 const TRAIL_LINK =
-  "rounded-sm text-ui-label text-ink-muted transition-colors hover:text-ink";
+  "rounded-ui-xs text-ui-label text-ink-muted transition-colors hover:text-ink";
 
 /**
  * Where the report sits: "<Project> › Reviews ›" when it was opened from a
  * project, "Review history ›" when opened from history, then its title.
  */
-function ReportLocation({
+export function ReportLocation({
   projectId,
   onBack,
 }: {
@@ -87,12 +93,8 @@ function ReportLocation({
   onBack?: () => void;
 }) {
   const projectName = useProjectName(projectId);
-  if (!projectId && !onBack) return null;
   const separator = (
-    <Icon
-      name="chevron-right"
-      className="h-3.5 w-3.5 shrink-0 text-ink-muted"
-    />
+    <Icon size="sm" name="chevron-right" className="shrink-0 text-ink-muted" />
   );
   const project = (destination: "overview" | "reviews") =>
     void router.navigate({
@@ -137,8 +139,7 @@ function ReportLocation({
 }
 
 /** One row: where the report came from, its title and status, what needs
- *  attention, and what to do with it. Run details sit in the tab row. A long
- *  title wraps to a second line; past that, its full text is on hover. */
+ *  attention, and what to do with it. The date sits in the tab row. */
 export default function ReportHeader({
   onBack,
   projectId,
@@ -161,7 +162,8 @@ export default function ReportHeader({
   const tone = TONE[display.tone] ?? "error";
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
-  const automatePath = runManifest?.input_path;
+  // In a project, Automate follow-up is in the Revisions menu.
+  const inRevisions = useRevisionProject() !== null;
   const inputPath = runManifest?.input_path;
   const edits = report?.products?.edits;
   const isWord = /\.docx?$/i.test(inputPath ?? "");
@@ -169,100 +171,90 @@ export default function ReportHeader({
     (report?.quality?.partially_verified_evidence ?? 0) +
     (report?.quality?.unverified_evidence ?? 0);
   return (
-    <header className="flex min-h-[52px] shrink-0 items-center gap-3 border-b border-line px-[var(--ui-page-gutter)] py-2">
-      {/* Let the project trail take its own line when it cannot sit beside
-          the title. The status and report actions stay in the same row. */}
-      <div
-        className={`flex min-w-0 shrink items-center gap-x-1.5 ${projectId ? "flex-wrap" : ""}`}
-      >
-        <ReportLocation projectId={projectId} onBack={onBack} />
-        <h1
-          title={title}
-          className="line-clamp-2 min-w-0 shrink break-words text-ui-title font-semibold leading-snug text-ink"
-        >
-          {title}
-        </h1>
-      </div>
-      <Badge
-        kind={tone}
-        label={display.heading}
-        showLabel
-        className="shrink-0 font-medium"
-      />
-      <ReportAttention
-        attention={display.notes}
-        notices={notices}
-        onQuotes={quotes > 0 ? onQuotes : undefined}
-      />
-      {report && provenance && (
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <ReportRevisionsButton />
-          {exportEnabled && runId && edits && inputPath && !isWord && (
-            <ApplyEdits
-              runId={runId}
-              set={edits}
-              inputPath={inputPath}
-              projectId={projectId}
-              handoffId={runManifest?.input_identity?.review_handoff_id}
+    <div className="report-header">
+      <PageHeader
+        variant="workspace"
+        title={title}
+        context={
+          (projectId || onBack) && (
+            <ReportLocation projectId={projectId} onBack={onBack} />
+          )
+        }
+        action={
+          <>
+            <Badge
+              kind={tone}
+              label={display.heading}
+              showLabel
+              className="shrink-0 font-medium"
             />
-          )}
-          {exportEnabled ? (
-            <ExportControls
-              runId={runId}
-              markdown={markdown}
-              pdfMarkdown={pdfMarkdown}
-              loadFullReport={loadFullReport}
-              provenanceMarkdown={renderProvenanceMarkdown(provenance)}
-              report={report}
-              extractedText={extractedText}
-              inputPath={runManifest?.input_path}
-              findings={findings}
+            <ReportAttention
+              attention={display.notes}
+              notices={notices}
+              onQuotes={quotes > 0 ? onQuotes : undefined}
             />
-          ) : (
-            <Tooltip label="Export is available in your own reviews.">
-              {/* A disabled button gets no pointer events; its wrapper
+            {report && provenance && (
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <ReportRevisionsButton automatePath={inputPath} />
+                {exportEnabled && runId && edits && inputPath && !isWord && (
+                  <ApplyEdits
+                    runId={runId}
+                    set={edits}
+                    inputPath={inputPath}
+                    projectId={projectId}
+                    handoffId={runManifest?.input_identity?.review_handoff_id}
+                  />
+                )}
+                {exportEnabled ? (
+                  <ExportControls
+                    runId={runId}
+                    markdown={markdown}
+                    pdfMarkdown={pdfMarkdown}
+                    loadFullReport={loadFullReport}
+                    provenanceMarkdown={renderProvenanceMarkdown(provenance)}
+                    report={report}
+                    extractedText={extractedText}
+                    inputPath={inputPath}
+                    findings={findings}
+                  />
+                ) : (
+                  <Tooltip label="Export is available in your own reviews.">
+                    {/* A disabled button gets no pointer events; its wrapper
                   carries the explanation. */}
-              <span tabIndex={0} className="inline-flex rounded-md">
-                <Button size="sm" disabled>
-                  Export (example only)
-                </Button>
-              </span>
-            </Tooltip>
-          )}
-          {automatePath && (
-            <>
-              <IconButton
-                ref={moreAnchor}
-                label="More report actions"
-                size="sm"
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                onClick={() => setMoreOpen((value) => !value)}
-              >
-                <Icon name="more" />
-              </IconButton>
-              <Menu
-                open={moreOpen}
-                onClose={() => setMoreOpen(false)}
-                anchorRef={moreAnchor}
-                label="More report actions"
-              >
-                <MenuItem
-                  description="Chain this review into an automation, for example to address the findings and review again."
-                  onSelect={() =>
-                    void router.navigate({
-                      page: "tasks",
-                      automatePath,
-                    })
-                  }
-                >
-                  Automate follow-up
-                </MenuItem>
-              </Menu>
-            </>
-          )}
-        </div>
-      )}
-    </header>
+                    <span tabIndex={0} className="inline-flex rounded-ui-sm">
+                      <Button size="sm" disabled>
+                        Export (example only)
+                      </Button>
+                    </span>
+                  </Tooltip>
+                )}
+                {inputPath && !inRevisions && (
+                  <>
+                    <IconButton
+                      ref={moreAnchor}
+                      label="More report actions"
+                      size="sm"
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen}
+                      onClick={() => setMoreOpen((value) => !value)}
+                    >
+                      <Icon name="more" />
+                    </IconButton>
+                    <Menu
+                      open={moreOpen}
+                      onClose={() => setMoreOpen(false)}
+                      anchorRef={moreAnchor}
+                      label="More report actions"
+                    >
+                      <AutomateItem path={inputPath} />
+                    </Menu>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        }
+      />
+    </div>
   );
 }

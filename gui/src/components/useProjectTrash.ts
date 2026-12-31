@@ -33,7 +33,7 @@ export function useProjectTrash({
     try {
       setTrashedProjects(await reviewCollectionClient.trashed());
     } catch (caught) {
-      fail("Couldn't load Trash.", caught, () => void refreshTrash());
+      fail("Couldn’t load Trash.", caught, () => void refreshTrash());
     } finally {
       setTrashLoading(false);
     }
@@ -49,11 +49,10 @@ export function useProjectTrash({
     setError(null);
     try {
       await reviewCollectionClient.restore({ id: entry.project.id });
-      notify("Review collection restored.", "success");
       await Promise.all([refresh(), refreshTrash()]);
       setSelectedId(entry.project.id);
     } catch (caught) {
-      fail("Couldn't restore the collection.", caught);
+      fail("Couldn’t restore the collection.", caught);
     } finally {
       setPending(false);
     }
@@ -62,7 +61,7 @@ export function useProjectTrash({
   const permanentlyDeleteProject = async (entry: TrashedProject) => {
     if (
       !(await confirmDialog(
-        "The collection and its finding history are deleted. Its reports stay in your history. This can't be undone.",
+        "The collection and its finding history are deleted. Its reviews stay in Review history. This can’t be undone.",
         {
           title: `Permanently delete “${entry.project.name}”?`,
           confirmLabel: "Delete permanently",
@@ -81,7 +80,7 @@ export function useProjectTrash({
       notify("Review collection permanently deleted.", "success");
       await refreshTrash();
     } catch (caught) {
-      fail("Couldn't delete the collection.", caught);
+      fail("Couldn’t delete the collection.", caught);
     } finally {
       setPending(false);
     }

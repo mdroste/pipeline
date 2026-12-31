@@ -174,9 +174,9 @@ it("offers the issues link on error toasts only", () => {
   const restore = toastTimers();
   try {
     mount();
-    act(() => notify("Could not copy the file."));
+    act(() => notify("Couldn’t copy the file.", "error"));
     expect(
-      screen.getByRole("link", { name: "GitHub Issues" }),
+      screen.getByRole("link", { name: "Report this" }),
     ).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(6000));
     expect(screen.getByRole("alert")).toBeInTheDocument();
@@ -254,7 +254,7 @@ it("closes a toast when its action runs", () => {
 it("wraps long unbroken paths in toasts and dialogs", async () => {
   mount();
   const path = `/Users/example/${"very-long-folder-name-".repeat(12)}/draft.tex`;
-  act(() => notify(path));
+  act(() => notify(path, "error"));
   expect(screen.getByText(path)).toHaveClass("break-words");
   act(() => {
     void confirmDialog(path, { title: path });
@@ -273,8 +273,8 @@ it("keeps errors and actions until dismissed, without duplicating repeats", () =
     mount();
     const recover = vi.fn();
     act(() => {
-      notify("Save failed");
-      notify("Save failed");
+      notify("Save failed", "error");
+      notify("Save failed", "error");
       notify("Moved item", "info", { label: "Undo move", run: recover });
     });
     act(() => vi.advanceTimersByTime(60_000));
@@ -289,7 +289,7 @@ it("keeps errors and actions until dismissed, without duplicating repeats", () =
   }
 });
 
-it("turns the message's question into the title when none is given", async () => {
+it("turns the message’s question into the title when none is given", async () => {
   const user = userEvent.setup();
   mount();
   let answer: Promise<boolean> | undefined;
@@ -337,7 +337,7 @@ it("puts toasts in live regions that exist before the toast", () => {
     expect(assertive).toBeInTheDocument();
     act(() => notify("Copied.", "success"));
     expect(polite).toContainElement(screen.getByRole("status"));
-    act(() => notify("Couldn't copy the file."));
+    act(() => notify("Couldn’t copy the file.", "error"));
     expect(assertive).toContainElement(screen.getByRole("alert"));
   } finally {
     restore();
@@ -356,11 +356,11 @@ it("answers over a dialog that makes the rest of the window inert", async () => 
   let answer: Promise<boolean> = Promise.resolve(false);
   act(() => {
     answer = confirmDialog("Requests use your plan.", {
-      title: "You're using your plan",
+      title: "You’re using your plan",
       confirmLabel: "Got it",
       acknowledgeOnly: true,
     });
-    notify("Couldn't open the page.");
+    notify("Couldn’t open the page.", "error");
   });
   const accept = await screen.findByRole("button", { name: "Got it" });
   expect(accept.closest("[inert]")).toBeNull();

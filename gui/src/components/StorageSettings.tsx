@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import { storageClient, type StorageLocation } from "../lib/storageClient";
 import { displayPath } from "../lib/displayPath";
 import { open } from "@tauri-apps/plugin-dialog";
-import ReportIssueLink from "./ReportIssueLink";
-import { workbenchErrorMessage } from "../lib/workbenchError";
-import { Button, Notice, Skeleton, TextField } from "../ui";
-import { SectionHeader } from "./settings/controls";
+import { couldnt } from "../lib/workbenchError";
+import { Button, Fold, Notice, Skeleton, TextField } from "../ui";
+import { SectionHeader, SettingsCard } from "./settings/controls";
 
-/** Settings → Data & Storage → Research data folder. A change takes effect
+/** Settings → Data and storage → Research data folder. A change takes effect
  * after a restart, so the restart notice appears only once one is pending. */
 export default function StorageSettings({
   onSavingChange,
@@ -26,10 +25,7 @@ export default function StorageSettings({
         if (mounted) setLocation(result);
       })
       .catch((reason) => {
-        if (mounted)
-          setError(
-            `Couldn’t read the research data folder: ${workbenchErrorMessage(reason)}`,
-          );
+        if (mounted) setError(couldnt("read the research data folder", reason));
       });
     return () => {
       mounted = false;
@@ -54,7 +50,7 @@ export default function StorageSettings({
         setLocation(await storageClient.setDirectory({ directory }));
       }
     } catch (reason) {
-      setError(`Couldn’t change the folder: ${workbenchErrorMessage(reason)}`);
+      setError(couldnt("change the folder", reason));
     } finally {
       setBusy(false);
       onSavingChange(false);
@@ -62,18 +58,11 @@ export default function StorageSettings({
   }
 
   return (
-    <section
-      id="general-storage"
-      tabIndex={-1}
-      className="settings-card settings-anchor"
-      aria-labelledby="storage-heading"
-    >
-      <div id="storage-heading">
-        <SectionHeader
-          title="Research data folder"
-          description="Stores projects, reviews, automations, and activity. Sign-ins, preferences, tools, and caches stay on this computer. Takes effect after you restart Pipeline."
-        />
-      </div>
+    <SettingsCard id="general-storage">
+      <SectionHeader
+        title="Research data folder"
+        description="Stores projects, reviews, automations, and activity."
+      />
       {location ? (
         <div className="mt-4 space-y-3">
           <TextField
@@ -83,19 +72,15 @@ export default function StorageSettings({
                 ? "Folder after restart"
                 : "Current folder"
             }
+            help="Pipeline doesn’t move your data when you change folders."
             readOnly
             value={displayPath(location.configuredDirectory)}
           />
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => void changeFolder()}
-            >
+            <Button disabled={busy} onClick={() => void changeFolder()}>
               {busy ? "Saving…" : "Choose folder…"}
             </Button>
             <Button
-              size="sm"
               disabled={
                 busy ||
                 (location.configuredDirectory === location.defaultDirectory &&
@@ -106,15 +91,12 @@ export default function StorageSettings({
               Use default folder
             </Button>
             <Button
-              size="sm"
               disabled={busy || !location.activeDirectory || !!location.error}
               onClick={() => {
                 void storageClient
                   .openDirectory()
                   .catch((reason) =>
-                    setError(
-                      `Couldn’t open the folder: ${workbenchErrorMessage(reason)}`,
-                    ),
+                    setError(couldnt("open the folder", reason)),
                   );
               }}
             >
@@ -145,23 +127,16 @@ export default function StorageSettings({
       {(error || location?.error) && (
         <Notice tone="error" role="alert" className="mt-3">
           {error || location?.error}
-          <ReportIssueLink />
         </Notice>
       )}
-      <p className="settings-row-description mt-4">
-        Pipeline doesn’t move your data when you change folders. An empty folder
-        starts a new library. To return to earlier data, choose its folder
-        again.
-      </p>
-      <details className="settings-disclosure mt-1">
-        <summary>Using Dropbox or another sync service</summary>
-        <p className="settings-row-description mt-2">
+      <Fold title="Using Dropbox or another sync service" className="mt-3">
+        <p className="settings-row-description">
           Keep the live research data folder local. Use Dropbox sync below to
           synchronize portable project and conversation data through a separate
           folder. Don’t point two running copies of Pipeline at the same live
           database in Dropbox.
         </p>
-      </details>
-    </section>
+      </Fold>
+    </SettingsCard>
   );
 }

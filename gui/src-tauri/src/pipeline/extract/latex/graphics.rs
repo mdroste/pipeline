@@ -3,9 +3,11 @@
 //! Keep the occurrence order of the expanded paper so bare names reused in
 //! different chapters still link to the right images.
 use super::expand::{include_name, INCLUDE, MAX_INCLUDE_VISITS};
+use super::macros::Macros;
 use super::references::within_external_read_bound;
 use super::staging::external_staging_destination;
 use super::{latex_without_comments, staged, tex_file_name, TEX_GRAPHICS_PATTERN};
+use crate::latex_text::graphic_file_names;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -106,7 +108,10 @@ impl Graphics {
             for entry in entries.captures_iter(&capture[1]) {
                 let name = tex_file_name(&entry[1]);
                 let path = name.trim_end_matches('/');
-                if literal(path) && seen.insert(path.to_string()) {
+                // A path written with a macro is kept as written: its
+                // definition may be in a file not read yet.
+                let wanted = literal(path) || (path.contains('\\') && !path.contains('#'));
+                if wanted && seen.insert(path.to_string()) {
                     self.budget.record(path.len())?;
                     paths.push(path.to_string());
                 }
@@ -134,18 +139,44 @@ impl Graphics {
     }
 
     pub(super) fn resolve(
-        self,
+        mut self,
         root: &Path,
         destination: &Path,
         map: &mut staged::SourceMap,
         notes: &mut Vec<String>,
+        macros: &Macros,
     ) -> Result<Vec<PathBuf>, String> {
         let main = map.main.clone();
+        // Every definition has been read by now, so a search path written
+        // with a macro becomes the folder it stands for.
+        for paths in &mut self.paths {
+            let mut seen = HashSet::new();
+            let mut folders = Vec::new();
+            for path in std::mem::take(paths) {
+                let folder = if path.contains('\\') {
+                    let Some(folder) = macros.file_name(&path) else {
+                        note(notes, format!(
+                            "The graphics path '{path}' uses a macro that Pipeline could not resolve to a folder in the project, so figures in that folder may be missing."
+                        ));
+                        continue;
+                    };
+                    self.budget.record(folder.len())?;
+                    folder.trim_end_matches('/').to_string()
+                } else {
+                    path
+                };
+                if seen.insert(folder.clone()) {
+                    folders.push(folder);
+                }
+            }
+            *paths = folders;
+        }
         let mut walk = Walk {
             root,
             destination,
             map,
             notes,
+            macros,
             budget: self.budget,
             paths: &self.paths,
             answers: HashMap::new(),
@@ -171,6 +202,7 @@ struct Walk<'a> {
     destination: &'a Path,
     map: &'a mut staged::SourceMap,
     notes: &'a mut Vec<String>,
+    macros: &'a Macros,
     budget: Budget,
     paths: &'a [Vec<String>],
     answers: HashMap<(PathBuf, usize, String), Option<PathBuf>>,
@@ -241,8 +273,28 @@ impl Walk<'_> {
         &mut self,
         directory: &Path,
         paths: usize,
-        name: &str,
+        authored: &str,
     ) -> Result<Option<PathBuf>, String> {
+        // Part of a macro that takes an argument, which expansion reports.
+        if authored.contains('#') {
+            return Ok(None);
+        }
+        // Notes and the map keep the name as written. Only the search uses
+        // what its macros stand for.
+        let resolved;
+        let name = if authored.contains('\\') {
+            let Some(name) = self.macros.file_name(authored) else {
+                note(self.notes, format!(
+                    "Could not find the referenced figure '{authored}': its name uses a macro that Pipeline could not resolve to a file in the project."
+                ));
+                return Ok(None);
+            };
+            self.budget.record(name.len())?;
+            resolved = name;
+            resolved.as_str()
+        } else {
+            authored
+        };
         if !literal(name) {
             return Ok(None);
         }
@@ -252,26 +304,18 @@ impl Walk<'_> {
         let dirs = paths
             .checked_sub(1)
             .map_or(&[][..], |id| self.paths[id].as_slice());
-        let extensions = if Path::new(name).extension().is_some() {
-            &[""][..]
-        } else {
-            EXTENSIONS
-        };
+        let names = graphic_file_names(Path::new(name), EXTENSIONS);
         // As elsewhere in staging, a file inside the project wins over a
         // similarly named external file. Probe one path at a time.
         'search: for prefix in std::iter::once("").chain(dirs.iter().map(String::as_str)) {
             let bases =
                 std::iter::once(directory).chain((directory != self.root).then_some(self.root));
             for base in bases {
-                for extension in extensions {
+                for file in &names {
                     self.budget.probe(
-                        base.as_os_str().len() + prefix.len() + name.len() + extension.len() + 3,
+                        base.as_os_str().len() + prefix.len() + file.as_os_str().len() + 2,
                     )?;
-                    let mut candidate = base.join(prefix).join(name);
-                    if !extension.is_empty() {
-                        candidate.set_extension(extension);
-                    }
-                    let Ok(path) = candidate.canonicalize() else {
+                    let Ok(path) = base.join(prefix).join(file).canonicalize() else {
                         continue;
                     };
                     if !path.is_file() || !staged::Resource::Graphic.accepts(name, &path) {
@@ -290,14 +334,19 @@ impl Walk<'_> {
             }
         }
         let Some(path) = found.or(outside) else {
-            self.note(format!(
-                "Could not find the referenced figure '{name}' in the captured project."
-            ));
+            note(
+                self.notes,
+                format!(
+                    "Could not find the referenced figure '{authored}' in the captured project."
+                ),
+            );
             return Ok(None);
         };
         if let Some(other) = other {
-            self.note(format!(
-                "Two files match the figure '{name}'. The Review uses {} in preference to {}.",
+            note(
+                self.notes,
+                format!(
+                "Two files match the figure '{authored}'. The Review uses {} in preference to {}.",
                 path.strip_prefix(self.root)
                     .unwrap_or(&path)
                     .to_string_lossy()
@@ -307,7 +356,8 @@ impl Walk<'_> {
                     .unwrap_or(&other)
                     .to_string_lossy()
                     .replace('\\', "/")
-            ));
+            ),
+            );
         }
         let mapped = match path.strip_prefix(self.root) {
             Ok(relative) => relative.into(),
@@ -319,13 +369,12 @@ impl Walk<'_> {
         self.assets.push(path);
         Ok(Some(mapped))
     }
+}
 
-    fn note(&mut self, message: String) {
-        if self.notes.len() < 100 {
-            self.notes.push(message);
-        } else if self.notes.len() == 100 {
-            self.notes
-                .push("Further figure lookup notes were omitted.".into());
-        }
+fn note(notes: &mut Vec<String>, message: String) {
+    if notes.len() < 100 {
+        notes.push(message);
+    } else if notes.len() == 100 {
+        notes.push("Further figure lookup notes were omitted.".into());
     }
 }

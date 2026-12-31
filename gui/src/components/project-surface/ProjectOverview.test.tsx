@@ -180,7 +180,7 @@ it("leads with the first open item as the one next step and does not repeat it",
   const next = screen.getByRole("region", { name: "Next step" });
   expect(next).toHaveTextContent("Figure 2 is out of date");
   expect(primaryButtons()).toHaveLength(1);
-  const attention = screen.getByRole("region", { name: "Needs attention" });
+  const attention = screen.getByRole("region", { name: "Needs you" });
   expect(attention).not.toHaveTextContent("Figure 2 is out of date");
   expect(attention).toHaveTextContent("Figure 3 is out of date");
   fireEvent.click(within(next).getByRole("button", { name: "Inspect" }));
@@ -203,7 +203,7 @@ it("shows tables, figures and checks as short sections that open their views", a
   });
   expect(within(exhibits).getAllByRole("button").length).toBeLessThanOrEqual(4);
   fireEvent.click(
-    within(exhibits).getByRole("button", { name: "All tables & figures" }),
+    within(exhibits).getByRole("button", { name: "All tables and figures" }),
   );
   expect(setTab).toHaveBeenLastCalledWith("exhibits");
   const checksRegion = await screen.findByRole("region", { name: "Checks" });
@@ -223,7 +223,7 @@ it("shows tables, figures and checks as short sections that open their views", a
   ).toHaveAttribute("aria-expanded", "true");
 });
 
-it("waits for the folder's first reading instead of drawing the page", async () => {
+it("waits for the folder’s first reading instead of drawing the page", async () => {
   backend({});
   const fallback = invoke.getMockImplementation()!;
   let answer: (map: unknown) => void = () => {};
@@ -262,14 +262,18 @@ it("opens the main document from its menu and a task from the next step", async 
   fireEvent.click(button("Read Minimum wage draft"));
   expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", undefined);
   fireEvent.click(button("Actions for Minimum wage draft"));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Open in Editor" }),
+  );
   expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", "edit");
   fireEvent.click(button("Actions for Minimum wage draft"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Compare" }));
   expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", "compare");
   const next = screen.getByRole("region", { name: "Next step" });
   expect(next).toHaveTextContent("Verify clustering");
-  fireEvent.click(within(next).getByRole("button", { name: "Open task" }));
+  fireEvent.click(
+    within(next).getByRole("button", { name: "Open action item" }),
+  );
   expect(onOpenTarget).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "tab", tab: "tasks", targetId: "task-42" }),
   );
@@ -283,7 +287,7 @@ it("stays silent about sources that fail or have nothing to report", async () =>
     within(screen.getByRole("banner")).getByText("Minimum wage draft"),
   ).toBeVisible();
   for (const name of [
-    "Needs attention",
+    "Needs you",
     "Since your last visit",
     "Tables and figures",
     "Checks",
@@ -294,7 +298,7 @@ it("stays silent about sources that fail or have nothing to report", async () =>
   );
 });
 
-it("shows the draft's review state and opens the latest report from Builds & reviews", async () => {
+it("shows the draft’s review state and opens the latest report from Builds and reviews", async () => {
   backend({
     list_runs: [
       {
@@ -344,11 +348,11 @@ it("shows the draft's review state and opens the latest report from Builds & rev
   mount(data);
   await waitFor(() =>
     expect(document.querySelector(".command-center")).toHaveTextContent(
-      "2 review findings outstanding, 1 regressed",
+      "2 review findings outstanding, 1 reported again",
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Builds & reviews" }));
-  const dialog = screen.getByRole("dialog", { name: "Builds & reviews" });
+  fireEvent.click(screen.getByRole("button", { name: /^Builds and reviews/ }));
+  const dialog = screen.getByRole("dialog", { name: "Builds and reviews" });
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Inspect latest report" }),
   );
@@ -359,13 +363,13 @@ it("shows the draft's review state and opens the latest report from Builds & rev
   );
 });
 
-it("hands the paper to the assistant to draft a brief without sending anything", async () => {
+it("hands the paper to the assistant to draft the project context without sending anything", async () => {
   backend({});
   const handlers = mount(home());
   fireEvent.click(button("Add the research question and context"));
-  fireEvent.click(button("Draft a brief from the paper"));
+  fireEvent.click(button("Draft from the paper"));
   expect(handlers.onAsk).toHaveBeenCalledWith(
-    expect.stringContaining("propose a short research brief"),
+    expect.stringContaining("propose notes for the project context"),
     [
       {
         role: "main",
@@ -392,7 +396,9 @@ it("keeps a conversation-only project to its conversations and loads nothing", (
   expect(next).toHaveTextContent("Latest thread");
   fireEvent.click(within(next).getByRole("button", { name: "Resume" }));
   expect(handlers.onResume).toHaveBeenCalledWith("Latest thread");
-  expect(screen.queryByRole("button", { name: "Builds & reviews" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Builds and reviews" }),
+  ).toBeNull();
 });
 
 it("suggests attaching the folder when a project has nothing yet", () => {
@@ -563,7 +569,7 @@ it("preserves a new context note across closing the panel", async () => {
   );
 });
 
-it("switches brief to notes in a single modal and retains note drafts", async () => {
+it("switches project context to notes in a single modal and retains note drafts", async () => {
   backend({});
   const data = home();
   data.notes = [
@@ -597,7 +603,7 @@ it("switches brief to notes in a single modal and retains note drafts", async ()
     screen.getByRole("combobox", { name: "Notes filter" });
   await chooseOption(userEvent.setup(), notesFilter(), "Suggested");
   expect(screen.queryByRole("textbox", { name: "Edit note" })).toBeNull();
-  await chooseOption(userEvent.setup(), notesFilter(), "In brief");
+  await chooseOption(userEvent.setup(), notesFilter(), "In context");
   expect(screen.getByRole("textbox", { name: "Edit note" })).toHaveValue(
     "Unsaved question wording",
   );

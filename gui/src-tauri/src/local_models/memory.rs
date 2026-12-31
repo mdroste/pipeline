@@ -5,6 +5,9 @@
 //! check uses memory in use now, keeps a generous reserve for other programs,
 //! and goes on while the model is loaded.
 
+#[cfg(any(target_os = "linux", test))]
+mod cgroup;
+
 use std::time::Duration;
 
 const GB: u64 = 1_000_000_000;
@@ -240,10 +243,14 @@ mod system {
     pub fn now() -> Option<Memory> {
         let all = std::fs::read_to_string("/proc/meminfo").ok()?;
         let pressure = std::fs::read_to_string("/proc/pressure/memory").unwrap_or_default();
-        super::from_proc(&all, &pressure).or(Some(Memory {
+        let whole = super::from_proc(&all, &pressure).unwrap_or(Memory {
             pressure: Pressure::Normal,
             ..Default::default()
-        }))
+        });
+        Some(match super::cgroup::limit() {
+            Some(limit) => limit.within(whole),
+            None => whole,
+        })
     }
 }
 
@@ -256,22 +263,28 @@ fn from_proc(all: &str, pressure: &str) -> Option<Memory> {
         let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
         Some(kb * 1024)
     };
-    let stalled = pressure
-        .lines()
-        .find_map(|line| line.strip_prefix("full avg10="))
-        .and_then(|rest| rest.split_whitespace().next()?.parse::<f64>().ok())
-        .unwrap_or(0.0);
     let swap = field("SwapTotal:").zip(field("SwapFree:"));
     Some(Memory {
         total: field("MemTotal:")?,
         available: field("MemAvailable:")?,
         swapped: swap.map_or(0, |(total, free)| total.saturating_sub(free)),
-        pressure: match stalled {
-            20.0.. => Pressure::Critical,
-            5.0.. => Pressure::Warning,
-            _ => Pressure::Normal,
-        },
+        pressure: stalled(pressure),
     })
+}
+
+/// What Linux's record of time spent waiting for memory comes to.
+#[cfg(any(target_os = "linux", test))]
+fn stalled(record: &str) -> Pressure {
+    let share = record
+        .lines()
+        .find_map(|line| line.strip_prefix("full avg10="))
+        .and_then(|rest| rest.split_whitespace().next()?.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    match share {
+        20.0.. => Pressure::Critical,
+        5.0.. => Pressure::Warning,
+        _ => Pressure::Normal,
+    }
 }
 
 #[cfg(windows)]

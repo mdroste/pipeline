@@ -32,7 +32,7 @@ it.each(["setItem", "removeItem"] as const)(
       });
       expect(result.current.config).toEqual(config);
       expect(result.current.dirty).toBe(method === "setItem");
-      expect(result.current.recoveryWarning).toContain("save or export");
+      expect(result.current.recoveryWarning).toContain("Save or export");
     } finally {
       spy.mockRestore();
       unmount();

@@ -4,6 +4,7 @@ use super::*;
 use crate::document_bundle::{self, DocumentNode, DocumentProvenance};
 use crate::models::ExtractionResult;
 use serde_json::json;
+use std::path::PathBuf;
 
 const UNDEFINED: &str = "references-undefined-citations";
 
@@ -326,10 +327,7 @@ async fn an_embedded_bibliography_defines_its_keys() {
         .iter()
         .find(|finding| finding["id"] == UNDEFINED)
         .unwrap();
-    assert_eq!(
-        finding["title"],
-        "1 citation keys have no bibliography entry"
-    );
+    assert_eq!(finding["title"], "1 citation key has no bibliography entry");
     let limits = output["local_checks"]["limitations"].to_string();
     assert!(limits.contains("used only to confirm"), "{limits}");
 }
@@ -521,6 +519,19 @@ async fn a_key_missing_from_a_complete_bibliography_is_still_reported() {
     assert!(checks.skipped_bib_files.is_empty());
     let output = prepared.run().await;
     assert_eq!(finding_ids(&output), [UNDEFINED]);
+}
+
+#[tokio::test]
+async fn a_bibliography_in_a_folder_named_by_a_macro_is_read() {
+    let body =
+        "\\newcommand{\\bibdir}{sources}\n\\cite{card}.\n\\bibliography{\\bibdir/refs,\\gone/more}";
+    let bib = b"@article{card, title={Minimum Wages}}";
+    let parent = project(&[("paper.tex", &tex(body)), ("sources/refs.bib", bib)]);
+    let (references, checks) = prepare(&parent.path().join("paper.tex")).await.collect();
+    assert_eq!(references[0].source_file, "sources/refs.bib");
+    assert_eq!(checks.skipped_bib_files.len(), 1);
+    assert_eq!(checks.skipped_bib_files[0].file, "\\gone/more.bib");
+    assert!(checks.skipped_bib_files[0].reason.contains("macro"));
 }
 
 #[tokio::test]

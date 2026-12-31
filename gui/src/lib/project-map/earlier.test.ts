@@ -21,7 +21,7 @@ const panels = (): TableGrid => ({
   ],
 });
 
-it("compares each cell with its own panel's", () => {
+it("compares each cell with its own panel’s", () => {
   const after = panels();
   after.rows[5].cells[0] = "0.118";
   expect(cellChanges(panels(), after)).toEqual([

@@ -5,14 +5,15 @@ import type { AppPage } from "./NavRail";
 import type { ProfileSummary } from "../lib/workflowTypes";
 import { router, type HelpSection } from "../lib/router";
 import HelpContent from "./help/HelpContent";
-import { ExternalLink } from "./help/parts";
+import ExternalLink from "../ui/ExternalLink";
+import { IssuesLink } from "./ReportIssueLink";
 
 const FlappyBirdGame = lazy(() => import("./FlappyBirdGame"));
 
 interface Props {
   /** Lets topics link to the pages they describe. */
   onNavigate?: (page: AppPage) => void;
-  /** Jumps to the Full Parser's install card in Settings → Reviews → PDF extraction. */
+  /** Jumps to the Full Parser's install card in Settings → Reviews → PDF reading. */
   onOpenPdfSettings?: () => void;
   /** The topic to open on, as New review's Data and privacy link does. */
   initialSection?: HelpSection;
@@ -103,7 +104,7 @@ export default function HelpPage({
 const GUIDES_URL =
   "https://github.com/mdroste/pipeline/blob/main/docs/README.md";
 
-/** The full guides, and the version, which opens Settings → About Pipeline
+/** The full guides, where to report a problem, and the version, which opens Settings → About Pipeline
  *  for updates and licenses. */
 function HelpFooter() {
   const [version, setVersion] = useState("");
@@ -116,7 +117,10 @@ function HelpFooter() {
 
   return (
     <footer className="help-footer">
-      <ExternalLink url={GUIDES_URL}>User guides</ExternalLink>
+      <ExternalLink url={GUIDES_URL} className="help-link">
+        User guides
+      </ExternalLink>
+      <IssuesLink className="help-link">Report a problem</IssuesLink>
       <button
         type="button"
         className="help-link"

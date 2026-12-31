@@ -3,12 +3,12 @@ import { useProjectEnvironment } from "../lib/projectEnvironment";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { confirmDialog } from "./DialogService";
 import { restoreProject } from "./projectActions";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 const ProjectDialog = lazy(() => import("./WorkspaceProjectDialog"));
 
 /**
  * Open a research folder as a project: an existing project for that folder
- * opens (after restoring it from Deleted projects if needed); otherwise the
+ * opens (after restoring it from Trash if needed); otherwise the
  * new-project form opens with the folder filled in. `dialogs` must stay
  * mounted outside any menu that starts it, since a menu closes on choice.
  */
@@ -35,7 +35,7 @@ export function useOpenFolder({
         if (existing.archivedAt) {
           if (
             !(await confirmDialog(
-              `Restore “${existing.name}” to open its folder?`,
+              "This folder belongs to a project in Trash.",
               {
                 title: `Restore “${existing.name}”?`,
                 confirmLabel: "Restore and open",
@@ -50,7 +50,7 @@ export function useOpenFolder({
         setInitialFolder(folder);
       }
     } catch (cause) {
-      setError(`Couldn't open the folder. ${workbenchErrorMessage(cause)}`);
+      setError(couldnt("open the folder", cause));
     } finally {
       setPending(false);
     }

@@ -1,77 +1,26 @@
-/* The Automations page, the app's page style reference. Buttons, inputs and
-   notices are the shared primitives (ui-button, ui-input, ui/Notice); this
-   file holds layout and the few automation-specific rows, in shared tokens.
-   No rule here styles bare buttons, labels, inputs or disclosures. */
-.tasks-page {
-  container: tasks-content / inline-size;
-}
-.task-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--ui-space-3);
-}
-.task-muted {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  line-height: var(--ui-leading-relaxed);
-}
+/* The Automations page, the app's page style reference. Buttons, fields,
+   folds, facts and notices are the shared pieces in ui/; this file holds what
+   only automations need, in shared tokens. The list, its rows, muted text,
+   button rows and the split come from ui/page.css.
+   No rule here styles a button, a label, a field or a fold. */
 .tasks-page :where(p) {
   margin: var(--ui-space-1) 0 var(--ui-space-3);
 }
 .tasks-page :where(h2) {
   margin: var(--ui-space-2) 0;
   font-size: var(--ui-text-display);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   letter-spacing: var(--ui-tracking-title);
 }
 .tasks-page :where(h3) {
   margin: var(--ui-space-1) 0;
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .tasks-page :where(h4) {
   margin: var(--ui-space-3) 0 var(--ui-space-1);
   font-size: var(--ui-text-label);
-  font-weight: 600;
-}
-/* A labelled control: the label above, the shared control filling the width. */
-.task-field {
-  display: grid;
-  gap: var(--ui-space-1);
-  min-width: 0;
-  font-size: var(--ui-text-label);
-  font-weight: 500;
-}
-.task-field > :is(.ui-input, select, textarea, input:not([type])) {
-  width: 100%;
-}
-.task-disclosure {
-  margin-block: var(--ui-space-3);
-}
-.task-disclosure > summary {
-  cursor: pointer;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}
-.task-disclosure > summary:hover {
-  color: var(--ui-text);
-}
-.task-import {
-  position: relative;
-  cursor: pointer;
-}
-.task-import:focus-within {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-.tasks-content {
-  display: grid;
-  gap: var(--ui-section-gap);
-}
-.tasks-content--split {
-  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.35fr);
+  font-weight: var(--ui-weight-semibold);
 }
 .task-run-pane {
   min-width: 0;
@@ -80,91 +29,8 @@
   min-height: 13rem;
   overflow-wrap: anywhere;
 }
-.task-run-pane .task-section-heading > :first-child {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.task-list {
-  container: automation-list / inline-size;
-  min-width: 0;
-}
-.task-list-row {
-  display: flex;
-  text-align: left;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: var(--ui-space-3);
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-normal);
-  border: 0;
-  border-bottom: 1px solid var(--ui-border);
-  border-radius: 0;
-  padding: var(--ui-space-2-5) var(--ui-space-3);
-}
-.task-list-row strong {
-  font-weight: var(--ui-weight-semibold);
-}
-.task-list-row > div:first-child > span {
-  font-size: var(--ui-text-label);
-}
 .task-run-pane .task-detail > p {
   font-size: var(--ui-text-body);
-}
-.task-list-row.is-selected {
-  background: var(--ui-sunken);
-  box-shadow: inset 2px 0 var(--ui-inverse);
-}
-.task-list-row:hover {
-  background: var(--ui-sunken);
-}
-.task-list-row > div:first-child {
-  display: grid;
-  gap: var(--ui-space-0-5);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.task-list-row-end {
-  display: grid;
-  flex: none;
-  justify-items: end;
-  gap: var(--ui-space-1);
-  max-width: 42%;
-  text-align: right;
-}
-.task-list-row-end .task-status {
-  white-space: normal;
-}
-.task-list-row-end time {
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-@container automation-list (max-width: 28rem) {
-  .task-list-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--ui-space-1-5);
-    padding-inline: var(--ui-space-2-5);
-  }
-  .task-list-row-end {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-2);
-    max-width: none;
-    text-align: left;
-  }
-}
-.task-group + .task-group {
-  margin-top: var(--ui-space-2);
-}
-.tasks-page .task-group-heading {
-  margin: 0;
-  padding: var(--ui-space-2) var(--ui-space-3);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-  font-weight: 600;
-  letter-spacing: 0;
 }
 .task-results {
   margin-block: var(--ui-space-3);
@@ -192,43 +58,13 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.task-results .task-actions {
+.task-results .ui-actions {
   margin: 0;
-}
-.task-technical {
-  margin-block: var(--ui-space-4) 0;
-  padding-top: var(--ui-space-3);
-  border-top: 1px solid var(--ui-border);
-}
-.task-technical > summary {
-  cursor: pointer;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}
-.task-record {
-  display: grid;
-  gap: var(--ui-space-1);
-  margin: var(--ui-space-2) 0;
-  font-size: var(--ui-text-label);
-}
-.task-record > div {
-  display: grid;
-  grid-template-columns: minmax(6rem, 0.3fr) minmax(0, 1fr);
-  gap: var(--ui-space-3);
-}
-.task-record dt {
-  color: var(--ui-muted);
-}
-.task-record dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .task-record-list {
   margin: 0;
   padding-left: var(--ui-space-4);
 }
-.task-builder,
 .task-detail {
   padding: var(--ui-space-4);
   border: 1px solid var(--ui-border);
@@ -236,29 +72,10 @@
   min-width: 0;
   align-self: start;
 }
-.task-template-picker {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ui-space-2);
-  margin: var(--ui-space-6) 0;
-}
-.task-template-picker [aria-pressed="true"],
-.task-weekdays [aria-pressed="true"] {
-  border-color: var(--ui-border-strong);
-  background: var(--ui-sunken);
-  color: var(--ui-selection);
-  font-weight: 600;
-}
-
-.task-form-row {
-  display: flex;
-  gap: var(--ui-space-4);
-}
-.task-form-row > label:first-child {
-  flex: 1;
-}
-.task-form-row > label:last-child {
-  max-width: 7.5rem;
+/* The pane's header runs to its border. */
+.task-detail > .ui-pane-header {
+  margin: calc(-1 * var(--ui-space-4)) calc(-1 * var(--ui-space-4))
+    var(--ui-space-3);
 }
 .task-outline {
   list-style: none;
@@ -303,23 +120,6 @@
   color: var(--ui-muted);
   overflow-wrap: anywhere;
 }
-.task-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  flex-wrap: wrap;
-  margin: var(--ui-space-3) 0;
-}
-.task-import input {
-  position: absolute;
-  width: 0.0625rem;
-  height: 0.0625rem;
-  opacity: 0;
-}
-.task-code {
-  font-family: var(--ui-font-mono);
-  font-size: var(--ui-text-label);
-}
 .task-timing {
   min-width: 0;
   margin: 0;
@@ -329,7 +129,7 @@
 .task-timing legend {
   padding-right: var(--ui-space-2);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .task-timing-choices {
   display: grid;
@@ -348,29 +148,19 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.task-timing-fields > input {
-  width: auto !important;
-  max-width: 100%;
-  margin-top: 0 !important;
-}
-.task-timing-fields label {
-  margin: 0;
-  white-space: nowrap;
+/* These fields read as one line, so each label sits before its control. */
+.task-timing-fields > .ui-field {
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
 }
-.task-timing-fields input[type="number"] {
-  width: 5.5rem !important;
-  margin: 0 !important;
+.task-timing-fields > .ui-field > * {
+  margin-top: 0;
 }
-.task-weekdays {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-1);
+.task-timing-fields .ui-field-label {
+  white-space: nowrap;
 }
-.task-scope,
-.task-attention {
+.task-scope {
   padding: var(--ui-space-4);
   background: var(--ui-sunken);
   border-radius: var(--ui-radius-md);
@@ -378,27 +168,21 @@
   margin: var(--ui-space-4) 0;
   line-height: var(--ui-leading-relaxed);
 }
-.task-scope dl {
-  display: grid;
+/* The labels of an automation's facts are long, such as "Running time
+   (hours)", so their column takes a share of the width. */
+.tasks-page .ui-facts--rows > .ui-fact {
   grid-template-columns: minmax(6rem, 0.3fr) minmax(0, 1fr);
-  gap: var(--ui-space-2);
-  font-size: var(--ui-text-label);
-}
-.task-scope dt {
-  color: var(--ui-muted);
-}
-.task-scope dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 .task-activity {
   list-style: none;
   padding: 0;
-  margin: var(--ui-space-6) 0;
+  margin: var(--ui-space-3) 0;
 }
 .task-activity > li {
   padding: var(--ui-space-4) 0;
-  border-bottom: 1px solid var(--ui-border);
+}
+.task-activity > li + li {
+  border-top: 1px solid var(--ui-border);
 }
 .task-result {
   white-space: pre-wrap;
@@ -431,65 +215,6 @@
 .task-past-runs {
   margin-top: var(--ui-space-3);
 }
-.task-past-runs ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.task-past-runs li {
-  border-top: 1px solid var(--ui-border);
-}
-.task-past-runs li > button {
-  display: grid;
-  grid-template-columns: 9rem 7rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--ui-space-3);
-  width: 100%;
-  padding: var(--ui-space-2) 0;
-  font-size: var(--ui-text-label);
-  text-align: left;
-}
-.task-past-runs li > button:hover {
-  background: var(--ui-hover);
-}
-.workspace-task-cards {
-  display: flex;
-  gap: var(--ui-space-2);
-  flex-wrap: wrap;
-  padding: var(--ui-space-2) 0;
-}
-.workspace-task-card {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-3);
-  text-align: left;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  padding: var(--ui-space-2) var(--ui-space-3);
-  font-size: var(--ui-text-meta);
-}
-.workspace-task-card span {
-  font-size: var(--ui-text-meta);
-  opacity: 0.65;
-}
-@container tasks-content (max-width: 50rem) {
-  .tasks-content--split {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--ui-space-3);
-  }
-  .tasks-content--split .task-list {
-    max-height: 8.5rem;
-    overflow: auto;
-  }
-  .task-template-picker {
-    grid-template-columns: 1fr;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tasks-page * {
-    transition: none !important;
-  }
-}
 
 /* --- Outline editor --- */
 .task-outline--editable .task-outline-row {
@@ -515,23 +240,12 @@
 }
 .task-outline-label {
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .task-outline-tools {
   display: inline-flex;
   gap: var(--ui-space-0-5);
   flex: none;
-}
-.task-binding-list-row button:not(.ui-button),
-.task-branch-label button:not(.ui-button),
-.task-condition-row button:not(.ui-button) {
-  border: 0;
-  background: none;
-  color: var(--ui-muted);
-  border-radius: var(--ui-radius-sm);
-  padding: 0.125rem var(--ui-space-2);
-  cursor: pointer;
-  font-size: var(--ui-text-label);
 }
 .task-outline-add {
   padding: 0.25rem 0 0 2.0625rem;
@@ -547,16 +261,13 @@
   display: grid;
   gap: var(--ui-space-3);
 }
-.task-step-editor .task-field {
-  margin: 0;
-}
 .task-branch {
   margin-left: var(--ui-space-4);
 }
 .task-branch-label {
   margin: var(--ui-space-2) 0 0 var(--ui-space-4);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-muted);
 }
 .task-condition {
@@ -575,12 +286,6 @@
   gap: var(--ui-space-2);
   align-items: center;
 }
-.task-condition-row input,
-.task-binding input,
-.task-condition-row .ui-select-trigger,
-.task-binding .ui-select-trigger {
-  max-width: 15rem;
-}
 .task-binding {
   display: inline-flex;
   flex-wrap: wrap;
@@ -598,34 +303,18 @@
   gap: var(--ui-space-1);
   align-items: center;
 }
-.task-condition-add {
-  justify-self: start;
-  min-height: var(--ui-control-height-sm);
-  border: 1px dashed var(--ui-border);
-  background: none;
-  border-radius: var(--ui-radius-sm);
-  padding: 0 var(--ui-space-3);
-  font-size: var(--ui-text-label);
-  color: var(--ui-muted);
-  cursor: pointer;
-}
-.task-condition-add:hover {
-  color: var(--ui-text);
-  border-color: var(--ui-border-strong);
-}
-.task-advanced pre.task-code {
-  max-height: 16.25rem;
-  overflow: auto;
-  font-size: var(--ui-text-meta);
-  line-height: var(--ui-leading-normal);
-  padding: var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-}
 .task-readiness {
-  margin-top: var(--ui-space-4);
-  padding-top: var(--ui-space-4);
-  border-top: 1px solid var(--ui-border);
+  margin-block: var(--ui-space-4);
+  font-size: var(--ui-text-label);
+}
+.task-readiness p {
+  margin: 0 0 var(--ui-space-1);
+}
+.task-readiness-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
 }
 .task-file-picker {
   max-height: 16rem;
@@ -638,47 +327,14 @@
   list-style: none;
   padding: 0;
 }
-.task-file-picker li button {
-  width: 100%;
-  text-align: left;
-}
 .task-output-summary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.task-scope dd,
 .task-paper-input p {
   overflow-wrap: anywhere;
 }
-.task-form-row > * {
-  min-width: 0;
-}
-.task-form-row {
-  flex-wrap: wrap;
-}
 
-.tasks-page > .ui-page-header--compact .ui-page-context {
-  margin: 0;
-  min-width: 0;
-  max-width: min(50%, 25rem);
-}
-.tasks-page > .ui-page-header--compact .ui-location {
-  min-width: 0;
-  flex-wrap: nowrap;
-  max-width: 100%;
-}
-.tasks-page > .ui-page-header--compact .ui-location .ui-button {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.task-collection-filters {
-  margin-bottom: var(--ui-space-3);
-  padding-bottom: var(--ui-space-3);
-  gap: var(--ui-space-2);
-}
 .task-filter-tools,
 .task-filter-summary {
   display: flex;
@@ -694,17 +350,6 @@
 .task-filter-tools:first-child {
   justify-content: start;
 }
-.task-filter-tools .ui-input {
-  flex: 1 1 10rem;
-  max-width: 20rem;
-  min-width: 0;
-  min-height: var(--ui-control-height-sm);
-  padding-block: var(--ui-space-1);
-  font-size: var(--ui-text-label);
-}
 .task-filter-summary {
   flex-basis: 100%;
-}
-.task-filter-summary .ui-button {
-  max-width: 100%;
 }

@@ -142,14 +142,26 @@ fn owner_name(
     root: &str,
     identity: &str,
 ) -> WorkbenchResult<Option<String>> {
-    connection
-        .query_row(
-            "SELECT COALESCE((SELECT p.name FROM workspaces p WHERE p.id=w.parent_id),w.name) FROM workspaces w WHERE (w.root=?1 OR w.root_identity=?2) AND (w.parent_id IS NULL OR w.archived_at IS NULL) LIMIT 1",
-            [root, identity],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(failed)
+    let mut statement = connection
+        .prepare("SELECT w.id,w.root=?1,COALESCE((SELECT p.name FROM workspaces p WHERE p.id=w.parent_id),w.name) FROM workspaces w WHERE (w.root=?1 OR w.root_identity=?2) AND (w.parent_id IS NULL OR w.archived_at IS NULL)")
+        .map_err(failed)?;
+    let rows = statement
+        .query_map([root, identity], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, bool>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(failed)?;
+    for row in rows {
+        let (id, here, name) = row.map_err(failed)?;
+        // A folder on another drive can have been handed the same numbers.
+        if here || roots::is_folder(connection, &id, identity, Path::new(root))? {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
 }
 
 /// Frees a location a removed folder still holds, as syncing its removal once left it.
@@ -202,6 +214,14 @@ pub(crate) fn detach(connection: &Connection, folder: &str) -> WorkbenchResult<(
             .execute(
                 "UPDATE workspaces SET root=?2,root_identity=?3,missing_root_at=NULL,revision=revision+1 WHERE id=?1",
                 params![twin, root, identity],
+            )
+            .map_err(failed)?;
+        // The volume goes with the location, or the folder is not recognized
+        // once its drive has another number.
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO folder_volumes(workspace_id,identity,volume) SELECT ?2,identity,volume FROM folder_volumes WHERE workspace_id=?1",
+                params![folder, twin],
             )
             .map_err(failed)?;
         crate::workbench::project::agent_locks::hand_over(connection, folder, twin)?;
@@ -360,6 +380,14 @@ impl Store {
             )
             .optional()
             .map_err(failed)?;
+        // Freeing its location forgets which folder it was.
+        let identity = match &returning {
+            Some(id) => {
+                let removed = load_workspace(&transaction, id)?;
+                roots::choose(&transaction, &removed, &canonical)?
+            }
+            None => identity,
+        };
         free_location(&transaction, &root)?;
         let id = match returning {
             Some(id) => {

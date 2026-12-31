@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import {
   localModelsClient,
   tokens,
@@ -12,6 +11,9 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
 import Dialog from "../../ui/Dialog";
+import EmptyState from "../../ui/EmptyState";
+import ExternalLink from "../../ui/ExternalLink";
+import ListRow from "../../ui/ListRow";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
 import TextField from "../../ui/TextField";
@@ -110,10 +112,11 @@ export default function GetModelDialog({
     });
   const listing = (model: HubListing) => (
     <li key={model.id}>
-      <button type="button" onClick={() => void show(model.id)}>
-        <span>{model.id}</span>
-        <span className="settings-row-description">{facts(model)}</span>
-      </button>
+      <ListRow
+        title={model.id}
+        meta={facts(model)}
+        onClick={() => void show(model.id)}
+      />
     </li>
   );
 
@@ -162,16 +165,12 @@ export default function GetModelDialog({
             >
               Back to results
             </Button>
-            <Button
-              variant="link"
-              onClick={() =>
-                void openUrl(`https://huggingface.co/${page.listing.id}`).catch(
-                  (cause) => setError(workbenchErrorMessage(cause)),
-                )
-              }
+            <ExternalLink
+              look="link"
+              url={`https://huggingface.co/${page.listing.id}`}
             >
-              Open on Hugging Face <span aria-hidden="true">↗</span>
-            </Button>
+              Open on Hugging Face
+            </ExternalLink>
           </div>
           {page.listing.gated && !hasToken && (
             <div className="local-hub-token">
@@ -199,7 +198,7 @@ export default function GetModelDialog({
           )}
           {page.versions.length > 0 ? (
             <table
-              className="local-hub-versions"
+              className="ui-table"
               aria-label={`Versions of ${page.listing.id}`}
             >
               <tbody>
@@ -213,7 +212,7 @@ export default function GetModelDialog({
                         {suggested && " (suggested)"}
                       </td>
                       <td>{QUALITY[version.quality]}</td>
-                      <td>{formatBytes(version.bytes)}</td>
+                      <td className="num">{formatBytes(version.bytes)}</td>
                       <td>
                         {tooLarge
                           ? "Too large for this computer"
@@ -221,7 +220,7 @@ export default function GetModelDialog({
                             ? "Close some apps to run it"
                             : ""}
                       </td>
-                      <td>
+                      <td className="text-right">
                         <Button
                           size="sm"
                           variant={suggested ? "primary" : "default"}
@@ -246,14 +245,16 @@ export default function GetModelDialog({
                   ? "Pipeline can’t run this model’s own files. These copies of it can be downloaded:"
                   : "Pipeline can’t run this model’s files, and Hugging Face lists no copy it can run. Run it on a server such as vLLM and enter the address in Settings."}
               </p>
-              <ul className="local-hub-results">{page.copies.map(listing)}</ul>
+              <ul className="ui-list">{page.copies.map(listing)}</ul>
             </>
           )}
         </>
       ) : (
         <>
-          {results && !results.length && !busy && <p>No models found.</p>}
-          <ul className="local-hub-results" aria-label="Models">
+          {results && !results.length && !busy && (
+            <EmptyState compact title="No matches." />
+          )}
+          <ul className="ui-list" aria-label="Models">
             {results?.map(listing)}
           </ul>
           {results && (

@@ -10,7 +10,7 @@ const ROOT_NAME: &str = "Pipeline Sync";
 /// Incoming revisions read in one pass. Later files wait for the next cycle,
 /// so joining a large library takes several passes instead of failing.
 const MAX_PASS_BYTES: usize = 256 * 1024 * 1024;
-const MOVED: &str = "The Dropbox sync folder is unavailable. Make it available offline. If you moved or renamed your Dropbox folder, choose Reconnect folder in Settings > Dropbox sync.";
+const MOVED: &str = "The Dropbox sync folder is unavailable. Make it available offline. If you moved or renamed your Dropbox folder, choose Reconnect folder under Manage sync in Settings → Data and storage.";
 
 fn is_root_name(path: &Path) -> bool {
     path.file_name()
@@ -118,7 +118,7 @@ pub fn available(root: &Path) -> WorkbenchResult<PathBuf> {
         .is_symlink()
         || !same_location(&canonical, root)
     {
-        return Err(WorkbenchError::invalid("The configured sync folder was replaced by a link or moved. Choose Reconnect folder in Settings > Dropbox sync."));
+        return Err(WorkbenchError::invalid("The configured sync folder was replaced by a link or moved. Choose Reconnect folder under Manage sync in Settings → Data and storage."));
     }
     for name in ["revisions", "blobs"] {
         let metadata = fs::symlink_metadata(canonical.join(name)).map_err(err)?;

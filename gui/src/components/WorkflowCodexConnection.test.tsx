@@ -137,7 +137,7 @@ describe("Workflow Codex connection", () => {
     const status = mocked.getMockImplementation()!;
     mocked.mockImplementation(async (command, args) => {
       if (command === "workflow_codex_acknowledge_attempt")
-        throw "Could not write the attempt record";
+        throw "Couldn’t write the attempt record";
       return status(command, args);
     });
     render(<WorkflowCodexConnection />);
@@ -145,14 +145,14 @@ describe("Workflow Codex connection", () => {
       await screen.findByRole("button", { name: "Continue without it" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not write the attempt record",
+      "Couldn’t write the attempt record",
     );
     // A later status read (here from the account event) must not clear it.
     act(() => listeners.get("chatgpt:account-changed")?.());
     await waitFor(() => expect(statusReads()).toBe(2));
     await act(async () => {});
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Could not write the attempt record",
+      "Couldn’t write the attempt record",
     );
   });
 });

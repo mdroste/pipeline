@@ -311,7 +311,7 @@ describe("marked sentences", () => {
     );
   });
 
-  it("takes no wording from a mark that isn't accepted", async () => {
+  it("takes no wording from a mark that isn’t accepted", async () => {
     saved = JSON.stringify({
       M1: { status: "", note: "", text: "Unused.", version: "3" },
       M2: { status: "", note: "", text: "Unused." },

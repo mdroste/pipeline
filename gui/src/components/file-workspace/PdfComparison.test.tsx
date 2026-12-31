@@ -125,7 +125,7 @@ it("links navigation and finds changed pages with bounded canvases", async () =>
     ).toBeEnabled(),
   );
   fireEvent.click(screen.getByRole("button", { name: "Find changed pages" }));
-  await screen.findByText(/2 pages at thumbnail resolution; 1 pages differ/);
+  await screen.findByText(/2 pages at thumbnail resolution\. 1 page differs\./);
   expect(mocks.sizes).toHaveLength(4);
   expect(mocks.rendered).toHaveBeenCalledTimes(4);
   for (const id of ["before", "after"])

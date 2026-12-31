@@ -3,6 +3,7 @@
 //! account, catalog and side calls and never runs a conversation's turn.
 
 mod idea_team;
+mod owed;
 mod pool;
 mod projection;
 mod records;
@@ -12,6 +13,7 @@ mod threads;
 mod turns;
 mod validation;
 
+pub(crate) use owed::turns_owed;
 pub use pool::{supervisor_manager, SupervisorManager};
 pub(crate) use records::ResumeThread;
 pub use records::{

@@ -589,9 +589,13 @@ async fn a_claude_send_that_fails_in_setup_is_reported_as_not_sent() {
     ))
     .await
     .unwrap_err();
-    assert_eq!(
-        serde_json::to_value(failed).unwrap()["code"],
-        "turn_not_sent"
+    let failed = serde_json::to_value(failed).unwrap();
+    assert_eq!(failed["code"], "turn_not_sent");
+    // The conversation shows this refusal as it is.
+    let message = failed["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Confirm the Claude plan notice"),
+        "{message}"
     );
     assert_eq!(active_turn(&session).await, None);
 }

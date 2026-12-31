@@ -7,19 +7,13 @@ import {
   conversationClient,
   type ArtifactRun,
 } from "../../lib/workbench/conversationClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
+import { baseName } from "../../lib/fileTree";
+import { runOutcomeLabel } from "../../lib/workStatus";
 import { scriptClient } from "../../lib/scriptClient";
 import { confirmDialog } from "../DialogService";
+import Notice from "../../ui/Notice";
 
-const labels: Record<ArtifactRun["state"], string> = {
-  running: "Running…",
-  stopping: "Stopping…",
-  completed: "Completed",
-  failed: "Run failed",
-  interrupted: "Stopped",
-  timed_out: "Timed out",
-  outcome_unknown: "Run outcome unavailable",
-};
 const isActive = (run: ArtifactRun | null) =>
   run?.state === "running" || run?.state === "stopping";
 
@@ -68,9 +62,7 @@ export function useArtifactRun(
       } catch (cause) {
         if (!current) return;
         if (runId) {
-          setError(
-            `Couldn't check on the script. ${workbenchErrorMessage(cause)}`,
-          );
+          setError(couldnt("check on the script", cause));
           timer = setTimeout(() => void refresh(), 1500);
         }
       }
@@ -89,13 +81,16 @@ export function useArtifactRun(
       const python =
         kind === "Python script" && (await scriptClient.automaticPython());
       const approved = await confirmDialog(
-        `Run ${target.path} in ${displayPath(target.scopeRoot)}${python ? ` with ${displayPath(python)}` : ""}? The script runs with your local account's file access.`,
-        { title: `Run this ${kind}?`, confirmLabel: "Run" },
+        `Run ${target.path} in ${displayPath(target.scopeRoot)}${python ? ` with ${displayPath(python)}` : ""}? The script runs with your local account’s file access.`,
+        {
+          title: `Run “${baseName(target.path)}”?`,
+          confirmLabel: kind === "Python script" ? "Run script" : "Run do-file",
+        },
       );
       if (approved && mounted.current)
         setRun(await conversationClient.runArtifact(target, file.hash));
     } catch (cause) {
-      setError(`Couldn't run ${target.path}. ${workbenchErrorMessage(cause)}`);
+      setError(couldnt(`run ${target.path}`, cause));
     } finally {
       setBusy(false);
     }
@@ -110,7 +105,7 @@ export function useArtifactRun(
           : current,
       );
     } catch (cause) {
-      setError(`Couldn't stop the script. ${workbenchErrorMessage(cause)}`);
+      setError(couldnt("stop the script", cause));
     }
   };
   return {
@@ -138,14 +133,18 @@ export function ArtifactRunOutput({
         <strong>Run output</strong>
         {run && (
           <span role="status">
-            {labels[run.state]}
+            {runOutcomeLabel(run.state)}
             {run.exitStatus !== null && run.exitStatus !== 0
               ? ` · Exit code ${run.exitStatus}`
               : ""}
           </span>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice tone="error" variant="inline" role="alert">
+          {error}
+        </Notice>
+      )}
       {run?.truncated && <p>Output shortened.</p>}
       {run?.stdout && <pre aria-label="Output">{run.stdout}</pre>}
       {run?.stderr && <pre aria-label="Errors">{run.stderr}</pre>}

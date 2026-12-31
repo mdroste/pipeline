@@ -14,8 +14,17 @@ describe("routeLocation", () => {
       "Review history",
       "Collections",
     ]);
+    expect(routeLocation({ page: "tasks" }).trail).toEqual([
+      "Automations",
+      "All automations",
+    ]);
     expect(routeLocation({ page: "tasks", view: "scheduled" }).trail).toEqual([
       "Automations",
+      "Schedules",
+    ]);
+    expect(routeLocation({ page: "project-index" }).trail).toEqual([
+      "Projects",
+      "All projects",
     ]);
     expect(
       routeLocation({ page: "project-index", conversations: "unfiled" }).title,

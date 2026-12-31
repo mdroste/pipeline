@@ -13,8 +13,7 @@ import {
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { primaryButton } from "../ui/classes";
-import { Button, Dialog, Notice, Select, TextField } from "../ui";
-import ReportIssueLink from "./ReportIssueLink";
+import { Button, Dialog, Field, Fold, Notice, Select, TextField } from "../ui";
 import { appEvents } from "../lib/appEvents";
 import DiscoverOutputs from "./project-surface/DiscoverOutputs";
 
@@ -70,7 +69,6 @@ export default function WorkspaceProjectDialog({
   const created = useRef<Workspace | null>(null);
   const paperImported = useRef(false);
   const titleId = useId();
-  const documentTypeId = useId();
   const fail = (lead: string, cause: unknown) =>
     setError({ lead, detail: workbenchErrorMessage(cause) });
 
@@ -156,11 +154,11 @@ export default function WorkspaceProjectDialog({
       setError(
         created.current
           ? {
-              lead: `Couldn't finish setting up “${created.current.name}”.`,
+              lead: `Couldn’t finish setting up “${created.current.name}”.`,
               detail: `The project was created and saved. ${workbenchErrorMessage(cause)}`,
             }
           : {
-              lead: "Couldn't create the project.",
+              lead: "Couldn’t create the project.",
               detail: workbenchErrorMessage(cause),
             },
       );
@@ -178,7 +176,7 @@ export default function WorkspaceProjectDialog({
       await onCreated(workspace);
     } catch (cause) {
       setError({
-        lead: `Couldn't open “${workspace.name}”.`,
+        lead: `Couldn’t open “${workspace.name}”.`,
         detail: `The project was created. ${workbenchErrorMessage(cause)}`,
       });
     } finally {
@@ -232,19 +230,21 @@ export default function WorkspaceProjectDialog({
             disabled={busy || Boolean(created.current?.root)}
             onClick={() =>
               void chooseFolder().catch((cause) =>
-                fail("Couldn't choose the folder.", cause),
+                fail("Couldn’t choose the folder.", cause),
               )
             }
           >
             Choose folder…
           </Button>
-          <span
-            className={`min-w-0 text-ink-muted ${folder ? "flex-1 truncate focus:whitespace-normal focus:break-all" : "basis-full"}`}
-            title={folder ?? undefined}
-            tabIndex={folder && !busy ? 0 : undefined}
-          >
-            {folder ?? "Research folder or an existing local Git repository."}
-          </span>
+          {folder && (
+            <span
+              className="min-w-0 flex-1 truncate text-ink-muted focus:whitespace-normal focus:break-all"
+              title={folder}
+              tabIndex={busy ? undefined : 0}
+            >
+              {folder}
+            </span>
+          )}
           {folder && !created.current?.root && (
             <Button
               size="sm"
@@ -264,23 +264,20 @@ export default function WorkspaceProjectDialog({
           setAccess(value);
         }}
         disabled={busy || accessSaved.current}
-        hint="Change this in Project settings, or override it for a conversation in Assistant settings."
       />
-      <details
-        open={embeddedDialogs || undefined}
-        className="border-t border-line pt-3 text-ui-label"
+      <Fold
+        open={embeddedDialogs}
+        className="text-ui-label"
+        title={
+          paper ? `Document · ${basename(paper)}` : "Add a document (optional)"
+        }
       >
-        <summary className="cursor-pointer break-words">
-          {paper
-            ? `Document · ${basename(paper)}`
-            : "Add a document (optional)"}
-        </summary>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             disabled={busy || paperImported.current}
             onClick={() =>
               void choosePaper().catch((cause) =>
-                fail("Couldn't choose the document.", cause),
+                fail("Couldn’t choose the document.", cause),
               )
             }
           >
@@ -293,7 +290,7 @@ export default function WorkspaceProjectDialog({
           >
             {paper
               ? basename(paper)
-              : "Choose a PDF, Word document, PowerPoint deck, LaTeX or Typst source, or text file. You can add more later."}
+              : "PDF, Word, PowerPoint, LaTeX, Typst or text."}
           </span>
           {paper && !paperImported.current && (
             <Button
@@ -307,28 +304,27 @@ export default function WorkspaceProjectDialog({
           )}
         </div>
         {paper && (
-          <div className="mt-3">
-            <span id={documentTypeId} className="ui-field-label block">
-              Document type
-            </span>
-            <Select
-              labelledBy={documentTypeId}
-              className="mt-1 w-full"
-              value={documentType}
-              disabled={busy || paperImported.current}
-              onChange={setDocumentType}
-              options={documentTypes.map((item) => ({
-                value: item.id,
-                label: item.label,
-              }))}
-            />
-          </div>
+          <Field label="Document type">
+            {(field) => (
+              <Select
+                id={field.id}
+                labelledBy={field.labelId}
+                className="w-full"
+                value={documentType}
+                disabled={busy || paperImported.current}
+                onChange={setDocumentType}
+                options={documentTypes.map((item) => ({
+                  value: item.id,
+                  label: item.label,
+                }))}
+              />
+            )}
+          </Field>
         )}
-      </details>
+      </Fold>
       {error && (
         <Notice tone="error" role="alert" title={error.lead}>
           {error.detail}
-          <ReportIssueLink />
         </Notice>
       )}
     </div>

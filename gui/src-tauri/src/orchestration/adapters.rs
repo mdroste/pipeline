@@ -24,6 +24,7 @@ pub(super) use preview::{failure_message, oversized_reply, terminal_failure};
 pub(crate) use review::journaled_review;
 #[cfg(test)]
 pub(crate) use review::release_adopted;
+pub(super) use review::MAX_REVISION_TEXT;
 pub use review::{reconcile_abandoned_reviews, reconcile_adopted_reviews, recover_review};
 pub(super) use snapshots::export_file;
 pub use snapshots::{

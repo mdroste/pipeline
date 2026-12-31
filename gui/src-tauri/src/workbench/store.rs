@@ -28,7 +28,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 51;
+pub const CURRENT_SCHEMA_VERSION: u32 = 52;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -66,7 +66,9 @@ pub(crate) use relocation::{
     left_out_reference, outside_folder_error, portable_reference, record_location,
     require_available, resolve_reference, REFERENCE_COLUMNS,
 };
-pub(crate) use roots::{canonical_workspace_root, root_identity};
+#[cfg(all(test, unix))]
+pub(crate) use roots::test_drive;
+pub(crate) use roots::{canonical_workspace_root, is_copy, is_folder, root_identity};
 pub(crate) use runtime::LocalTurnRecord;
 #[cfg(test)]
 pub(super) use schema::historical_test_database;

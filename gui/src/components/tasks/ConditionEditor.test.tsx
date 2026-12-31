@@ -126,3 +126,17 @@ it("round-trips equality values of every JSON type", () => {
     expect(modelToCondition(modelFromCondition(condition)!)).toEqual(condition);
   }
 });
+
+it("names the buttons that change a condition the picker can’t show", () => {
+  const nested: Condition = {
+    op: "all",
+    conditions: [
+      { op: "any", conditions: [{ op: "exists", value: left }] },
+      { op: "exists", value: left },
+    ],
+  };
+  render(<Harness initial={nested} onChange={vi.fn()} />);
+  expect(
+    screen.getByText(/choose Copy definition,.*then choose Import definition…/),
+  ).toBeInTheDocument();
+});

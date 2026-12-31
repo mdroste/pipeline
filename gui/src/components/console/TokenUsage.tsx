@@ -49,10 +49,7 @@ export default function TokenUsage({
           <span className="font-medium">{fmtTokens(usage.input)}</span> input
         </span>
         {usage.input > 0 && (
-          <span
-            aria-hidden
-            className="flex h-1.5 w-20 overflow-hidden rounded-full bg-line"
-          >
+          <span aria-hidden className="ui-bar w-20 bg-line">
             {parts.map((part) => (
               <span
                 key={part.name}

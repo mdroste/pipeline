@@ -34,7 +34,7 @@ fn selected(root: &Path) -> WorkbenchResult<(repository::RepositoryStatus, Strin
 }
 
 fn gh(root: &Path, args: &[&str]) -> WorkbenchResult<Vec<u8>> {
-    let executable = crate::env::find_on_path("gh").ok_or_else(|| WorkbenchError::invalid("Install GitHub CLI and sign in with gh auth login to use collaboration. Local Git remains available."))?;
+    let executable = crate::env::find_on_path("gh").ok_or_else(|| WorkbenchError::invalid("Install GitHub CLI and sign in with gh auth login to see pull requests and checks. Commits and branches on this computer still work."))?;
     let mut command = std::process::Command::new(executable);
     command
         .args(args)
@@ -66,7 +66,7 @@ pub fn inspect(root: &Path) -> WorkbenchResult<Value> {
     let (status, repository) = selected(root)?;
     let head = status
         .head
-        .ok_or_else(|| WorkbenchError::invalid("Make a commit before checking collaboration"))?;
+        .ok_or_else(|| WorkbenchError::invalid("Make a commit before checking pull requests"))?;
     let branch = status
         .branch
         .ok_or_else(|| WorkbenchError::invalid("Choose a branch first"))?;
@@ -104,7 +104,7 @@ pub fn inspect(root: &Path) -> WorkbenchResult<Value> {
         Err(error) => (json!([]), Some(error.message)),
     };
     Ok(
-        json!({"repository":repository,"branch":branch,"head":head,"checkedAt":now(),"pullRequests":prs,"issues":issues,"issuesError":issues_error,"runs":runs,"checksError":checks_error,"scope":"Selected branch and exact local commit. Up to 20 pull requests, 20 open issues, and 20 workflow runs. Pull request conversation comments only. Open a run to inspect CI artifacts; their contents are not downloaded."}),
+        json!({"repository":repository,"branch":branch,"head":head,"checkedAt":now(),"pullRequests":prs,"issues":issues,"issuesError":issues_error,"runs":runs,"checksError":checks_error,"scope":"Covers this branch and your latest commit: up to 20 pull requests, 20 open issues, and 20 check runs. Comments on lines of code are not included. Files a check produced are on GitHub."}),
     )
 }
 
@@ -127,7 +127,9 @@ pub fn draft_pull_request(root: &Path, request: GitHubRequest) -> WorkbenchResul
             .read(&["check-ref-format", "--branch", &request.base])
             .is_err()
     {
-        return Err(WorkbenchError::invalid("Enter a valid destination branch"));
+        return Err(WorkbenchError::invalid(
+            "Enter a branch name that Git accepts for the pull request to merge into",
+        ));
     }
     if request.title.trim().is_empty()
         || request.title.len() > 256
@@ -161,7 +163,7 @@ pub fn draft_pull_request(root: &Path, request: GitHubRequest) -> WorkbenchResul
     if remote["object"]["sha"] != request.expected_head {
         return Err(WorkbenchError::conflict("Publish this exact branch commit to the selected GitHub repository first; its remote head differs"));
     }
-    let mut body = tempfile::NamedTempFile::new().map_err(err)?;
+    let mut body = crate::private_temp::file(".md").map_err(err)?;
     body.write_all(request.body.as_bytes()).map_err(err)?;
     body.flush().map_err(err)?;
     let output = gh(
@@ -201,7 +203,7 @@ pub fn import_comment(
     let snapshot = crate::workbench::desk::record(store, ws, snapshot_id)?;
     if snapshot.kind != "github_collaboration" {
         return Err(WorkbenchError::invalid(
-            "Choose a checked GitHub collaboration snapshot",
+            "Check GitHub again, then choose the pull request",
         ));
     }
     let comment = snapshot.body["pullRequests"]
@@ -211,7 +213,9 @@ pub fn import_comment(
         .flat_map(|pr| pr["comments"].as_array().into_iter().flatten())
         .chain(snapshot.body["issues"].as_array().into_iter().flatten())
         .find(|comment| comment["id"].as_str() == Some(comment_id))
-        .ok_or_else(|| WorkbenchError::invalid("Choose a comment from this checked snapshot"))?;
+        .ok_or_else(|| {
+            WorkbenchError::invalid("Choose a comment from the latest check of GitHub")
+        })?;
     let source = format!(
         "GitHub comment {comment_id}; snapshot {} ({})",
         snapshot.id, snapshot.content_hash

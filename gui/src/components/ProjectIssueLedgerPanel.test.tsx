@@ -155,7 +155,7 @@ describe("ProjectIssueLedgerPanel", () => {
     ).toBeVisible();
     await user.click(
       screen.getByRole("button", {
-        name: "Review Identification assumption is unstated",
+        name: /^Identification assumption is unstated/,
       }),
     );
     await user.click(
@@ -169,7 +169,7 @@ describe("ProjectIssueLedgerPanel", () => {
     await chooseOption(
       userEvent.setup(),
       screen.getByRole("combobox", {
-        name: "Lifecycle for Identification assumption is unstated",
+        name: "Decision for Identification assumption is unstated",
       }),
       "Addressed",
     );
@@ -182,6 +182,63 @@ describe("ProjectIssueLedgerPanel", () => {
         expectedUpdated: "2026-08-02T00:00:00Z",
       }),
     );
+  });
+
+  it("counts each status in the one status filter and names evidence without ids", async () => {
+    const user = userEvent.setup();
+    const [paper, code] = ledger.issues;
+    invoke.mockResolvedValue({
+      ...ledger,
+      warnings: ["report.json is missing"],
+      issues: [
+        {
+          ...paper,
+          occurrences: [
+            {
+              ...paper.occurrences[0],
+              evidence: [{ node_id: "n-91", source_hash: "f00dfeed" }],
+            },
+          ],
+        },
+        { ...code, status: "regressed" },
+      ],
+    });
+    render(
+      <ProjectIssueLedgerPanel
+        project={project}
+        runs={runs}
+        onOpenRun={() => {}}
+      />,
+    );
+    const row = await screen.findByRole("button", {
+      name: /^Retry loop has no bound/,
+    });
+    expect(row).toHaveTextContent(/1 review · Reported again$/);
+    expect(
+      screen.getByRole("button", { name: /^Identification/ }),
+    ).toHaveTextContent(/Model · 1 review$/);
+    expect(
+      screen.getByText("1 report was not fully included."),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("combobox", { name: "Filter by status" }),
+    );
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual([
+      "All statuses",
+      "Undecided1",
+      "Reported again1",
+      "Addressed0",
+      "Dismissed0",
+    ]);
+    await user.click(screen.getByRole("option", { name: /^Undecided/ }));
+    expect(screen.queryByText("Retry loop has no bound")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /^Identification/ }));
+    expect(screen.getByText("Source 1")).toBeVisible();
+    expect(screen.queryByText(/n-91|f00dfeed/)).toBeNull();
   });
 
   it("filters the ledger by workflow and revision", async () => {
@@ -197,7 +254,7 @@ describe("ProjectIssueLedgerPanel", () => {
 
     await chooseOption(
       user,
-      screen.getByRole("combobox", { name: "Finding workflow filter" }),
+      screen.getByRole("combobox", { name: "Filter by workflow" }),
       "Code Review",
     );
     expect(screen.getByText("Retry loop has no bound")).toBeVisible();
@@ -207,7 +264,7 @@ describe("ProjectIssueLedgerPanel", () => {
 
     await chooseOption(
       user,
-      screen.getByRole("combobox", { name: "Finding report filter" }),
+      screen.getByRole("combobox", { name: "Filter by report" }),
       "Paper review",
     );
     expect(screen.getByText("No matches.")).toBeVisible();
@@ -262,7 +319,7 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     await user.click(
       await screen.findByRole("button", {
-        name: "Review Retry loop has no bound",
+        name: /^Retry loop has no bound/,
       }),
     );
     await chooseOption(
@@ -270,9 +327,7 @@ describe("ProjectIssueLedgerPanel", () => {
       screen.getByRole("combobox", { name: "Combine duplicate into" }),
       "Identification assumption is unstated",
     );
-    const editor = screen.getByLabelText(
-      "Collection note or decision rationale",
-    );
+    const editor = screen.getByLabelText("Note for Retry loop has no bound");
     await user.type(editor, "More details");
     await user.click(screen.getByRole("button", { name: "Combine" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -284,7 +339,7 @@ describe("ProjectIssueLedgerPanel", () => {
     confirm.mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Combine" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
-    expect(confirm.mock.calls[0][0]).toContain("can't be undone");
+    expect(confirm.mock.calls[0][0]).toContain("can’t be undone");
     expect(invoke).not.toHaveBeenCalledWith(
       "merge_project_issues",
       expect.anything(),
@@ -303,7 +358,7 @@ describe("ProjectIssueLedgerPanel", () => {
     );
 
     const note = await screen.findByRole("textbox", {
-      name: "Collection note or decision rationale",
+      name: "Note for Identification assumption is unstated",
     });
     expect(note).toHaveValue(mergedNote);
     expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
@@ -311,7 +366,7 @@ describe("ProjectIssueLedgerPanel", () => {
     await chooseOption(
       userEvent.setup(),
       screen.getByRole("combobox", {
-        name: "Lifecycle for Identification assumption is unstated",
+        name: "Decision for Identification assumption is unstated",
       }),
       "Addressed",
     );
@@ -337,11 +392,11 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     await user.click(
       await screen.findByRole("button", {
-        name: "Review Identification assumption is unstated",
+        name: /^Identification assumption is unstated/,
       }),
     );
     const note = screen.getByRole("textbox", {
-      name: "Collection note or decision rationale",
+      name: "Note for Identification assumption is unstated",
     });
     await user.type(note, "Check the appendix.  ");
     invoke.mockImplementationOnce(
@@ -419,7 +474,7 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     await screen.findByText("Sync failed");
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't load the findings.",
+      "Couldn’t load the findings.",
     );
     expect(screen.queryByText(/No structured findings/)).toBeNull();
     invoke.mockImplementation(() => Promise.resolve(ledger));
@@ -442,12 +497,12 @@ describe("ProjectIssueLedgerPanel", () => {
     const page = render(view(["run_paper"]));
     await user.click(
       await screen.findByRole("button", {
-        name: "Review Identification assumption is unstated",
+        name: /^Identification assumption is unstated/,
       }),
     );
     await user.type(
       screen.getByRole("textbox", {
-        name: "Collection note or decision rationale",
+        name: "Note for Identification assumption is unstated",
       }),
       "Check the appendix.",
     );
@@ -456,7 +511,7 @@ describe("ProjectIssueLedgerPanel", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
     expect(
       await screen.findByRole("textbox", {
-        name: "Collection note or decision rationale",
+        name: "Note for Identification assumption is unstated",
       }),
     ).toHaveValue("Check the appendix.");
     expect(screen.getByRole("button", { name: "Save note" })).toBeEnabled();
@@ -473,7 +528,7 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     const card = async (title: string) => {
       const toggle = await screen.findByRole("button", {
-        name: `Review ${title}`,
+        name: new RegExp(`^${title}`),
       });
       if (toggle.getAttribute("aria-expanded") !== "true")
         await user.click(toggle);
@@ -484,19 +539,19 @@ describe("ProjectIssueLedgerPanel", () => {
 
     await user.type(
       paper.getByRole("textbox", {
-        name: "Collection note or decision rationale",
+        name: "Note for Identification assumption is unstated",
       }),
       "See appendix B.",
     );
     expect(
       paper.getByRole("textbox", {
-        name: "Collection note or decision rationale",
+        name: "Note for Identification assumption is unstated",
       }),
     ).toHaveValue("See appendix B.");
     expect(paper.getByRole("button", { name: "Save note" })).toBeEnabled();
     expect(
       code.getByRole("textbox", {
-        name: "Collection note or decision rationale",
+        name: "Note for Retry loop has no bound",
       }),
     ).toHaveValue("Reappeared after the refactor.");
     expect(code.getByRole("button", { name: "Save note" })).toBeDisabled();
@@ -509,7 +564,7 @@ describe("ProjectIssueLedgerPanel", () => {
     await chooseOption(
       userEvent.setup(),
       paper.getByRole("combobox", {
-        name: "Lifecycle for Identification assumption is unstated",
+        name: "Decision for Identification assumption is unstated",
       }),
       "Addressed",
     );
@@ -522,7 +577,7 @@ describe("ProjectIssueLedgerPanel", () => {
     });
     expect(
       code.getByRole("combobox", {
-        name: "Lifecycle for Retry loop has no bound",
+        name: "Decision for Retry loop has no bound",
       }),
     ).toBeDisabled();
     await act(async () =>
@@ -537,7 +592,7 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     expect(
       code.getByRole("combobox", {
-        name: "Lifecycle for Retry loop has no bound",
+        name: "Decision for Retry loop has no bound",
       }),
     ).toBeEnabled();
     expect(paper.getByRole("button", { name: "Save note" })).toBeDisabled();
@@ -554,16 +609,22 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     const page = render(view(project.id));
     await screen.findByText("Identification assumption is unstated");
-    for (const label of ["Status", "Severity", "Workflow", "Report"]) {
+    // Each filter names itself while it shows everything.
+    for (const [label, all] of [
+      ["status", "statuses"],
+      ["severity", "severities"],
+      ["workflow", "workflows"],
+      ["report", "reports"],
+    ]) {
       const filter = screen.getByRole("combobox", {
-        name: `Finding ${label.toLowerCase()} filter`,
+        name: `Filter by ${label}`,
       });
-      expect(filter.parentElement).toHaveTextContent(label);
+      expect(filter).toHaveTextContent(`All ${all}`);
     }
     const severity = () =>
-      screen.getByRole("combobox", { name: "Finding severity filter" });
+      screen.getByRole("combobox", { name: "Filter by severity" });
     const search = () => screen.getByLabelText("Search collection findings");
-    await chooseOption(user, severity(), "high");
+    await chooseOption(user, severity(), "High");
     await user.type(search(), "retry");
 
     page.rerender(view("another-collection"));
@@ -579,7 +640,7 @@ describe("ProjectIssueLedgerPanel", () => {
       if (command === "update_project_issue")
         return Promise.reject(
           new Error(
-            "This finding changed elsewhere. Reload reviews before editing it again.",
+            "This finding changed elsewhere. Reload the findings before editing it again.",
           ),
         );
       return Promise.reject(new Error(`unexpected command: ${command}`));
@@ -593,13 +654,13 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     await user.click(
       await screen.findByRole("button", {
-        name: "Review Identification assumption is unstated",
+        name: /^Identification assumption is unstated/,
       }),
     );
     await chooseOption(
       userEvent.setup(),
       screen.getByRole("combobox", {
-        name: "Lifecycle for Identification assumption is unstated",
+        name: "Decision for Identification assumption is unstated",
       }),
       "Addressed",
     );

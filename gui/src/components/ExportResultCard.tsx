@@ -8,7 +8,7 @@ import Spinner from "../ui/Spinner";
 import { reportExportClient } from "../lib/reportExportClient";
 import { notify } from "./DialogService";
 import { SHOW_IN_FOLDER } from "../lib/platform";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 
 export interface SavedExport {
   /** What was saved, such as "Saved draft review.pdf". */
@@ -43,7 +43,7 @@ export default function ExportResultCard({
       <div className="flex items-start justify-between gap-3">
         <p className="font-medium text-ink">{saved.heading}</p>
         <IconButton label="Dismiss export result" onClick={onDismiss}>
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="close" />
         </IconButton>
       </div>
       <p className="mt-1 break-all text-ink-muted">{saved.path}</p>
@@ -64,7 +64,7 @@ export default function ExportResultCard({
           void reportExportClient
             .reveal({ path: saved.path })
             .catch((error: unknown) =>
-              notify(`Couldn't show the file: ${workbenchErrorMessage(error)}`),
+              notify(couldnt("show the file", error), "error"),
             );
         }}
       >

@@ -7,7 +7,7 @@ import {
   newOperation,
   saveWorkspaceDraft,
 } from "../../lib/workspaceSessionState";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { conversationProvider } from "../../lib/workspaceProviders";
 import { savedSecondModel, type SecondChoice } from "../../lib/secondModel";
 import type { WorkspaceConversationState } from "./useWorkspaceConversationRuntime";
@@ -212,8 +212,8 @@ export function useWorkspaceSessionPersistence({
       if (sessionRef.current !== selectedSession) return;
       setError(
         access
-          ? `Couldn't save the access setting: ${workbenchErrorMessage(cause)}. Choose it again to retry.`
-          : `Couldn't save the model selection: ${workbenchErrorMessage(cause)}. Select the model again to retry.`,
+          ? `${couldnt("save the access setting", cause)} Choose it again to retry.`
+          : `${couldnt("save the model selection", cause)} Choose it again to retry.`,
       );
       // Show what is saved, so selecting the same model again counts as a
       // change. A newer selection speaks for itself.
@@ -265,7 +265,7 @@ export function useWorkspaceSessionPersistence({
           secondSaveRef.current = Promise.resolve();
         if (sessionRef.current === selectedSession)
           setError(
-            `The second model could not be saved: ${workbenchErrorMessage(cause)}. Choose it again to retry.`,
+            `${couldnt("save the second model", cause)} Choose it again to retry.`,
           );
         return false;
       },
@@ -335,9 +335,7 @@ export function useWorkspaceDraftAutosave(
         // researcher has left loses nothing when this message is dropped.
         void persistDraft(selectedSession, text).catch((cause) => {
           if (sessionRef.current === selectedSession)
-            setError(
-              `Draft could not be saved: ${workbenchErrorMessage(cause)}`,
-            );
+            setError(couldnt("save your draft", cause));
         });
       }, 350);
     };

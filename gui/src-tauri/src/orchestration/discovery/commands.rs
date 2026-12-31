@@ -73,7 +73,7 @@ pub async fn discovery_start(app: tauri::AppHandle, request: Start) -> Result<Va
         let b = crate::workbench::tasks::binding(&s, &session)?;
         crate::workbench::tasks::validate_binding(&s, &b)?;
         if idea_agents > 0 && !matches!(b.connection_id, Some(crate::connections::ConnectionId::Chatgpt | crate::connections::ConnectionId::ClaudeCode | crate::connections::ConnectionId::ClaudeCodeApi)) {
-            return Err(crate::workbench::store::WorkbenchError::invalid("Idea subagents require a ChatGPT or Claude Code conversation. Choose one or set Idea subagents to 0."));
+            return Err(crate::workbench::store::WorkbenchError::invalid("Idea assistants need a ChatGPT or Claude conversation. Choose one, or set Idea assistants to 0."));
         }
         let h = crate::workbench::research::resolve_harness(&s, &session)?;
         Ok((

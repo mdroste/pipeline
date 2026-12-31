@@ -16,7 +16,8 @@ export function StepMenuItems({
   step: StepConfig;
   steps: StepConfig[];
   actions: StepActions;
-  /** Opens the step in the editor; absent where it is already open. */
+  /** Opens the step in the editor; absent where it is already open, with its
+   *  Enabled switch beside the menu. */
   onOpen?: () => void;
 }) {
   const sequential = steps.filter((item) => item.phase === "sequential");
@@ -26,14 +27,16 @@ export function StepMenuItems({
       groups={[
         [onOpen && <MenuItem onSelect={onOpen}>Open step</MenuItem>],
         [
-          <MenuItem
-            checked={step.enabled}
-            onSelect={() =>
-              void actions.updateStepEnabled(step.id, !step.enabled)
-            }
-          >
-            Enabled
-          </MenuItem>,
+          onOpen && (
+            <MenuItem
+              checked={step.enabled}
+              onSelect={() =>
+                void actions.updateStepEnabled(step.id, !step.enabled)
+              }
+            >
+              Enabled
+            </MenuItem>
+          ),
         ],
         [
           position >= 0 && (
@@ -55,7 +58,7 @@ export function StepMenuItems({
         ],
         [
           <MenuItem danger onSelect={() => void actions.removeStep(step.id)}>
-            Remove step
+            Remove step…
           </MenuItem>,
         ],
       ]}

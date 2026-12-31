@@ -99,7 +99,7 @@ describe("useFindBar highlight helpers", () => {
     expect(MAX_FIND_MARKS).toBe(1000);
   });
 
-  it("skips matches inside KaTeX's hidden MathML source", () => {
+  it("skips matches inside KaTeX’s hidden MathML source", () => {
     const el = container(
       '<p>gamma <span class="katex">' +
         '<span class="katex-mathml"><math><annotation>\\gamma</annotation></math></span>' +

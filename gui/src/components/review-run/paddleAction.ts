@@ -12,7 +12,9 @@ export function paddleAction(run: QueuedRun) {
     run: () => {
       void appClient
         .setPaddlePaused(run.key, !paused)
-        .catch((error: unknown) => notify(workbenchErrorMessage(error)));
+        .catch((error: unknown) =>
+          notify(workbenchErrorMessage(error), "error"),
+        );
     },
   };
 }

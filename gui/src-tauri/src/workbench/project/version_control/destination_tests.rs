@@ -259,7 +259,7 @@ fn a_new_branch_goes_to_no_remote_until_one_is_chosen_for_it() {
                 ] {
                     let refused = act(&work, action).err().expect("nothing was guessed");
                     assert_eq!(refused.code, "git_no_destination", "{}", refused.message);
-                    assert!(refused.message.contains("Remote destinations"));
+                    assert!(refused.message.contains("Remotes"));
                 }
                 assert_eq!(held(), before);
 

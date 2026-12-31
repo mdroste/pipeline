@@ -50,7 +50,7 @@ describe("PangramSettings", () => {
     expect(await screen.findByText("$12.50 left")).toBeVisible();
     expect(invoke).toHaveBeenCalledWith("pangram_connect", { key: "pk-1" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Saved · encrypted")).toBeVisible();
+    expect(screen.getByText("API key saved")).toBeVisible();
     expect(screen.queryByDisplayValue("pk-1")).toBeNull();
   });
 
@@ -68,10 +68,10 @@ describe("PangramSettings", () => {
     ).toBeVisible();
     expect(screen.getByLabelText("Pangram API key")).toHaveValue("wrong");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByText("Saved · encrypted")).toBeNull();
+    expect(screen.queryByText("API key saved")).toBeNull();
   });
 
-  it("reads the credit of a saved key and says when it can't", async () => {
+  it("reads the credit of a saved key and says when it can’t", async () => {
     answer({
       pangram_account: on,
       pangram_credits: new Error("Couldn’t reach Pangram."),
@@ -81,7 +81,7 @@ describe("PangramSettings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn’t reach Pangram.",
     );
-    expect(screen.getByText("Saved · encrypted")).toBeVisible();
+    expect(screen.getByText("API key saved")).toBeVisible();
     expect(screen.getByText("Unknown")).toBeVisible();
     answer({
       pangram_account: on,
@@ -90,7 +90,7 @@ describe("PangramSettings", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("−$0.40 left")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
-    await user.click(screen.getByRole("button", { name: /Add credits/ }));
+    await user.click(screen.getByRole("link", { name: /Add credits/ }));
     expect(open).toHaveBeenCalledWith("https://www.pangram.com/apikey");
   });
 
@@ -106,11 +106,9 @@ describe("PangramSettings", () => {
     vi.mocked(confirmDialog).mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(invoke).not.toHaveBeenCalledWith("pangram_disconnect");
-    expect(screen.getByText("Saved · encrypted")).toBeVisible();
+    expect(screen.getByText("API key saved")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() =>
-      expect(screen.queryByText("Saved · encrypted")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText("API key saved")).toBeNull());
     expect(screen.getByRole("button", { name: "Connect…" })).toBeVisible();
   });
 

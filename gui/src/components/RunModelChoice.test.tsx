@@ -10,8 +10,6 @@ import type {
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import RunModelChoice from "./RunModelChoice";
-import { modelSummary } from "./review-setup/estimateSummary";
-import type { ColumnAliases } from "./review-setup/modelColumns";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -163,18 +161,14 @@ function Harness({
   dependencies,
   localLlmActive,
   onConnectModel,
-  onLimits,
   focusModelsKey,
-  onColumnAliases,
 }: {
   initial?: RunModelOverrides | null;
   disabled?: boolean;
   dependencies?: DepsReport | null;
   localLlmActive?: boolean;
   onConnectModel?: () => void;
-  onLimits?: () => void;
   focusModelsKey?: number;
-  onColumnAliases?: (aliases: ColumnAliases) => void;
 } = {}) {
   const [value, setValue] = useState<RunModelOverrides | null>(initial);
   return (
@@ -185,9 +179,7 @@ function Harness({
       dependencies={dependencies}
       localLlmActive={localLlmActive}
       onConnectModel={onConnectModel}
-      onLimits={onLimits}
       focusModelsKey={focusModelsKey}
-      onColumnAliases={onColumnAliases}
     />
   );
 }
@@ -339,8 +331,9 @@ describe("Review models", () => {
     mockWorkflow({
       steps: [step("package", { kind: "analyzer", phase: "sequential" })],
     });
-    render(<Harness onConnectModel={vi.fn()} onLimits={vi.fn()} />);
-    expect(await screen.findByText("Limits")).toBeVisible();
+    const { container } = render(<Harness onConnectModel={vi.fn()} />);
+    expect(screen.getByText("Loading model choices…")).toBeVisible();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
     expect(screen.queryByText("No models connected.")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Model: / })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add a model" })).toBeNull();
@@ -353,7 +346,7 @@ describe("Review models", () => {
     await waitFor(() =>
       expect(control).toHaveAccessibleName("Model: GPT-5.6 Sol (auto)"),
     );
-    expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Model" })).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
@@ -374,8 +367,9 @@ describe("Review models", () => {
     const control = await findModel();
     await pickModel(user, control, "Claude", "Opus 5.5");
     // The menu stays open for the new model's thinking level.
-    await user.click(screen.getByRole("radio", { name: "Max" }));
-    expect(control).toHaveAccessibleName("Model: Opus 5.5 · Max");
+    await user.click(screen.getByRole("combobox", { name: "Thinking" }));
+    await user.click(screen.getByRole("option", { name: "Maximum" }));
+    expect(control).toHaveAccessibleName("Model: Opus 5.5 · Maximum");
     expect(calls.at(-1)?.review).toEqual({
       provider: "claude",
       model: "claude-opus-5-5",
@@ -399,6 +393,7 @@ describe("Review models", () => {
     mockWorkflow({ steps: paper });
     render(<Harness />);
     await addModel(user, "Claude", "Opus 5.5");
+    expect(screen.getByRole("heading", { name: "Models" })).toBeVisible();
     const grid = screen.getByRole("table", { name: "Models by stage" });
     expect(
       within(grid)
@@ -422,14 +417,13 @@ describe("Review models", () => {
     );
   });
 
-  it("keeps identical columns distinct for planning, steps, removal and the summary", async () => {
+  it("keeps identical columns distinct for planning, steps and removal", async () => {
     const user = userEvent.setup();
-    const onColumnAliases = vi.fn();
     mockWorkflow({ steps: paper }, roster, {
       ...settings,
       default_model: "gpt-5.6-sol",
     });
-    render(<Harness onColumnAliases={onColumnAliases} />);
+    render(<Harness />);
     await addModel(user, "ChatGPT", "GPT-5.6 Sol");
     const first = "GPT-5.6 Sol · Model 1";
     const second = "GPT-5.6 Sol · Model 2";
@@ -442,33 +436,6 @@ describe("Review models", () => {
     await user.click(screen.getByRole("button", { name: "Review" }));
     expect(cell("Claims", first)).toHaveAttribute("aria-pressed", "true");
     expect(cell("Claims", second)).toHaveAttribute("aria-pressed", "false");
-    const model = { mode: "pinned", model: "gpt-5.6-sol" } as const;
-    const summary = modelSummary(
-      [
-        entry({ source: "review", model }),
-        entry({
-          source: "review",
-          stage: "parallel",
-          step_ids: ["claims"],
-          model,
-        }),
-      ],
-      onColumnAliases.mock.lastCall?.[0],
-    );
-    expect(summary).toBe(`${second} · ${first}`);
-    expect(
-      modelSummary(
-        [
-          entry({
-            source: "review",
-            model,
-            effort: "medium",
-            note: "Paper Review uses Medium thinking for planning.",
-          }),
-        ],
-        onColumnAliases.mock.lastCall?.[0],
-      ),
-    ).toBe(`${second} (medium for planning)`);
     await user.click(screen.getByRole("button", { name: `Remove ${second}` }));
     expect(screen.getByRole("button", { name: "Add a model" })).toHaveFocus();
     expect(calls.at(-1)?.stage_models).toBeUndefined();
@@ -476,13 +443,14 @@ describe("Review models", () => {
     expect(picker()).toHaveFocus();
     expect(cell("Plan", first)).toHaveAttribute("aria-pressed", "true");
     await user.click(picker());
-    await user.click(screen.getByRole("radio", { name: "Max" }));
+    await user.click(screen.getByRole("combobox", { name: "Thinking" }));
+    await user.click(screen.getByRole("option", { name: "Maximum" }));
     await user.keyboard("{Escape}");
     expect(cell("Plan", "GPT-5.6 Sol · Default thinking")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(cell("Plan", "GPT-5.6 Sol · Max")).toHaveAttribute(
+    expect(cell("Plan", "GPT-5.6 Sol · Maximum")).toHaveAttribute(
       "aria-pressed",
       "false",
     );
@@ -497,19 +465,19 @@ describe("Review models", () => {
     });
     render(<Harness />);
     await addModel(user, "Claude", "Shared model");
-    expect(cell("Plan", "Shared model · ChatGPT")).toHaveAttribute(
+    expect(cell("Plan", "Shared model · ChatGPT plan")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(cell("Plan", "Shared model · Claude Code")).toHaveAttribute(
+    expect(cell("Plan", "Shared model · Claude plan")).toHaveAttribute(
       "aria-pressed",
       "false",
     );
     expect(
-      screen.getByRole("button", { name: "Shared model · Claude Code" }),
-    ).toHaveTextContent("Claude Code");
+      screen.getByRole("button", { name: "Shared model · Claude plan" }),
+    ).toHaveTextContent("Claude plan");
     expect(
-      screen.getByRole("button", { name: "Remove Shared model · Claude Code" }),
+      screen.getByRole("button", { name: "Remove Shared model · Claude plan" }),
     ).toBeVisible();
   });
 
@@ -554,7 +522,7 @@ describe("Review models", () => {
     });
   });
 
-  it("shows the level planning runs at when it is lower than its model's", async () => {
+  it("shows the level planning runs at when it is lower than its model’s", async () => {
     const user = userEvent.setup();
     mockWorkflow({ steps: paper }, () => [
       entry({
@@ -573,7 +541,7 @@ describe("Review models", () => {
     );
   });
 
-  it("offers a workflow's own models and applies them when asked", async () => {
+  it("offers a workflow’s own models and applies them when asked", async () => {
     const user = userEvent.setup();
     mockWorkflow(
       {
@@ -615,7 +583,7 @@ describe("Review models", () => {
     expect(offer).not.toBeInTheDocument();
   });
 
-  it("drops a step's choice when the workflow no longer has the step", async () => {
+  it("drops a step’s choice when the workflow no longer has the step", async () => {
     let value = null as RunModelOverrides | null;
     const onValue = (next: RunModelOverrides | null) => (value = next);
     const user = userEvent.setup();
@@ -761,7 +729,7 @@ it("lists providers that are not connected without their models", async () => {
   );
   await userEvent.setup().click(await findModel());
   const claude = screen.getByRole("group", { name: "Claude" });
-  expect(claude).toHaveTextContent("Not connected");
+  expect(claude).toHaveTextContent("Sign-in needed");
   expect(within(claude).queryByRole("option")).not.toBeInTheDocument();
 });
 
@@ -793,26 +761,6 @@ it.each([
     expect(screen.queryByText("No models connected.")).not.toBeInTheDocument();
   },
 );
-
-it("shows limits on their own row and links to Settings", async () => {
-  const user = userEvent.setup();
-  mockWorkflow({ steps: [step("review")] }, roster, {
-    ...settings,
-    review_max_cost_usd: 5,
-    review_max_calls: 200,
-  });
-  const onLimits = vi.fn();
-  render(<Harness onLimits={onLimits} />);
-  const limits = await screen.findByRole("button", { name: /^Limits/ });
-  expect(limits).toHaveTextContent("200 calls");
-  await user.click(limits);
-  expect(limits).toHaveAttribute("aria-expanded", "true");
-  const facts = screen.getByRole("region", { name: /^Limits/ });
-  expect(facts).toHaveTextContent("Model calls200");
-  expect(facts).toHaveTextContent("MinutesNo limit");
-  await user.click(screen.getByRole("button", { name: "Change in Settings" }));
-  expect(onLimits).toHaveBeenCalledOnce();
-});
 
 it("moves focus to the model control when asked", async () => {
   mockWorkflow({ steps: [step("review")] });

@@ -4,8 +4,9 @@ import { type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import PdfReader, { type PdfPosition } from "./PdfReader";
 import type { ReaderDocument } from "./pdfDocument";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
-import Checkbox from "../../ui/Checkbox";
+import { couldnt } from "../../lib/workbenchError";
+import { plural } from "../../lib/format";
+import { Button, Checkbox, Notice, PaneToolbar } from "../../ui";
 interface Document {
   id: string;
   title: string;
@@ -27,6 +28,7 @@ export default function PdfComparison({
   const [position, setPosition] = useState<PdfPosition>({ page: page ?? 1 });
   const [changes, setChanges] = useState<number[]>([]);
   const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
   const [comparing, setComparing] = useState(false);
   const generation = useRef(0);
   const mounted = useRef(true);
@@ -56,6 +58,7 @@ export default function PdfComparison({
     generation.current++;
     setChanges([]);
     setProgress("");
+    setError("");
     setComparing(false);
   }, [primary.id, secondary?.id]);
   const compare = async () => {
@@ -63,6 +66,7 @@ export default function PdfComparison({
     const run = ++generation.current;
     setComparing(true);
     setChanges([]);
+    setError("");
 
     const image = async (reader: ReaderDocument, page: number) => {
       const { pdf } = reader;
@@ -124,11 +128,13 @@ export default function PdfComparison({
       }
       if (run === generation.current)
         setProgress(
-          `Compared ${count} pages at thumbnail resolution; ${found.length} pages differ. Inspect full-size pages for details.`,
+          `Compared ${plural(count, "page")} at thumbnail resolution. ${plural(found.length, "page differs", "pages differ")}. Inspect full-size pages for details.`,
         );
     } catch (e) {
-      if (run === generation.current && mounted.current)
-        setProgress(`Couldn't compare the PDFs. ${workbenchErrorMessage(e)}`);
+      if (run === generation.current && mounted.current) {
+        setProgress("");
+        setError(couldnt("compare the PDFs", e));
+      }
     } finally {
       if (run === generation.current && mounted.current) setComparing(false);
     }
@@ -144,13 +150,15 @@ export default function PdfComparison({
   return (
     <div className="file-workspace">
       {secondary && (
-        <div className="file-toolbar">
+        <PaneToolbar plain>
           <Checkbox
-            label="Synchronize page, zoom and rotation"
+            label="Sync pages, zoom and rotation"
             checked={linked}
             onChange={setLinked}
           />
-          <button
+          <Button
+            size="sm"
+            variant="quiet"
             disabled={
               comparing ||
               !documents.has(primary.id) ||
@@ -159,9 +167,11 @@ export default function PdfComparison({
             onClick={() => void compare()}
           >
             Find changed pages
-          </button>
+          </Button>
           {comparing && (
-            <button
+            <Button
+              size="sm"
+              variant="quiet"
               onClick={() => {
                 generation.current++;
                 setComparing(false);
@@ -169,20 +179,35 @@ export default function PdfComparison({
               }}
             >
               Stop comparison
-            </button>
+            </Button>
           )}
-          <button disabled={!changes.length} onClick={() => changePage(-1)}>
+          <Button
+            size="sm"
+            variant="quiet"
+            disabled={!changes.length}
+            onClick={() => changePage(-1)}
+          >
             Previous changed page
-          </button>
-          <button disabled={!changes.length} onClick={() => changePage(1)}>
+          </Button>
+          <Button
+            size="sm"
+            variant="quiet"
+            disabled={!changes.length}
+            onClick={() => changePage(1)}
+          >
             Next changed page
-          </button>
-        </div>
+          </Button>
+        </PaneToolbar>
       )}
       {progress && (
         <p role="status" className="file-status">
           {progress}
         </p>
+      )}
+      {error && (
+        <Notice tone="error" role="alert" className="file-pane-notice">
+          {error}
+        </Notice>
       )}
       {secondary ? (
         <SplitView

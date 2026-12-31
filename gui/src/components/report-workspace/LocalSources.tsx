@@ -2,6 +2,7 @@
 // overview and each step's output. A compact view is the source pane beside
 // the findings and shows only the extracted text.
 import Notice from "../../ui/Notice";
+import PaneToolbar from "../../ui/PaneToolbar";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import type {
   ArtifactSelectionRequest,
@@ -15,7 +16,17 @@ import { reviewStepLabel } from "../../lib/autoReview";
 import { renderSurvey } from "../../lib/surveyMarkdown";
 import type { PipelineReport } from "../../lib/reviewTypes";
 import type { QuoteRequest } from "../report-viewer/quoteHighlight";
-import { QuoteBar, ReturnToFinding } from "../artifact-explorer/SourceBars";
+import {
+  BackButton,
+  QuoteBar,
+  SourceTitle,
+} from "../artifact-explorer/SourceBars";
+import {
+  SourceReader,
+  SourceReading,
+  SourceReadingButtons,
+} from "../artifact-explorer/SourceReading";
+import SourceRow from "../artifact-explorer/SourceRow";
 
 const pageHeading = (page: number) => `Page ${page}`;
 
@@ -34,6 +45,7 @@ export default function LocalSources({
 }: {
   ReportViewer: ComponentType<{
     markdown: string;
+    initialContentsOpen?: boolean;
     scrollRequest?: { key: number; heading: string } | null;
     highlightQuote?: QuoteRequest | null;
     onQuoteResult?: (found: boolean) => void;
@@ -57,14 +69,13 @@ export default function LocalSources({
       // Specialist findings artifacts render back to their readable referee
       // form; other structured artifacts get a generic schema-aware view.
       // The raw JSON stays inspectable in the artifact explorer.
-      markdown: `# ${reviewStepLabel(step.step_id, step.step_label)}\n\n**Phase:** ${step.phase} · **Agent:** ${step.agent || "default"}\n\n---\n\n${
+      markdown:
         step.rendered_markdown ??
         renderSpecialistMarkdown(step.raw_text) ??
         (step.structured_json
           ? renderStructuredMarkdown(step.raw_text)
           : null) ??
-        step.raw_text
-      }`,
+        step.raw_text,
     })),
   ];
   const [selected, setSelected] = useState(options[0]?.id ?? "");
@@ -105,67 +116,73 @@ export default function LocalSources({
   } | null>(null);
 
   return (
-    <div className="flex h-full min-h-0">
-      <nav
-        hidden={compact}
-        className="w-56 shrink-0 overflow-y-auto border-r border-line p-3"
-      >
-        <p className="mb-2 px-2 text-ui-label font-semibold text-ink">
-          Sources
-        </p>
-        {options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            onClick={() => setSelected(option.id)}
-            className={`mb-0.5 w-full truncate rounded-lg px-2.5 py-1.5 text-left text-ui-label ${
-              option.id === active?.id
-                ? "ui-selected"
-                : "text-ink-muted hover:bg-sunken"
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </nav>
-      <div className="flex min-w-0 flex-1 flex-col">
-        {returnTo && (
-          <div className="file-toolbar bg-surface">
-            <ReturnToFinding returnTo={returnTo} />
-          </div>
-        )}
-        {pageMissing && active?.id === "extracted" && (
-          <Notice
-            role="status"
-            tone="warning"
-            className="shrink-0 rounded-none border-x-0 border-t-0"
-          >
-            Page {requestedPage} is not in the extracted text.
-          </Notice>
-        )}
-        {highlightQuote && (
-          <QuoteBar
-            quote={highlightQuote.quote}
-            found={
-              quoteFound?.key === highlightQuote.key ? quoteFound.found : null
-            }
-          />
-        )}
-        <div className="min-h-0 flex-1">
-          {active && (
-            <ReportViewer
-              key={active.id}
-              markdown={active.markdown}
-              scrollRequest={scrollRequest}
-              highlightQuote={highlightQuote}
-              onQuoteResult={(found) =>
-                highlightQuote &&
-                setQuoteFound({ key: highlightQuote.key, found })
+    <SourceReading>
+      <div className="flex h-full min-h-0">
+        <nav
+          hidden={compact}
+          aria-label="Sources"
+          className="w-56 shrink-0 overflow-y-auto border-r border-line p-2.5"
+        >
+          <ul className="space-y-0.5">
+            {options.map((option) => (
+              <SourceRow
+                key={option.id}
+                label={option.label}
+                selected={option.id === active?.id}
+                onClick={() => setSelected(option.id)}
+              />
+            ))}
+          </ul>
+        </nav>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {!compact && (
+            <PaneToolbar>
+              {returnTo && (
+                <BackButton
+                  label={returnTo.label}
+                  onClick={returnTo.onReturn}
+                />
+              )}
+              <SourceTitle>{active?.label}</SourceTitle>
+              <SourceReadingButtons />
+            </PaneToolbar>
+          )}
+          {pageMissing && active?.id === "extracted" && (
+            <Notice
+              role="status"
+              tone="warning"
+              className="shrink-0 rounded-none border-x-0 border-t-0"
+            >
+              Page {requestedPage} is not in the extracted text.
+            </Notice>
+          )}
+          {highlightQuote && (
+            <QuoteBar
+              quote={highlightQuote.quote}
+              found={
+                quoteFound?.key === highlightQuote.key ? quoteFound.found : null
               }
             />
           )}
+          <div className="min-h-0 flex-1">
+            {active && (
+              <SourceReader>
+                <ReportViewer
+                  key={active.id}
+                  markdown={active.markdown}
+                  initialContentsOpen={false}
+                  scrollRequest={scrollRequest}
+                  highlightQuote={highlightQuote}
+                  onQuoteResult={(found) =>
+                    highlightQuote &&
+                    setQuoteFound({ key: highlightQuote.key, found })
+                  }
+                />
+              </SourceReader>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </SourceReading>
   );
 }

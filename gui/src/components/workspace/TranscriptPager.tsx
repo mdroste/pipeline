@@ -43,13 +43,13 @@ export default function TranscriptPager({
   const label =
     direction === "earlier"
       ? loading
-        ? "Loading earlier messages…"
-        : "Show earlier messages"
+        ? "Loading older messages…"
+        : "Show older messages"
       : "Show newer messages";
   return (
     <div ref={sentinel} className="workspace-transcript-pager">
       {loading ? (
-        <Skeleton label="Loading earlier messages" lines={2} />
+        <Skeleton label="Loading older messages" lines={2} />
       ) : (
         !watched && (
           <Button size="sm" onClick={onLoad}>

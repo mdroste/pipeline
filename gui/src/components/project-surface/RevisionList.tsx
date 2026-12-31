@@ -22,11 +22,15 @@ import {
   type Revision,
 } from "../../lib/project-overview/revisions";
 import { router } from "../../lib/router";
+import { REPORTED_AGAIN, REVISION_STATE_LABELS } from "../../lib/findingState";
 import { severityRank } from "../../lib/issues";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import SegmentedControl from "../../ui/SegmentedControl";
 import TextField from "../../ui/TextField";
+import { plural } from "../../lib/format";
 import { dateLabel } from "../../lib/time";
 import CompactMarkdown, {
   InlineMathText,
@@ -63,7 +67,7 @@ export function RevisionNotice({
           role="alert"
           action={
             <Button size="sm" onClick={list.refresh}>
-              Reload reviews
+              Refresh
             </Button>
           }
         >
@@ -74,7 +78,7 @@ export function RevisionNotice({
         <Notice
           tone="warning"
           role="status"
-          title="Couldn't add new findings to the revision list."
+          title="Couldn’t add new findings to the revision list."
           action={
             <Button size="sm" onClick={list.refresh}>
               Retry
@@ -85,25 +89,19 @@ export function RevisionNotice({
         </Notice>
       )}
       {warnings.length > 0 && (
-        <details className="text-xs text-ink-muted">
-          <summary>Some findings may be missing</summary>
+        <Fold title="Some findings may be missing">
           {warnings.map((w, i) => (
-            <p key={i}>{w}</p>
+            <p key={i} className="text-ui-meta text-ink-muted">
+              {w}
+            </p>
           ))}
-        </details>
+        </Fold>
       )}
     </div>
   );
 }
 
 type Group = keyof typeof labels;
-
-const states: Record<Group, string> = {
-  new: "New",
-  planned: "Planned",
-  addressed: "Addressed",
-  dismissed: "Dismissed",
-};
 
 /** Each occurrence keeps the link, report note and evidence from that review.
  * Only the revision note belongs to the whole project finding. */
@@ -123,17 +121,16 @@ function RevisionDetails({
   const inHistory = list.data?.history ?? new Set<string>();
   return (
     <div className="revision-details space-y-3">
-      <div className="report-content issue-body !max-w-none !p-0 text-sm">
+      <div className="report-content issue-body !max-w-none !p-0 text-ui-body">
         <CompactMarkdown markdown={source.body} />
       </div>
       {[...issue.occurrences].reverse().map((o) => (
-        <div className="text-xs" key={o.key}>
+        <div className="text-ui-meta" key={o.key}>
           {inHistory.has(o.run_id) ? (
             <Button
               variant="link"
               size="sm"
               align="start"
-              className="revision-original"
               onClick={() =>
                 void router.navigate({
                   page: "history",
@@ -236,12 +233,6 @@ function RevisionDetails({
           </>
         )}
       </div>
-      {projectId && (
-        <p className="text-ui-meta text-ink-muted">
-          Discuss and Propose a revision open a draft with the saved note. You
-          decide when to send it.
-        </p>
-      )}
     </div>
   );
 }
@@ -288,9 +279,8 @@ function RevisionRow({
             onChange={selection.change}
           />
         )}
-        <Button
-          variant="quiet"
-          align="start"
+        <button
+          type="button"
           className="revision-toggle"
           data-revision-toggle
           data-label={issue.title}
@@ -307,17 +297,16 @@ function RevisionRow({
               <InlineMathText text={issue.title} />
             </span>
             <span className="revision-source">
-              {source.input_name} · {issue.occurrences.length}{" "}
-              {issue.occurrences.length === 1 ? "review" : "reviews"}
+              {source.input_name} · {plural(issue.occurrences.length, "review")}
               {issue.section && " · " + issue.section}
               {!available && " · Report unavailable"}
               {dirty && <span className="text-warning"> · Unsaved note</span>}
             </span>
           </span>
           <span className={`revision-state ${reported ? "text-warning" : ""}`}>
-            {reported ? "Reported again" : states[state]}
+            {reported ? REPORTED_AGAIN : REVISION_STATE_LABELS[state]}
           </span>
-        </Button>
+        </button>
         {!selection && (
           <Button
             size="sm"
@@ -426,30 +415,20 @@ export default function RevisionList({
   if (!items.length) return null;
   return (
     <section aria-label="Revisions" className="project-revisions space-y-3">
-      <div
-        className="flex flex-wrap items-center gap-1"
-        role="group"
-        aria-label="Finding status"
-      >
-        {(Object.keys(labels) as Group[]).map((id) => (
-          <Button
-            key={id}
-            size="sm"
-            variant="quiet"
-            aria-pressed={active === id}
-            className={active === id ? "ui-selected font-medium" : ""}
-            onClick={() => {
-              setFilter(id);
-              setQuery("");
-              setLimit(BATCH_LIMIT);
-              setPicks(null);
-            }}
-          >
-            {labels[id]}{" "}
-            <span className="tabular-nums">{groups[id].length}</span>
-          </Button>
-        ))}
-      </div>
+      <SegmentedControl
+        label="Finding status"
+        value={active}
+        options={(Object.keys(labels) as Group[]).map((id) => ({
+          value: id,
+          label: `${labels[id]} ${groups[id].length}`,
+        }))}
+        onChange={(id) => {
+          setFilter(id);
+          setQuery("");
+          setLimit(BATCH_LIMIT);
+          setPicks(null);
+        }}
+      />
       <div
         className="flex flex-wrap items-center gap-2"
         role="group"
@@ -514,8 +493,7 @@ export default function RevisionList({
             {selected.length === BATCH_LIMIT
               ? "60 selected, the limit for one conversation. "
               : ""}
-            Only checked revisions and their saved notes go into a draft for you
-            to send.
+            Only checked revisions and their saved notes go into the draft.
           </p>
         </div>
       )}
@@ -563,7 +541,7 @@ export default function RevisionList({
       </div>
       {visible.length < filtered.length && (
         <Button size="sm" onClick={() => setLimit((n) => n + BATCH_LIMIT)}>
-          Show more findings ({filtered.length - visible.length} remaining)
+          Show more
         </Button>
       )}
       {!visible.length &&

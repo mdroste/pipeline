@@ -25,7 +25,7 @@ export type AskEntry =
   | {
       kind: "recipe";
       id: string;
-      group: "Recipes";
+      group: "Guided tasks";
       label: string;
       hint: string;
       recipe: ResearchRecipe;
@@ -108,7 +108,7 @@ export function askEntries({
     entries.push({
       kind: "recipe",
       id: `recipe:${recipe.id}`,
-      group: "Recipes",
+      group: "Guided tasks",
       label: recipe.name,
       hint: recipe.description,
       recipe,

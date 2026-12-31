@@ -2,27 +2,97 @@
 
 use super::super::core::{run_bounded_output, stage_pdf_input};
 use super::super::exhibits::printed_captions;
-use super::page_quality::{baseline_page_metrics, PdfPageTextBaseline};
+use super::page_quality::{baseline_page_metrics, group_into_ranges, PdfPageTextBaseline};
 use crate::env;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+const NO_TEXT: &str = "pdftotext found no text on any page. The PDF may consist of scanned images, which pdftotext cannot read.";
 
 /// Workspace and reference lookup consume plain text with native form feeds.
 pub(crate) fn extract_pdftotext(path: &Path) -> Result<String, String> {
-    Ok(pdftotext_output(path)?.trim().to_owned())
+    let (_staging, pdf) = private_copy(path)?;
+    let text = pdftotext_output(&pdf)?;
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(NO_TEXT.to_string());
+    }
+    Ok(text.to_owned())
 }
 
-/// Reviews use the same physical page markers as model transcriptions.
-pub(in crate::pipeline::extract) fn extract_pdftotext_pages(path: &Path) -> Result<String, String> {
-    marked_pages(&pdftotext_output(path)?)
+/// Reviews use the same physical page markers as model transcriptions. The
+/// second value is a quality note naming the pages that have something on
+/// them and no text, which this method passes over.
+pub(in crate::pipeline::extract) fn extract_pdftotext_pages(
+    path: &Path,
+) -> Result<(String, Option<String>), String> {
+    let (_staging, pdf) = private_copy(path)?;
+    let text = pdftotext_output(&pdf)?;
+    if text.trim().is_empty() {
+        return Err(format!("{NO_TEXT} Try the Full Parser instead."));
+    }
+    let without_text: Vec<u32> = (1..)
+        .zip(pages(&text))
+        .filter(|(_, page)| page.trim().is_empty())
+        .map(|(number, _)| number)
+        .collect();
+    let note = if without_text.is_empty() {
+        None
+    } else {
+        match inked_pages(&pdf, &without_text) {
+            Ok(inked) => unread_pages_note(&inked.into_iter().collect::<Vec<_>>(), true),
+            Err(error) if crate::cancellation::is_pipeline_cancellation_error(&error) => {
+                return Err(error);
+            }
+            // This method does not need pdftoppm. Without it, blank and
+            // scanned pages look alike, so all of them are named.
+            Err(_) => unread_pages_note(&without_text, false),
+        }
+    };
+    Ok((marked_pages(&text)?, note))
+}
+
+fn unread_pages_note(pages: &[u32], inked: bool) -> Option<String> {
+    if pages.is_empty() {
+        return None;
+    }
+    let ranges: Vec<String> = group_into_ranges(pages)
+        .into_iter()
+        .map(|(first, last)| {
+            if first == last {
+                first.to_string()
+            } else {
+                format!("{first}–{last}")
+            }
+        })
+        .collect();
+    let (what, advice) = if inked {
+        (
+            "they are not blank, so they may be scanned images or drawings",
+            "Consult the page images, or read the PDF with the Full Parser.",
+        )
+    } else {
+        (
+            "they may be blank or scanned images",
+            "Check them in the PDF, or read it with the Full Parser.",
+        )
+    };
+    Some(format!(
+        "pdftotext returned nothing for page(s) {}, which have no text layer; {what}. {advice}",
+        ranges.join(", ")
+    ))
+}
+
+/// pdftotext's output by page. Each form feed terminates one page, including
+/// leading and trailing blank pages.
+fn pages(text: &str) -> impl Iterator<Item = &str> {
+    text.trim_end_matches(['\r', '\n']).split_terminator('\x0c')
 }
 
 fn marked_pages(text: &str) -> Result<String, String> {
     let mut marked = String::new();
-    // Each form feed terminates one page, including leading and trailing
-    // blank pages. Keep horizontal spacing from Poppler's -layout mode.
-    let text = text.trim_end_matches(['\r', '\n']);
-    for (index, page) in text.split_terminator('\x0c').enumerate() {
+    // Keep horizontal spacing from Poppler's -layout mode.
+    for (index, page) in pages(text).enumerate() {
         if index > 0 {
             marked.push_str("\n\n");
         }
@@ -39,16 +109,19 @@ fn marked_pages(text: &str) -> Result<String, String> {
     Ok(marked)
 }
 
-/// Extract text from PDF using pdftotext. The child reads a staged private
-/// copy, never the original path (macOS TCC: helper children reading the
-/// user's Documents/Desktop need their own folder permission; the in-process
-/// staging copy is covered by the file-picker grant).
-fn pdftotext_output(path: &Path) -> Result<String, String> {
-    let staging = tempfile::Builder::new()
-        .prefix("pipeline_pdf_text_input_")
-        .tempdir()
+/// A copy of the PDF for helper programs, which never read the original path
+/// (macOS TCC: helper children reading the user's Documents/Desktop need their
+/// own folder permission; the in-process staging copy is covered by the
+/// file-picker grant). It lasts as long as the returned directory.
+fn private_copy(path: &Path) -> Result<(tempfile::TempDir, PathBuf), String> {
+    let staging = crate::private_temp::dir("pipeline_pdf_text_input_")
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let staged = stage_pdf_input(path, staging.path())?;
+    Ok((staging, staged))
+}
+
+/// The text of a staged PDF, which is empty when no page has any.
+fn pdftotext_output(staged: &Path) -> Result<String, String> {
     let path_str = staged
         .to_str()
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", staged.display()))?;
@@ -78,19 +151,13 @@ fn pdftotext_output(path: &Path) -> Result<String, String> {
         return Err("pdftotext output exceeded the 50 MB safety limit".to_string());
     }
 
-    let text = String::from_utf8_lossy(&output.stdout);
-    if text.trim().is_empty() {
-        return Err("pdftotext returned empty output".to_string());
-    }
-    Ok(text.into_owned())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// The number of pages, from the form feed `pdftotext` ends each page with.
 /// A page without text has one too.
 pub(in crate::pipeline::extract) fn pdftotext_page_count(path: &Path) -> Result<u32, String> {
-    let staging = tempfile::Builder::new()
-        .prefix("pipeline_pdf_page_count_")
-        .tempdir()
+    let staging = crate::private_temp::dir("pipeline_pdf_page_count_")
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let staged = stage_pdf_input(path, staging.path())?;
     let bin = find_command("pdftotext").ok_or("pdftotext not found on PATH")?;
@@ -198,12 +265,10 @@ pub(in crate::pipeline::extract) fn inked_pages(
     let path_str = path
         .to_str()
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", path.display()))?;
-    let renders = tempfile::Builder::new()
-        .prefix("pipeline_ink_check_")
-        .tempdir()
+    let renders = crate::private_temp::dir("pipeline_ink_check_")
         .map_err(|error| format!("Failed to create the page check directory: {error}"))?;
     let mut inked = std::collections::BTreeSet::new();
-    for (first, last) in super::page_quality::group_into_ranges(pages) {
+    for (first, last) in group_into_ranges(pages) {
         let prefix = renders.path().join(format!("r{first}"));
         let (first_arg, last_arg) = (first.to_string(), last.to_string());
         let mut command = bin.command([
@@ -317,16 +382,19 @@ mod tests {
     use super::*;
     use crate::models::ExtractionResult;
 
-    #[test]
-    fn the_page_check_sees_a_drawing_without_text_and_passes_a_blank_page() {
-        if find_command("pdftoppm").is_none() {
-            return;
-        }
+    const TEXT: &str = "BT /F1 24 Tf 72 600 Td (Wages rise with experience) Tj ET";
+    const DRAWING: &str = "0 0 0 rg 100 100 300 400 re f";
+
+    /// A PDF with one page for each content stream.
+    fn pdf_with_pages(contents: &[&str]) -> (tempfile::TempDir, PathBuf) {
         use lopdf::{dictionary, Document, Object, Stream};
         let mut document = Document::with_version("1.5");
         let pages_id = document.new_object_id();
-        let kids = ["0 0 0 rg 100 100 300 400 re f", ""]
-            .into_iter()
+        let font = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let kids = contents
+            .iter()
             .map(|content| {
                 let contents =
                     document.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
@@ -334,19 +402,81 @@ mod tests {
                     "Type" => "Page",
                     "Parent" => pages_id,
                     "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                    "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
                     "Contents" => contents,
                 }))
             })
             .collect::<Vec<_>>();
+        let count = kids.len() as i64;
         document.objects.insert(
             pages_id,
-            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 2 }),
+            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count }),
         );
         let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
         document.trailer.set("Root", catalog);
         let dir = tempfile::tempdir().unwrap();
         let pdf = dir.path().join("scan.pdf");
         document.save(&pdf).unwrap();
+        (dir, pdf)
+    }
+
+    /// What a Review with the pdftotext method reads, or None when this
+    /// computer lacks Poppler.
+    fn read_natively(contents: &[&str]) -> Option<Result<ExtractionResult, String>> {
+        let tools = ["pdftotext", "pdftoppm"];
+        if tools.iter().any(|tool| find_command(tool).is_none()) {
+            return None;
+        }
+        let (_dir, pdf) = pdf_with_pages(contents);
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        Some(super::super::super::document::extract_pdf_native(
+            &app,
+            &pdf,
+            "pdftotext",
+        ))
+    }
+
+    #[test]
+    fn pages_that_hold_a_scan_are_named_and_blank_ones_are_not() {
+        let Some(read) = read_natively(&[TEXT, DRAWING, DRAWING, "", DRAWING]) else {
+            return;
+        };
+        let read = read.unwrap();
+        assert!(read.text.contains("Wages rise"), "{}", read.text);
+        assert_eq!(
+            read.quality_notes[1..],
+            ["pdftotext returned nothing for page(s) 2–3, 5, which have no text layer; they are not blank, so they may be scanned images or drawings. Consult the page images, or read the PDF with the Full Parser."]
+        );
+
+        let read = read_natively(&[TEXT, TEXT, ""]).unwrap().unwrap();
+        assert_eq!(read.quality_notes.len(), 1, "{:?}", read.quality_notes);
+    }
+
+    #[test]
+    fn a_pdf_without_any_text_names_the_reader_for_scans() {
+        let Some(read) = read_natively(&[DRAWING, DRAWING]) else {
+            return;
+        };
+        let error = read.unwrap_err();
+        assert!(error.contains("scanned images"), "{error}");
+        assert!(error.contains("Try the Full Parser"), "{error}");
+    }
+
+    #[test]
+    fn every_page_without_text_is_named_when_pages_cannot_be_rendered() {
+        assert_eq!(
+            unread_pages_note(&[2, 3, 4, 9], false).unwrap(),
+            "pdftotext returned nothing for page(s) 2–4, 9, which have no text layer; they may be blank or scanned images. Check them in the PDF, or read it with the Full Parser."
+        );
+        assert_eq!(unread_pages_note(&[], true), None);
+    }
+
+    #[test]
+    fn the_page_check_sees_a_drawing_without_text_and_passes_a_blank_page() {
+        if find_command("pdftoppm").is_none() {
+            return;
+        }
+        let (_dir, pdf) = pdf_with_pages(&[DRAWING, ""]);
 
         assert_eq!(pdftotext_page_baseline(&pdf).unwrap(), [0, 0]);
         assert_eq!(

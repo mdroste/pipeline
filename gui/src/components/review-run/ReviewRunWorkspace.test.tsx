@@ -184,7 +184,7 @@ describe("ReviewRunWorkspace", () => {
     }
   });
 
-  it("opens on Now: the step, the clock, and each running reviewer's latest line", () => {
+  it("opens on Now: the step, the clock, and each running reviewer’s latest line", () => {
     renderWorkspace({
       reviewRouting: {
         primaryDomain: "Economics",
@@ -254,7 +254,7 @@ describe("ReviewRunWorkspace", () => {
     expect(screen.getByRole("region", { name: "Running now" })).toBeVisible();
   });
 
-  it("shows only the step's own lines and the request it sent", async () => {
+  it("shows only the step’s own lines and the request it sent", async () => {
     const user = userEvent.setup();
     renderWorkspace();
     await user.click(
@@ -272,7 +272,7 @@ describe("ReviewRunWorkspace", () => {
     ).toHaveTextContent("claude-model");
   });
 
-  it("comes back to Now with Esc, the Now button, and the running step's row", async () => {
+  it("comes back to Now with Esc, the Now button, and the running step’s row", async () => {
     const user = userEvent.setup();
     renderWorkspace();
     const open = () =>
@@ -498,7 +498,7 @@ describe("ReviewRunWorkspace", () => {
       run: queuedRun("draft", "cancelled", { finishedAt: Date.now() }),
       state: {
         kind: "error",
-        message: "Review cancelled.",
+        message: "Review stopped.",
         cancelled: true,
       },
       stageHistory: [...prep, wave("done"), validation("failed")],
@@ -523,7 +523,7 @@ describe("ReviewRunWorkspace", () => {
       }),
       state: {
         kind: "error",
-        message: "Review cancelled.",
+        message: "Review stopped.",
         cancelled: true,
       },
       stageHistory: [...prep, wave("done"), validation("failed")],
@@ -538,9 +538,6 @@ describe("ReviewRunWorkspace", () => {
       screen.getByRole("heading", { level: 2, name: "Activity log" }),
     ).toBeVisible();
     expect(screen.getByRole("radio", { name: "Saved outputs" })).toBeChecked();
-    expect(
-      screen.getByText(/Every model response this review saved/),
-    ).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Log" }));
     expect(screen.getByText("Reading section 4")).toBeVisible();
   });

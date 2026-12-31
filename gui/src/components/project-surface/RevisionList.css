@@ -19,7 +19,7 @@
   align-items: center;
   gap: var(--ui-space-3);
 }
-.revision-toggle.ui-button {
+.revision-toggle {
   display: grid;
   flex: 1;
   min-width: 0;
@@ -27,7 +27,13 @@
   gap: var(--ui-space-2);
   align-items: start;
   padding: var(--ui-space-1-5) var(--ui-space-1);
-  white-space: normal;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-muted);
+  text-align: start;
+}
+.revision-toggle:hover {
+  background: var(--ui-sunken);
+  color: var(--ui-text);
 }
 .revision-chevron {
   margin-top: var(--ui-space-1);
@@ -43,12 +49,12 @@
 .revision-title {
   color: var(--ui-text);
   font-size: var(--ui-text-body);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .revision-source,
 .revision-state {
   font-size: var(--ui-text-meta);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   line-height: var(--ui-leading-normal);
 }
 .revision-source {
@@ -63,13 +69,8 @@
     var(--ui-space-6);
   overflow-wrap: anywhere;
 }
-.revision-original.ui-button {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 @container project-revisions (max-width: 42rem) {
-  .revision-toggle.ui-button {
+  .revision-toggle {
     grid-template-columns: auto auto minmax(0, 1fr);
     gap: var(--ui-space-1) var(--ui-space-2);
   }
@@ -86,7 +87,7 @@
     flex-wrap: wrap;
     gap: var(--ui-space-1);
   }
-  .revision-line:has([data-revision-action]) .revision-toggle.ui-button {
+  .revision-line:has([data-revision-action]) .revision-toggle {
     flex-basis: 100%;
   }
   .revision-line > [data-revision-action] {

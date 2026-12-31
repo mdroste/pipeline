@@ -163,13 +163,10 @@ export function latestLines(logs: LogEntry[]): {
   return { byPass, byStage };
 }
 
-/** What a navigator row opens: a pass, or a preparation stage once it began.
- *  Planned rows that have not been announced yet open nothing. */
+/** What a navigator row opens: its pass. Planned rows that have not been
+ *  announced yet open nothing. */
 export function subitemSelection(subitem: DisplaySubitem): RunSelection | null {
-  if (subitem.passKey) return { kind: "pass", key: subitem.passKey };
-  if (subitem.stageId && subitem.status !== "pending")
-    return { kind: "stage", id: subitem.stageId };
-  return null;
+  return subitem.passKey ? { kind: "pass", key: subitem.passKey } : null;
 }
 
 /** A stage that runs one pass shows that pass on its own row. */

@@ -1,10 +1,11 @@
 import type { ContextItem } from "../../lib/deskClient";
 import { BRIEF_PROMPT } from "../../lib/project-overview/documents";
 import { currentManuscript } from "../../lib/project-overview/manuscript";
+import Button from "../../ui/Button";
 import type { SurfaceApi } from "./shared";
 import NotesList from "./NotesList";
 
-/** The brief is a view of the same editable notes, never a second record. */
+/** Project context is a view of the same editable notes, never a second record. */
 export default function OverviewBrief(
   props: SurfaceApi & {
     onAsk: (prompt: string, context?: ContextItem[]) => void;
@@ -17,9 +18,8 @@ export default function OverviewBrief(
     <section className="overview-brief-content" aria-label="Project context">
       <NotesList {...props} compact />
       {!props.data.notes.length && manuscript?.revision && (
-        <button
-          type="button"
-          className="ui-button"
+        <Button
+          className="self-start"
           onClick={() =>
             props.onAsk(BRIEF_PROMPT, [
               {
@@ -33,8 +33,8 @@ export default function OverviewBrief(
             ])
           }
         >
-          Draft a brief from the paper
-        </button>
+          Draft from the paper
+        </Button>
       )}
     </section>
   );

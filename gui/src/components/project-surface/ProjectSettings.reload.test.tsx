@@ -148,7 +148,7 @@ it("shows a connection made in the other settings view when shown again", async 
   mocks.records.mockResolvedValue([connection(1, true)]);
   view.rerender(settings(true));
   expect(
-    await screen.findByRole("button", { name: "Disconnect" }),
+    await screen.findByRole("button", { name: "Disconnect…" }),
   ).toBeVisible();
 });
 

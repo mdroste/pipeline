@@ -10,11 +10,13 @@ import {
   readmeRows,
   readmeTable,
 } from "../../../lib/project-map/derive";
+import { plural } from "../../../lib/format";
 import { deckReports } from "../../../lib/project-map/slides";
 import type { MapCheck, ProjectMap } from "../../../lib/project-map/types";
 import type { WatchChange, WatchedCheck } from "../../../lib/project-map/watch";
-import { relativeTime } from "../../../lib/time";
+import { dateTimeLabel, relativeTime } from "../../../lib/time";
 import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
 import { Icon } from "../../../ui/icons";
 import Notice from "../../../ui/Notice";
 import { ToneMark } from "./OverviewChecks";
@@ -24,7 +26,7 @@ import "./ChecksPage.css";
 export const NeedsLook = ({ count }: { count: number }) =>
   count > 0 && (
     <span className="map-heading-meta">
-      {count} {count === 1 ? "needs" : "need"} a look
+      {plural(count, "needs", "need")} a look
     </span>
   );
 
@@ -49,13 +51,14 @@ export function TablesListRow({ map }: { map: ProjectMap }) {
         </span>
         <Icon name="chevron-right" />
       </button>
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="link"
         className="checks-action"
         onClick={() => void copyText(readmeTable(map), "the table as Markdown")}
       >
         Copy as Markdown
-      </button>
+      </Button>
       {open && (
         <div
           className="checks-table"
@@ -63,7 +66,7 @@ export function TablesListRow({ map }: { map: ProjectMap }) {
           aria-label="List of tables and programs"
           tabIndex={0}
         >
-          <table>
+          <table className="ui-table">
             <thead>
               <tr>
                 <th scope="col">Table or figure</th>
@@ -134,13 +137,14 @@ export function SlidesSection({
                     {row.source}:{row.line}
                   </button>
                   {row.exhibit && (
-                    <button
-                      type="button"
-                      className="checks-action"
+                    <Button
+                      size="sm"
+                      variant="link"
+                      className="checks-action -my-1"
                       onClick={() => onOpenExhibit(row.exhibit!.id)}
                     >
                       Show in the paper
-                    </button>
+                    </Button>
                   )}
                 </div>
               </li>
@@ -177,9 +181,9 @@ export function FolderSection({
     >
       <div className="checks-head">
         <h2>How Pipeline reads this folder</h2>
-        <button type="button" className="checks-action" onClick={onWriteMap}>
+        <Button size="sm" variant="link" className="-my-1" onClick={onWriteMap}>
           Write a map for coding assistants…
-        </button>
+        </Button>
       </div>
       <ul className="checks-rows">
         {folderRows(map).map((row) => (
@@ -191,23 +195,26 @@ export function FolderSection({
                 <span className="map-mono">{row.where}</span> {row.detail}
               </span>
               {row.open && (
-                <button
-                  type="button"
-                  className="checks-action"
+                <Button
+                  size="sm"
+                  variant="link"
+                  className="checks-action -my-1"
                   onClick={() => onOpenFile({ path: row.open! })}
                 >
                   Open
-                </button>
+                </Button>
               )}
             </div>
           </li>
         ))}
       </ul>
       {!map.paper && (
-        <p className="checks-note">
-          No paper was found in this folder, in LaTeX, Quarto, R Markdown or
-          Word, so there is no outline and no list of tables and figures yet.
-        </p>
+        <div className="checks-note">
+          <EmptyState
+            compact
+            title="No paper was found in this folder, in LaTeX, Quarto, R Markdown or Word, so there is no outline and no list of tables and figures yet."
+          />
+        </div>
       )}
     </section>
   );
@@ -247,18 +254,25 @@ export function WatchNotice({
     >
       <ul>
         {fallen.map((item) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              className="project-home-link"
+          <li key={item.id} className="flex flex-wrap items-baseline gap-x-2">
+            <Button
+              size="sm"
+              variant="link"
+              className="-my-1 text-left"
               onClick={() => onShow(item.id)}
             >
               {item.check?.title ?? item.id}
-            </button>
+            </Button>
             <span>
-              {" "}
               {item.change?.detail ?? item.check?.detail}
-              {item.change ? ` (${relativeTime(item.change.at)})` : ""}
+              {item.change && (
+                <time
+                  dateTime={item.change.at}
+                  title={dateTimeLabel(item.change.at)}
+                >
+                  {` (${relativeTime(item.change.at)})`}
+                </time>
+              )}
             </span>
           </li>
         ))}

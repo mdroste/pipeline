@@ -49,7 +49,7 @@ export function useAutomationDraft(
       setError("");
     } catch {
       setError(
-        "Could not save this draft on this device. Keep this page open until you preview the automation.",
+        "Couldn’t save this draft on this device. Keep this page open until you preview the automation.",
       );
     }
   }, [key, encoded, edited]);

@@ -2,7 +2,7 @@
 // lead with the run step, because a build is run far more often than set up.
 import ManuscriptTexTools from "./ManuscriptTexTools";
 import type { Dispatch, SetStateAction } from "react";
-import { Button, Checkbox, Fold, TextField } from "../../ui";
+import { Button, Checkbox, Fold, Notice, TextField } from "../../ui";
 import {
   studioClient,
   type BuildConfig,
@@ -11,8 +11,9 @@ import {
 import { parseArgvText } from "../../lib/argvText";
 import type { ProjectRecord } from "../../lib/projectClient";
 import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
-import { Select, Text, lines } from "./shared";
+import { Select, lines } from "./shared";
 import ManuscriptBuildReview from "./ManuscriptBuildReview";
+import { leftOutOfBuildNote } from "./manuscriptDrafts";
 
 export const initialBuild: BuildConfig = {
   name: "Manuscript build",
@@ -70,8 +71,11 @@ export default function ManuscriptBuildSheet({
   onSaved,
   onQueued,
   readyToBuild,
+  leftOut,
 }: {
   readyToBuild: boolean;
+  /** Files whose unsaved changes the build will not include. */
+  leftOut: string[];
   documentId?: string | null;
   workspaceId: string;
   busy: boolean;
@@ -93,11 +97,11 @@ export default function ManuscriptBuildSheet({
   const settings = (
     <>
       <div className="grid grid-cols-2 gap-3">
-        <Text
+        <TextField
           label={tex ? "Root TeX document" : "Root document"}
           value={config.rootDocument}
-          onChange={(rootDocument) =>
-            setConfig((c) => ({ ...c, rootDocument }))
+          onChange={(e) =>
+            setConfig((c) => ({ ...c, rootDocument: e.target.value }))
           }
         />
         <Select
@@ -143,23 +147,26 @@ export default function ManuscriptBuildSheet({
           />
         </>
       )}
-      <p className="text-xs text-ink-muted">
+      <p className="text-ui-meta text-ink-muted">
         {config.automaticDependencies
           ? "Sources, bibliographies, and figures are tracked before each build."
           : "List every file used by this manuscript in More build settings."}
       </p>
       {config.engine === "typst" && (
-        <p className="text-xs text-ink-muted">
+        <p className="text-ui-meta text-ink-muted">
           Typst uses installed fonts and its package cache. The compiler can
           fetch packages referenced by the source.
         </p>
       )}
       <Fold title="More build settings">
-        <Text
+        <TextField
           label="Additional inputs (one per line, relative to build directory)"
           multiline
+          rows={3}
           value={config.inputs.join("\n")}
-          onChange={(s) => setConfig((c) => ({ ...c, inputs: s.split("\n") }))}
+          onChange={(e) =>
+            setConfig((c) => ({ ...c, inputs: e.target.value.split("\n") }))
+          }
         />
         {configs.length > 0 && (
           <Select
@@ -183,10 +190,10 @@ export default function ManuscriptBuildSheet({
             }))}
           />
         )}
-        <Text
+        <TextField
           label="Build name"
           value={config.name}
-          onChange={(name) => setConfig((c) => ({ ...c, name }))}
+          onChange={(e) => setConfig((c) => ({ ...c, name: e.target.value }))}
         />
         {workingCopies.length > 0 && (
           <Select
@@ -200,16 +207,18 @@ export default function ManuscriptBuildSheet({
           />
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Text
+          <TextField
             label="Working directory (relative)"
             value={config.directory}
-            onChange={(directory) => setConfig((c) => ({ ...c, directory }))}
+            onChange={(e) =>
+              setConfig((c) => ({ ...c, directory: e.target.value }))
+            }
           />
-          <Text
+          <TextField
             label="Expected PDF"
             value={config.expectedPdf}
-            onChange={(expectedPdf) =>
-              setConfig((c) => ({ ...c, expectedPdf }))
+            onChange={(e) =>
+              setConfig((c) => ({ ...c, expectedPdf: e.target.value }))
             }
           />
         </div>
@@ -226,11 +235,12 @@ export default function ManuscriptBuildSheet({
             }))
           }
         />
-        <Text
+        <TextField
           label="Command arguments as JSON (optional)"
           multiline
+          rows={3}
           value={advanced}
-          onChange={setAdvanced}
+          onChange={(e) => setAdvanced(e.target.value)}
         />
       </Fold>
       <Button
@@ -267,7 +277,7 @@ export default function ManuscriptBuildSheet({
     <div className="manuscript-sheet">
       {profile ? (
         <>
-          <p className="text-xs text-ink-muted">
+          <p className="text-ui-meta text-ink-muted">
             {config.engine} · {config.rootDocument}
           </p>
           {readyToBuild &&
@@ -276,13 +286,20 @@ export default function ManuscriptBuildSheet({
             (config.advancedArgv
               ? JSON.stringify(config.advancedArgv, null, 2)
               : "") ? (
-            <ManuscriptBuildReview
-              key={`${profile.id}:${profile.revision}`}
-              profile={profile}
-              onQueued={onQueued}
-            />
+            <>
+              {leftOut.length > 0 && (
+                <Notice tone="warning" role="status">
+                  {leftOutOfBuildNote(leftOut)}
+                </Notice>
+              )}
+              <ManuscriptBuildReview
+                key={`${profile.id}:${profile.revision}`}
+                profile={profile}
+                onQueued={onQueued}
+              />
+            </>
           ) : (
-            <p className="text-sm">
+            <p className="text-ui-body">
               Save these settings, then choose Build. Pipeline saves manuscript
               drafts before building.
             </p>

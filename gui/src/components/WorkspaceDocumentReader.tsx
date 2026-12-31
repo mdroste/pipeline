@@ -21,28 +21,27 @@ import ReportViewer from "./ReportViewer";
 import {
   projectClient,
   textSelection,
-  type Annotation,
   type DocumentSelection,
   type DocumentView,
-  type ProjectRecord,
 } from "../lib/projectClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { createPortal } from "react-dom";
 import { addContextObject } from "./WorkspaceContextTray";
 import DocumentFind from "./project-surface/DocumentFind";
+import WorkspaceMenu from "./WorkspaceMenu";
 import {
   ReaderSettingsButtons,
   ReaderSettingsContext,
   useReaderSettingsState,
 } from "./report-viewer/ReaderSettings";
 import IconButton from "../ui/IconButton";
+import { comboLabel } from "./app/shortcuts";
 import { Icon } from "../ui/icons";
 import useDraftText from "../hooks/useDraftText";
-import { dateTimeLabel } from "../lib/time";
 import Button from "../ui/Button";
+import { MenuItem } from "../ui/Menu";
 import Notice from "../ui/Notice";
 import SegmentedControl from "../ui/SegmentedControl";
-import Select from "../ui/Select";
 import Spinner from "../ui/Spinner";
 
 /** A whole page number of at least 1; anything else reads as page 1. */
@@ -61,29 +60,37 @@ function savedTextIndex(text: string, shownIndex: number) {
   return index;
 }
 
+/** The files saved with a document that was captured from a folder. */
+export interface CapturedFiles {
+  paths: string[];
+  open: (path: string) => void;
+}
+
 export default function WorkspaceDocumentReader({
   workspaceId,
   revisionId,
   initialSelection,
-  annotations,
   onSelection,
   onError,
   readonly = false,
   tools,
+  onCapturedFiles,
 }: {
   workspaceId: string;
   revisionId: string;
   initialSelection?: DocumentSelection;
-  annotations: ProjectRecord<Annotation>[];
   onSelection: (
     selection: DocumentSelection,
     action: "ask" | "note" | "task" | "revision",
   ) => void;
   onError: (message: string) => void;
   readonly?: boolean;
-  /** A single reader shares the document picker's toolbar. A comparison
-   * names each reader above its own controls. */
-  tools?: HTMLDivElement | null;
+  /** A single reader shares the document picker's toolbar. In a comparison it
+   * is null, and each reader has its own controls. */
+  tools: HTMLDivElement | null;
+  /** Reports the captured files that can be opened now, for the document's
+   * menu, and null when there are none. Pass a stable function. */
+  onCapturedFiles?: (files: CapturedFiles | null) => void;
 }) {
   const adapter = useMemo(
     () => workspaceFileAdapter({ workspaceId, revisionId }),
@@ -217,6 +224,25 @@ export default function WorkspaceDocumentReader({
   useEffect(() => {
     void load();
   }, [load]);
+  // Only the source view has exact positions, so a selection in the preview
+  // points there instead of opening the selection bar.
+  const [previewSelected, setPreviewSelected] = useState(false);
+  useEffect(() => {
+    if (mode !== "rendered" || readonly) return;
+    const changed = () => {
+      const selected = window.getSelection();
+      setPreviewSelected(
+        !!selected &&
+          !selected.isCollapsed &&
+          !!scroll.current?.contains(selected.anchorNode),
+      );
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => {
+      document.removeEventListener("selectionchange", changed);
+      setPreviewSelected(false);
+    };
+  }, [mode, readonly]);
   // No polling here: reading remains attached to this immutable revision.
   const selectText = () => {
     if (!view || !source.current) return;
@@ -283,44 +309,62 @@ export default function WorkspaceDocumentReader({
     }),
     [adapter, view],
   );
-  const capturedPaths =
-    (
-      view?.revision.dependencyManifest as
-        { files?: Array<{ path: string }> } | undefined
-    )?.files?.map((f) => f.path) ?? [];
+  const capturedPaths = useMemo(
+    () =>
+      (
+        view?.revision.dependencyManifest as
+          { files?: Array<{ path: string }> } | undefined
+      )?.files?.map((f) => f.path) ?? [],
+    [view],
+  );
   const hasFiles =
     view?.revision.inputKind === "source_tree" &&
     !linkedFile &&
     capturedPaths.length > 0;
+  useEffect(() => {
+    if (!hasFiles || !onCapturedFiles) return;
+    onCapturedFiles({
+      paths: capturedPaths,
+      open: (path) => setLinkedFile({ path }),
+    });
+    return () => onCapturedFiles(null);
+  }, [hasFiles, capturedPaths, onCapturedFiles]);
   const segmented = view && (view.start > 0 || view.end < view.totalBytes);
+  // In the Documents page's toolbar the controls take its small size.
+  const size = tools ? "xs" : "sm";
   const controls = (
     <>
       <SegmentedControl
+        size={size}
         label="Reading view"
         value={mode}
         onChange={setMode}
         options={[
-          { value: "source", label: "Text / source" },
-          { value: "rendered", label: "Read with math" },
+          { value: "source", label: "Source" },
+          { value: "rendered", label: "Preview" },
           ...(view?.revision.inputKind === "pdf"
-            ? [{ value: "page" as const, label: "PDF page" }]
+            ? [{ value: "page" as const, label: "PDF" }]
             : []),
         ]}
       />
       {mode === "rendered" &&
         view &&
         !/\.(csv|tsv)$/i.test(view.revision.entrypoint) && (
-          <ReaderSettingsButtons settings={settings} hideFind />
+          <ReaderSettingsButtons settings={settings} size={size} hideFind />
         )}
       <IconButton
         ref={findButton}
-        label="Find in document"
-        size="sm"
+        label={mode === "page" ? "Find in text" : "Find"}
+        // In the PDF view the shortcut opens the PDF’s own search.
+        tooltip={
+          mode === "page" ? undefined : `Find (${comboLabel(["mod", "F"])})`
+        }
+        size={size}
         tooltipSide="bottom"
         aria-expanded={finding}
         onClick={() => setFinding(!finding)}
       >
-        <Icon name="search" size="md" />
+        <Icon name="search" />
       </IconButton>
     </>
   );
@@ -351,37 +395,25 @@ export default function WorkspaceDocumentReader({
           createPortal(controls, tools)
         ) : (
           <header className="flex flex-wrap items-center gap-2 border-b border-line py-2">
-            {tools === undefined && (
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-sm font-semibold">
-                  {view?.title ??
-                    (failed
-                      ? "Couldn't open this document."
-                      : "Opening document…")}
-                </h2>
-                {view && (
-                  <p className="text-ui-meta text-ink-muted">
-                    Saved copy · {dateTimeLabel(view.revision.capturedAt)}
-                  </p>
-                )}
-              </div>
-            )}
             {controls}
           </header>
         )}
-        {busy && <Spinner inline label="Loading text…" />}
+        {busy && <Spinner inline label="Opening document…" />}
         {failed && (
-          <div
-            className="flex items-center gap-2 p-2 text-ui-label"
+          <Notice
+            tone="error"
             role="alert"
+            className="m-2"
+            action={
+              <Button size="sm" onClick={() => void load()}>
+                Retry
+              </Button>
+            }
           >
-            {tools !== undefined || view
-              ? "Couldn't load this part of the document."
-              : null}
-            <Button size="sm" onClick={() => void load()}>
-              Retry
-            </Button>
-          </div>
+            {view
+              ? "Couldn’t load this part of the document."
+              : "Couldn’t open this document."}
+          </Notice>
         )}
         {finding && (
           <DocumentFind
@@ -406,15 +438,9 @@ export default function WorkspaceDocumentReader({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {view?.revision.extraction.status !== "complete" && view && (
             <Notice tone="warning" className="m-2">
-              Some text couldn't be read. Check the original document or PDF
-              pages; search may miss passages.
+              Some text couldn’t be read, so search may miss passages. Check the
+              original document or PDF pages.
             </Notice>
-          )}
-          {view?.revision.inputKind === "pdf" && (
-            <p className="px-3 py-2 text-xs text-ink-muted">
-              Check equations in the PDF page view. Select a region or the whole
-              page to attach it.
-            </p>
           )}
           {linkedFile && (
             <div className="flex h-[36rem] shrink-0 flex-col border-b border-line">
@@ -426,7 +452,9 @@ export default function WorkspaceDocumentReader({
                 Return to document
               </Button>
               <div className="min-h-0 flex-1">
-                <Suspense fallback={<Spinner label="Opening captured file…" />}>
+                <Suspense
+                  fallback={<Spinner label={`Opening ${linkedFile.path}…`} />}
+                >
                   <FileWorkspace
                     key={adapter.id}
                     adapter={adapter}
@@ -439,7 +467,7 @@ export default function WorkspaceDocumentReader({
           )}
           {mode === "page" && interactivePdf && view && (
             <div className="pdf-reader-host flex min-h-[20rem] flex-1 flex-col">
-              <Suspense fallback={<Spinner label="Opening PDF…" />}>
+              <Suspense fallback={<Spinner label={`Opening ${view.title}…`} />}>
                 <PdfReader
                   documentKey={`${workspaceId}:${revisionId}`}
                   title={view.title}
@@ -499,7 +527,7 @@ export default function WorkspaceDocumentReader({
                 tabIndex={0}
                 onMouseUp={selectText}
                 onKeyUp={selectText}
-                className="file-syntax whitespace-pre-wrap break-words font-mono text-sm leading-7"
+                className="file-syntax whitespace-pre-wrap break-words font-mono text-ui-body leading-7"
               >
                 {highlighted ? (
                   <code dangerouslySetInnerHTML={{ __html: highlighted }} />
@@ -598,29 +626,13 @@ export default function WorkspaceDocumentReader({
             )}
           </div>
         </div>
-        {(hasFiles ||
-          mode === "rendered" ||
+        {(previewSelected ||
           (mode === "page" ? !interactivePdf : segmented)) && (
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line py-1">
-            {mode === "rendered" && !readonly && (
+            {previewSelected && (
               <p className="mr-auto text-ui-meta text-ink-muted">
-                Use Text / source to attach an exact selection.
+                Use Source to attach an exact selection.
               </p>
-            )}
-            {hasFiles && (
-              <div className="min-w-0 max-w-full">
-                <Select
-                  label="Captured source file"
-                  size="sm"
-                  value=""
-                  placeholder="Open a captured file…"
-                  onChange={(path) => setLinkedFile({ path })}
-                  options={capturedPaths.map((path) => ({
-                    value: path,
-                    label: path,
-                  }))}
-                />
-              </div>
             )}
             {mode === "page"
               ? // The interactive PDF reader has its own page controls.
@@ -689,15 +701,21 @@ export default function WorkspaceDocumentReader({
           </footer>
         )}
         {selection && !readonly && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-selection-soft p-3">
-            <div className="flex w-full flex-wrap items-center gap-2">
-              <span className="min-w-24 flex-1 truncate text-ui-label">
-                {selection.quote || `Page ${selection.page} region`}
-              </span>
+          <div className="flex shrink-0 items-center gap-2 border-t border-line bg-selection-soft p-3">
+            <span className="min-w-24 flex-1 truncate text-ui-label">
+              {selection.quote || `Page ${selection.page} region`}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => onSelection(selection, "ask")}
+            >
+              Ask
+            </Button>
+            <WorkspaceMenu label="More for this selection" text="More">
               {selection.start != null && selection.end != null && (
-                <Button
-                  size="sm"
-                  onClick={() =>
+                <MenuItem
+                  onSelect={() =>
                     addContextObject(workspaceId, {
                       kind: "paper",
                       id: selection.revisionId,
@@ -707,70 +725,30 @@ export default function WorkspaceDocumentReader({
                     })
                   }
                 >
-                  Add selection to conversation
-                </Button>
+                  Add to conversation
+                </MenuItem>
               )}
-              <IconButton
-                size="sm"
-                label="Clear selection"
-                onClick={() => {
-                  setSelection(null);
-                  window.getSelection()?.removeAllRanges();
-                }}
-              >
-                <Icon name="close" size="md" />
-              </IconButton>
-            </div>
-            {(
-              [
-                ["ask", "Ask"],
-                [
-                  "note",
-                  mode === "page" && interactivePdf
-                    ? "Save to Notes"
-                    : "Add note",
-                ],
-                ["task", "Create action item"],
-                [
-                  "revision",
-                  mode === "page" && interactivePdf
-                    ? "Create revision task"
-                    : "Propose revision",
-                ],
-              ] as const
-            ).map(([action, label]) => (
-              <Button
-                key={action}
-                size="sm"
-                onClick={() => onSelection(selection, action)}
-              >
-                {label}
-              </Button>
-            ))}
+              <MenuItem onSelect={() => onSelection(selection, "note")}>
+                Add note
+              </MenuItem>
+              <MenuItem onSelect={() => onSelection(selection, "task")}>
+                Add action item
+              </MenuItem>
+              <MenuItem onSelect={() => onSelection(selection, "revision")}>
+                Suggest a revision
+              </MenuItem>
+            </WorkspaceMenu>
+            <IconButton
+              size="sm"
+              label="Clear selection"
+              onClick={() => {
+                setSelection(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              <Icon name="close" size="md" />
+            </IconButton>
           </div>
-        )}
-        {tools === undefined && annotations.length > 0 && (
-          <details className="max-h-40 shrink-0 overflow-auto border-t border-line p-3 text-xs">
-            <summary>Saved passages ({annotations.length})</summary>
-            {annotations.map((annotation) => (
-              <button
-                key={annotation.id}
-                className="mt-2 block w-full text-left"
-                onClick={() => {
-                  setSelection(annotation.body.selection);
-                  if (annotation.body.selection.page) {
-                    setMode("page");
-                    setPage(pageNumber(annotation.body.selection.page));
-                  } else {
-                    setMode("source");
-                    setStart(annotation.body.selection.start ?? 0);
-                  }
-                }}
-              >
-                {annotation.body.body}
-              </button>
-            ))}
-          </details>
         )}
       </section>
     </FileNavigationContext.Provider>

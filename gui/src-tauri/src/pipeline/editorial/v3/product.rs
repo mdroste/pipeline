@@ -93,6 +93,7 @@ fn edit(mark: &Mark, passage: &Passage, allowed: &HashMap<String, bool>) -> Docu
         reason: mark.why.clone(),
         optional: !mark.strong,
         words: mark.words.clone(),
+        unwritten: mark.unwritten,
         versions: Some(versions),
         question: mark.question.clone(),
         paragraph: Some(passage.number as u32),
@@ -267,13 +268,18 @@ fn locate(document: &str, folded: &Folded, edit: &DocumentEdit) -> Option<(usize
 }
 
 /// Says which paragraphs had their sentences checked, for a record from
-/// before it said so itself.
-fn say_what_was_checked(set: &mut EditSet, outputs: &[StepOutput]) {
+/// before it said so itself. A list that a run saved with its report is such
+/// a record too, so this also runs on one that is only being opened.
+pub(in super::super) fn say_what_was_checked(set: &mut EditSet, outputs: &[StepOutput]) {
     let Some(reading) = &mut set.reading else {
         return;
     };
     let ai = |paragraph: &&mut crate::models::ReadParagraph| paragraph.verdict == Verdict::Ai;
-    if reading.paragraphs.iter().any(|row| row.checked.is_some()) {
+    let rows = &reading.paragraphs;
+    // The answers are only read when a paragraph is waiting for them.
+    if rows.iter().any(|row| row.checked.is_some())
+        || rows.iter().all(|row| row.verdict != Verdict::Ai)
+    {
         return;
     }
     let Some(checked) = habits::checked_in(outputs) else {

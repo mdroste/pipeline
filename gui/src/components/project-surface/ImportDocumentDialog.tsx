@@ -121,7 +121,7 @@ export default function ImportDocumentDialog({
         />
       </div>
       {error && (
-        <Notice tone="error" role="alert" title="Couldn't add the document.">
+        <Notice tone="error" role="alert" title="Couldn’t add the document.">
           {error}
         </Notice>
       )}

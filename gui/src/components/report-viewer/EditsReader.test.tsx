@@ -76,7 +76,7 @@ describe("EditsReader", () => {
   it("shows each edit with its changes, place and reason, and no internal brief", () => {
     render(<EditsReader set={set()} runId={null} />);
     const first = card(1);
-    expect(first).toHaveTextContent("Edit 1 of 2");
+    expect(first).toHaveTextContent("Edit 1");
     expect(
       within(first).getByRole("heading", { name: "Pads the result" }),
     ).toBeVisible();
@@ -159,9 +159,9 @@ describe("EditsReader", () => {
     expect(only.querySelectorAll("blockquote").length).toBeGreaterThanOrEqual(
       3,
     );
-    expect(
-      within(only).getAllByRole("button", { name: "Accept" }),
-    ).toHaveLength(1);
+    expect(within(only).getAllByRole("button", { name: "Use" })).toHaveLength(
+      1,
+    );
     fireEvent.click(
       within(only).getByRole("button", {
         name: "Copy new text for p. 7 · Section 4",
@@ -180,7 +180,7 @@ describe("EditsReader", () => {
     expect(
       within(repeats).getByRole("link", { name: "Edit 1" }),
     ).toHaveAttribute("href", expect.stringMatching(/-1$/));
-    fireEvent.click(within(only).getByRole("button", { name: "Accept" }));
+    fireEvent.click(within(only).getByRole("button", { name: "Use" }));
     // Every place shows the text that decision keeps.
     expect(only).toHaveTextContent("They exceed those in Table 1.");
     expect(only).not.toHaveTextContent("again");
@@ -200,18 +200,22 @@ describe("EditsReader", () => {
     vi.useFakeTimers();
     try {
       render(<EditsReader set={set()} runId="run-1" />);
-      const accept = () =>
-        within(card(2)).getByRole("button", { name: /^Accept/ });
-      expect(accept()).toBeDisabled();
+      const cut = () => within(card(2)).getByRole("button", { name: "Cut" });
+      const change = (number: number) =>
+        within(card(number)).getByRole("button", { name: "Change" });
+      expect(cut()).toBeDisabled();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      fireEvent.click(accept());
-      expect(accept()).toHaveAttribute("aria-pressed", "true");
-      expect(
-        within(card(1)).getByRole("button", { name: "Accepted" }),
-      ).toBeVisible();
-      // An accepted change reads as the text that stays.
+      fireEvent.click(cut());
+      expect(within(card(2)).getByText("Cut")).toBeVisible();
+      expect(within(card(1)).getByText("Reworded by AI")).toBeVisible();
+      // The keyboard stays on the card, at the choice's own control.
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(change(2)).toHaveFocus();
+      // A chosen change reads as the text that stays.
       expect(card(1).querySelector("del")).toBeNull();
       expect(
         screen.getByRole("navigation", { name: "Table of contents" }),
@@ -227,11 +231,13 @@ describe("EditsReader", () => {
         e2: { status: "accept", note: "" },
       });
 
-      // Skipping the edit another needs takes that one back too.
-      fireEvent.click(within(card(1)).getByRole("button", { name: "Skip" }));
-      expect(
-        within(card(2)).getByRole("button", { name: "Skipped" }),
-      ).toBeVisible();
+      // Reopening the edit another needs takes that one back too.
+      fireEvent.click(change(1));
+      expect(cut()).toBeVisible();
+      fireEvent.click(
+        within(card(1)).getByRole("button", { name: "Keep mine" }),
+      );
+      expect(within(card(1)).getByText("Kept as it is")).toBeVisible();
     } finally {
       vi.useRealTimers();
     }
@@ -240,9 +246,7 @@ describe("EditsReader", () => {
   it("restores saved decisions", async () => {
     saved = JSON.stringify({ e1: { status: "reject", note: "" } });
     render(<EditsReader set={set()} runId="run-2" />);
-    expect(
-      await within(card(1)).findByRole("button", { name: "Skipped" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(await within(card(1)).findByText("Kept as it is")).toBeVisible();
     expect(card(1).querySelector("del")).toBeNull();
     expect(card(1)).toHaveTextContent("that we find");
   });
@@ -256,7 +260,7 @@ describe("EditsReader", () => {
     expect(document.querySelectorAll("mark.search-hit").length).toBeGreaterThan(
       0,
     );
-    await user.click(within(card(1)).getByRole("button", { name: "Accept" }));
+    await user.click(within(card(1)).getByRole("button", { name: "Use" }));
     expect(card(1)).toHaveTextContent("The estimates are large.");
     expect(card(1).querySelector("del")).toBeNull();
   });

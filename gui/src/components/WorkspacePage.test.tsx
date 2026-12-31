@@ -17,7 +17,6 @@ import * as platform from "../lib/platform";
 import * as voice from "../lib/workbench/voiceClient";
 import WorkspacePage from "./WorkspacePage";
 import { createWorkspacePageFixture } from "../test/workspacePageFixture";
-import { selectValue } from "../test/selectHelpers";
 import type {
   ConversationSnapshot,
   Workspace,
@@ -186,7 +185,7 @@ it("routes a voice question through the selected conversation and leaves Stop av
   );
   expect(screen.getByText("Waiting for ChatGPT…")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "End voice chat" }));
-  expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Stop answer" })).toBeEnabled();
   expect(mocks.interruptTurn).not.toHaveBeenCalled();
 });
 
@@ -258,16 +257,14 @@ it.each(["chat", "project"])(
         }),
     );
     render(<WorkspacePage />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Stop response" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Stop answer" }));
     expect(await screen.findByText(/Runtime disconnected/)).toBeVisible();
     expect(mocks.reconcileSession).toHaveBeenCalledWith("conversation");
     expect(mocks.interruptTurn).toHaveBeenCalledWith("thread", "turn");
-    fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop answer" }));
     expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
     await act(async () => finish());
-    expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Stop answer" })).toBeEnabled();
     expect(screen.queryByText(/Runtime disconnected/)).toBeNull();
     expect(mocks.interruptTurn).toHaveBeenCalledTimes(2);
   },
@@ -277,9 +274,7 @@ it("handles export cancellation, dialog/write failure and a successful retry vis
   await mount();
   const exportConversation = () => {
     fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Export conversation" }),
-    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export…" }));
   };
   mocks.save.mockResolvedValueOnce(null);
   exportConversation();
@@ -519,11 +514,12 @@ it("opens a linked file beside the chat in a collapsible, resizable pane", async
   expect(
     await within(panel).findByText("Ln 2, Col 1", {}, { timeout: 5000 }),
   ).toBeVisible();
+  fireEvent.click(within(panel).getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Language" }));
   expect(
-    selectValue(
-      within(panel).getByRole("combobox", { name: "Source language" }),
-    ),
-  ).toBe("python");
+    screen.getByRole("menuitemradio", { name: "Python", checked: true }),
+  ).toBeVisible();
+  fireEvent.click(within(panel).getByRole("button", { name: "More actions" }));
   expect(
     within(panel).getByRole("button", { name: "Show file list" }),
   ).toBeVisible();
@@ -555,9 +551,11 @@ it("opens the attach menu lazily and offers only things added to a message", asy
   expect(mocks.effectiveHarness).not.toHaveBeenCalled();
   const attach = screen.getByRole("button", { name: "Add to message" });
   fireEvent.click(attach);
-  expect(screen.getByRole("menuitem", { name: /^Add files/ })).toHaveFocus();
   expect(
-    screen.getByRole("menuitem", { name: /^Add a source from this project/ }),
+    screen.getByRole("menuitem", { name: /^Files from this computer/ }),
+  ).toHaveFocus();
+  expect(
+    screen.getByRole("menuitem", { name: /^A document in this project/ }),
   ).toBeInTheDocument();
   // Navigation, settings, and unavailable features are not attachments.
   for (const name of [/Voice input/, /^Projects/, /Assistant settings/])
@@ -590,7 +588,7 @@ it("jumps to an older response through search while mounting only the messages a
   expect(document.getElementById("workspace-message-message-1")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Outline" }));
-  fireEvent.change(screen.getByLabelText("Search prompts and responses"), {
+  fireEvent.change(screen.getByLabelText("Search messages"), {
     target: { value: "identification" },
   });
   const outline = within(
@@ -598,7 +596,7 @@ it("jumps to an older response through search while mounting only the messages a
   );
   fireEvent.click(
     outline.getByRole("button", {
-      name: /Response.*The early identification argument/,
+      name: /The early identification argument/,
     }),
   );
   await waitFor(() =>
@@ -610,9 +608,7 @@ it("jumps to an older response through search while mounting only the messages a
     TRANSCRIPT_WINDOW,
   );
   expect(scrollIntoView).toHaveBeenCalled();
-  expect(
-    screen.queryByRole("button", { name: "Return to conversation" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Close outline" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Jump to latest/ }));
   expect(
     document.getElementById("workspace-message-message-404"),
@@ -651,10 +647,12 @@ it("imports several files, reports failed extraction, and explicitly selects rea
   }));
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^Add files/ }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: /^Files from this computer/ }),
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Choose files…" }));
   await screen.findByText("paper.md");
-  await screen.findByText("Couldn't read the text: No readable text");
+  await screen.findByText("Couldn’t read the text. No readable text");
   expect(mocks.importPaper).toHaveBeenCalledTimes(2);
   const buttons = screen.getAllByRole("button", {
     name: "Send with every message",
@@ -699,7 +697,9 @@ it("blocks sending while files are being imported", async () => {
   );
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^Add files/ }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: /^Files from this computer/ }),
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Choose files…" }));
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   expect(
@@ -743,7 +743,7 @@ it("sends with the saved model after the bottom model selector fails to save", a
   });
   mocks.updateSession.mockRejectedValue(new Error("Store unavailable"));
   fireEvent.click(option);
-  await screen.findByText(/Couldn't save the model selection/);
+  await screen.findByText(/Couldn’t save the model selection/);
   mocks.sendTurn.mockResolvedValueOnce({
     epoch: 1,
     threadId: "thread",
@@ -767,7 +767,7 @@ it("reverts a model that failed to save, so choosing it again retries", async ()
   };
   mocks.updateSession.mockRejectedValueOnce(new Error("Revision conflict"));
   await choose();
-  await screen.findByText(/Select the model again to retry/);
+  await screen.findByText(/Choose it again to retry/);
   expect(mocks.updateSession).toHaveBeenCalledTimes(1);
   await choose();
   await waitFor(() => expect(mocks.updateSession).toHaveBeenCalledTimes(2));
@@ -897,14 +897,12 @@ it("retains unsaved assistant instructions and the message across inspector swit
   const openSettings = () => {
     fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Assistant settings…" }),
+      screen.getByRole("menuitem", { name: "Assistant settings" }),
     );
   };
   openSettings();
   const instructions = await screen.findByLabelText("Additional instructions");
-  fireEvent.click(
-    screen.getByText("Create a customized profile", { selector: "summary" }),
-  );
+  fireEvent.click(screen.getByText("Create a customized profile"));
   fireEvent.change(instructions, {
     target: { value: "Keep these exact assumptions" },
   });
@@ -1054,7 +1052,7 @@ it("persists a follow-up draft during an active response and restores it on retu
     target: { value: "First question" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await screen.findByRole("button", { name: "Stop response" });
+  await screen.findByRole("button", { name: "Stop answer" });
   const field = screen.getByLabelText("Message");
   expect(field).not.toHaveAttribute("readonly");
   fireEvent.change(field, { target: { value: "Follow-up while running" } });
@@ -1091,12 +1089,19 @@ it.each([2, 20, 200])(
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual([
-      "Assistant settings…",
+      "Assistant settings",
       "Outline",
       "What the assistant sees",
-      "Activity and queued messages",
-      "Export conversation",
-      "Archive conversation",
+      "Queue history",
+      "Files from automations…",
+      "Copy title",
+      "Export…",
+      "Show working files in folder",
+      "Rename…",
+      "Generate title",
+      "Move to project…",
+      "Archive",
+      "Delete…",
     ]);
     const emit = vi.spyOn(appEvents, "emit");
     fireEvent.click(screen.getByRole("button", { name: "Find conversation" }));

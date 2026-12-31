@@ -435,3 +435,34 @@ fn a_file_away_for_a_moment_is_not_deleted() {
     assert_eq!(quiet_check(&f).unwrap(), ["Notes.md", "notes.md"]);
     assert!(quiet_check(&f).unwrap().is_empty());
 }
+
+#[test]
+fn inventory_limits_a_single_wide_directory() {
+    use crate::workbench::store::CreateWorkspaceRequest;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("project");
+    fs::create_dir(&dir).unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Scan".into(),
+            root: Some(dir.to_string_lossy().into()),
+            operation_id: "scan".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    fs::write(dir.join("zz_original.txt"), b"keep").unwrap();
+    refresh(&store, &ws).unwrap();
+    for i in 0..MAX_FILES {
+        fs::write(dir.join(i.to_string()), []).unwrap();
+    }
+    let scan: Inventory = decode(&refresh(&store, &ws).unwrap()).unwrap();
+    assert!(scan.files.len() <= MAX_FILES);
+    assert!(!scan.complete);
+    assert!(scan.warnings.iter().any(|w| w == LIMIT_WARNING));
+    assert!(scan
+        .files
+        .iter()
+        .any(|f| f.path == "zz_original.txt" && f.hash.is_some() && f.status != "missing"));
+}

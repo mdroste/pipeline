@@ -1,4 +1,6 @@
 import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import { MenuItem } from "../ui/Menu";
 import Notice from "../ui/Notice";
 import Select from "../ui/Select";
 import TextField from "../ui/TextField";
@@ -27,7 +29,6 @@ import TokenUsage from "./console/TokenUsage";
 import LogLines from "./console/LogLines";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { LogEntry, UsageState } from "../lib/reviewRuntimeTypes";
-import ReportIssueLink from "./ReportIssueLink";
 
 interface Props {
   logs: LogEntry[];
@@ -48,9 +49,9 @@ const MAX_RENDERED_LOG_LINES = 600;
 
 /** The activity log where the run page is not shown. It matches the run page's
  *  ActivityLog (review-run/ActivityLog.tsx) in look and words: search, the
- *  "Show lines" level filter, clock times, copy, and "Jump to newest" once
- *  the reader scrolls up. It adds what only this view needs: a filter for one
- *  model call, each call's request and output, token totals, jump-to-error
+ *  "Show lines" level filter, copy, and "Jump to newest" once
+ *  the reader scrolls up. Clock times are in its View menu. It adds what only
+ *  this view needs: a filter for one model call, each call's request and output, token totals, jump-to-error
  *  and docking. Internally a model call is a log "session"; the screen never
  *  says so. */
 export default function Console({
@@ -248,15 +249,25 @@ export default function Console({
       )}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-1.5 text-ui-meta text-ink-muted">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <ConsoleDockControls />
+          <ConsoleDockControls>
+            {open && view === "activity" && (
+              <MenuItem
+                checked={showTimestamps}
+                onSelect={() => setShowTimestamps((value) => !value)}
+              >
+                Show times
+              </MenuItem>
+            )}
+          </ConsoleDockControls>
           <button
             onClick={() => setOpen(!open)}
             aria-expanded={open}
-            className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm font-medium text-ink transition-colors hover:text-ink"
+            className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-ui-xs font-medium text-ink transition-colors hover:text-ink"
           >
             <Icon
               name="chevron-right"
-              className={`h-2.5 w-2.5 transition-transform ${open ? "rotate-90" : ""}`}
+              size="sm"
+              className={`transition-transform ${open ? "rotate-90" : ""}`}
             />
             <span>Activity log</span>
           </button>
@@ -311,7 +322,7 @@ export default function Console({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-36 max-w-full"
-                inputClassName="h-7 text-xs"
+                inputClassName="h-7 text-ui-meta"
               />
               <SegmentedControl
                 label="Show lines"
@@ -349,17 +360,6 @@ export default function Console({
                 </Button>
               </Tooltip>
             )}
-            <span>{visibleLogs.length} lines</span>
-            {open && (
-              <Button
-                size="sm"
-                variant="quiet"
-                aria-pressed={showTimestamps}
-                onClick={() => setShowTimestamps((v) => !v)}
-              >
-                Times
-              </Button>
-            )}
             <Tooltip
               label={
                 activeSession === "master"
@@ -383,7 +383,7 @@ export default function Console({
         view === "activity" &&
         stripUsage &&
         hasTokenUsage(stripUsage) && (
-          <div className="shrink-0 border-b border-line px-3 py-1.5 text-xs">
+          <div className="shrink-0 border-b border-line px-3 py-1.5 text-ui-meta">
             <TokenUsage
               usage={stripUsage}
               label={activeSession === "master" ? "Review total" : "Tokens"}
@@ -394,7 +394,6 @@ export default function Console({
       {copyError && (
         <Notice tone="error" role="alert" className="mx-3 my-1.5 shrink-0">
           <p>{copyError}</p>
-          <ReportIssueLink />
         </Notice>
       )}
 
@@ -425,18 +424,21 @@ export default function Console({
           {visibleLogs.length > renderedLogs.length && (
             <div
               role="status"
-              className="mb-1 font-mono text-xs text-ink-muted"
+              className="mb-1 font-mono text-ui-meta text-ink-muted"
             >
               Showing {renderedLogs.length} of {visibleLogs.length} matching
               lines. Copy includes all.
             </div>
           )}
           {visibleLogs.length === 0 && !activeRequest && (
-            <p className="py-6 text-sm text-ink-muted">
-              {level !== "all" || needle
-                ? "No lines match."
-                : "Nothing logged yet."}
-            </p>
+            <EmptyState
+              compact
+              title={
+                level !== "all" || needle
+                  ? "No matches."
+                  : "Nothing logged yet."
+              }
+            />
           )}
           <LogLines
             lines={renderedLogs}

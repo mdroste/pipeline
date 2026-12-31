@@ -1,0 +1,29 @@
+/* The report's header, drawn by ui/PageHeader. It sits above a tab row and a
+   long page, so it is one short row: where the report came from, its title,
+   its status, then its actions at the far end. */
+.report-header {
+  --ui-workspace-top: var(--ui-space-2);
+  flex-shrink: 0;
+}
+.report-header > .ui-page-header {
+  align-items: center;
+  min-height: 3.25rem;
+  gap: var(--ui-space-2) var(--ui-space-3);
+}
+/* The title takes the room it needs before the actions spread out, and the
+   location takes its own line when it can't sit beside the title. */
+.report-header .ui-page-identity {
+  display: flex;
+  flex: 999 1 280px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--ui-space-1-5);
+  max-width: max-content;
+}
+.report-header .ui-page-context {
+  order: -1;
+  margin: 0;
+}
+.report-header .ui-page-actions {
+  flex: 1 1 auto;
+}

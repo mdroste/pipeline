@@ -59,10 +59,8 @@ describe("PipelinePage built-in workflows", () => {
     mockBuiltin();
     render(<PipelinePage onClose={() => {}} />);
 
-    const note = await screen.findByRole("note");
-    expect(note).toHaveTextContent("Changes save as a copy");
     expect(
-      screen.getByRole("combobox", { name: "Workflow" }),
+      await screen.findByRole("combobox", { name: "Workflow" }),
     ).toHaveTextContent("Built-in");
     expect(
       screen.getByRole("button", { name: "Use for a new review" }),
@@ -91,7 +89,7 @@ describe("PipelinePage built-in workflows", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Save as a new workflow",
     });
-    expect(dialog).toHaveTextContent("Paper Review is built in");
+    expect(dialog).toHaveTextContent("Paper Review stays as shipped.");
     const name = screen.getByRole("textbox", { name: "Name" });
     // "My Paper Review" is taken, so the next free name is suggested.
     expect(name).toHaveValue("My Paper Review (2)");
@@ -123,10 +121,7 @@ describe("PipelinePage built-in workflows", () => {
     );
     expect(save?.[1].profileId).toBe("my-paper-review-2");
     expect(save?.[1].config.steps[0].label).toBe("Technical!");
-    expect(notify).toHaveBeenCalledWith(
-      "Saved as “Referee 2 checks”. Paper Review is unchanged.",
-      "success",
-    );
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("removes a copy whose edits could not be saved", async () => {
@@ -152,6 +147,7 @@ describe("PipelinePage built-in workflows", () => {
     );
     expect(notify).toHaveBeenCalledWith(
       expect.stringContaining("Couldn’t save the copy"),
+      "error",
     );
     expect(
       invoke.mock.calls.some(([command]) => command === "switch_profile"),

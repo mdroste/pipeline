@@ -98,6 +98,31 @@ impl TitleRuntime {
     }
 }
 
+/// The first exchange of a conversation whose newest page doesn't hold all of
+/// it, as when the first answer took hundreds of steps.
+fn earlier_exchange(
+    store: &store::Store,
+    session_id: &str,
+) -> WorkbenchResult<Option<(String, String)>> {
+    let mut answer = None;
+    let mut exchange: Option<(String, String)> = None;
+    store.visit_messages_newest_first(session_id, None, |kind, payload| {
+        let payload = serde_json::from_str(payload).unwrap_or_default();
+        let Some(text) = titles::message_text(&payload) else {
+            return true;
+        };
+        if kind.to_ascii_lowercase().contains("user") {
+            // The oldest answer that follows this message.
+            let answer = answer.take().or(exchange.take().map(|(_, answer)| answer));
+            exchange = answer.map(|answer| (text, answer));
+        } else {
+            answer = Some(text);
+        }
+        true
+    })?;
+    Ok(exchange.map(|(user, answer)| titles::excerpts(&user, &answer)))
+}
+
 /// One title side call. Returns `Ok(None)` when nothing should change: titles
 /// are disabled, the user already named the conversation, or no completed
 /// exchange exists yet. `force` skips the first two checks.
@@ -121,11 +146,19 @@ async fn generate_session_title(
     let mut exchange = None;
     for attempt in 0..TITLE_PROJECTION_ATTEMPTS {
         let lookup = session_id.clone();
-        let snapshot = run_store(move |store| store.conversation_snapshot(&lookup)).await?;
-        if !force && !titles::is_default_title(&snapshot.session.title) {
+        let (title, found) = run_store(move |store| {
+            let snapshot = store.conversation_snapshot(&lookup)?;
+            let found = match titles::first_exchange(&snapshot) {
+                None => earlier_exchange(&store, &lookup)?,
+                found => found,
+            };
+            Ok((snapshot.session.title, found))
+        })
+        .await?;
+        if !force && !titles::is_default_title(&title) {
             return Ok(None);
         }
-        exchange = titles::first_exchange(&snapshot);
+        exchange = found;
         if exchange.is_some() {
             break;
         }
@@ -214,15 +247,14 @@ async fn codex_title(
         Some((model, effort)) => (Some(model), effort),
         None => (None, None),
     };
-    let scratch = tempfile::Builder::new()
-        .prefix("pipeline-workbench-title-")
-        .tempdir()
-        .map_err(|error| RuntimeCommandError {
+    let scratch = crate::private_temp::scratch("pipeline-workbench-title-").map_err(|error| {
+        RuntimeCommandError {
             code: "storage_error".to_string(),
             message: format!("Could not create a scratch directory for the title call: {error}"),
             retryable: true,
             recovery: None,
-        })?;
+        }
+    })?;
     let raw = supervisor
         .run_side_turn(codex::SideTurnRequest {
             cwd: scratch.path().to_string_lossy().into_owned(),
@@ -275,4 +307,56 @@ pub(crate) fn spawn_title_generation(
             );
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_runtime::events::NormalizedEvent;
+
+    #[test]
+    fn a_first_answer_with_hundreds_of_steps_still_gives_a_title() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store::Store::open_at(root.path()).unwrap();
+        let session = store
+            .create_session(store::CreateSessionRequest {
+                workspace_id: None,
+                title: titles::DEFAULT_TITLE.into(),
+                operation_id: "title-session".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let binding = store
+            .bind_session(&session, "codex-epoch-1", "thread")
+            .unwrap();
+        let save = |id: String, kind: &str, text: &str| {
+            let event = NormalizedEvent::ItemCompleted {
+                epoch: 1,
+                thread_id: "thread".into(),
+                turn_id: "turn".into(),
+                item_id: id.clone(),
+                item_kind: kind.into(),
+                item: json!({"id":id,"type":kind,"text":text}),
+            };
+            store.project_event(&binding.id, &event).unwrap();
+        };
+        save("question".into(), "userMessage", "Which table is wrong?");
+        assert_eq!(earlier_exchange(&store, &session).unwrap(), None);
+        for step in 0..250 {
+            save(format!("step-{step}"), "commandExecution", "ls");
+        }
+        save("answer".into(), "agentMessage", "Table 2 is wrong.");
+        let snapshot = store.conversation_snapshot(&session).unwrap();
+        assert_eq!(titles::first_exchange(&snapshot), None);
+        let first = ("Which table is wrong?".into(), "Table 2 is wrong.".into());
+        assert_eq!(
+            earlier_exchange(&store, &session).unwrap(),
+            Some(first.clone())
+        );
+        // The first exchange, not the latest.
+        save("next".into(), "userMessage", "And Table 3?");
+        save("reply".into(), "agentMessage", "It is right.");
+        assert_eq!(earlier_exchange(&store, &session).unwrap(), Some(first));
+    }
 }

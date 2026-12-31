@@ -6,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useState,
   useRef,
 } from "react";
@@ -18,11 +19,12 @@ import {
 } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
-import Checkbox from "../../ui/Checkbox";
-import Select from "../../ui/Select";
+import Fold from "../../ui/Fold";
+import { MenuItem, MenuLabel, MenuSeparator } from "../../ui/Menu";
 import Spinner from "../../ui/Spinner";
 import TextField from "../../ui/TextField";
-import { muted, type SurfaceApi } from "./shared";
+import type { CapturedFiles } from "../WorkspaceDocumentReader";
+import type { SurfaceApi } from "./shared";
 const DocumentReader = lazy(() => import("../WorkspaceDocumentReader"));
 
 import DiscoverOutputs from "./DiscoverOutputs";
@@ -70,11 +72,16 @@ const MAPPING: Record<AnchorMapping["status"], string> = {
   ambiguous: "Several possible matches in the open document.",
   missing: "Not found in the open document.",
 };
+const LAYOUTS = [
+  { value: "auto", label: "Auto" },
+  { value: "side-by-side", label: "Side by side" },
+  { value: "stacked", label: "Stacked" },
+] as const;
 const ACTION_BUTTONS: Record<SelectionActionKind, string> = {
-  ask: "Open conversation",
-  note: "Save note",
+  ask: "Ask",
+  note: "Add note",
   task: "Add action item",
-  revision: "Add action item",
+  revision: "Suggest a revision",
 };
 
 export default function ProjectDocuments(props: Props) {
@@ -110,9 +117,6 @@ export default function ProjectDocuments(props: Props) {
   useEffect(() => setListing(false), [revisionId]);
   const showList = listing || (!revisionId && !pinnedRevision);
   const versions = data.papers.filter((p) => p.revision);
-  const annotations = data.anchors.filter(
-    (a) => a.body.selection.revisionId === revisionId,
-  );
   const savedLayout = data.settings.body.layout;
   const layout =
     savedLayout === "stacked"
@@ -129,6 +133,18 @@ export default function ProjectDocuments(props: Props) {
       setIdentities((old) => (old[id] === name ? old : { ...old, [id]: name })),
     [],
   );
+  const [captured, setCaptured] = useState<
+    Partial<Record<"reading" | "pinned", CapturedFiles | null>>
+  >({});
+  const reportCaptured = useMemo(
+    () => ({
+      reading: (files: CapturedFiles | null) =>
+        setCaptured((old) => ({ ...old, reading: files })),
+      pinned: (files: CapturedFiles | null) =>
+        setCaptured((old) => ({ ...old, pinned: files })),
+    }),
+    [],
+  );
   const canDiscover = props.workspace?.root && !embeddedDialogs;
   const pair = Boolean(
     pinnedRevision && revisionId && pinnedRevision !== revisionId,
@@ -139,6 +155,41 @@ export default function ProjectDocuments(props: Props) {
     setShowPinned(false);
     setPinnedRevision(pinnedRevision ? null : revisionId);
   };
+  const versionSwitch = useRef<HTMLDivElement>(null);
+  // A narrow pane shows one version at a time under the switch, so it has
+  // nothing to swap, sync or lay out. The stylesheet decides when that is.
+  const comparisonItems = () =>
+    versionSwitch.current?.getClientRects().length ? null : (
+      <>
+        <MenuLabel>Comparison</MenuLabel>
+        {pair && (
+          <>
+            <MenuItem onSelect={() => swap((value) => !value)}>
+              Swap sides
+            </MenuItem>
+            <MenuItem
+              checked={sync}
+              onSelect={() => setSync((value) => !value)}
+            >
+              Sync scrolling
+            </MenuItem>
+          </>
+        )}
+        <MenuLabel>Layout</MenuLabel>
+        <div role="group" aria-label="Layout">
+          {LAYOUTS.map(({ value, label }) => (
+            <MenuItem
+              key={value}
+              checked={layout === value}
+              onSelect={() => void saveSettings({ layout: value })}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        </div>
+        <MenuSeparator />
+      </>
+    );
   const attachDocument = () => {
     if (!revisionId) return;
     void projectClient
@@ -184,6 +235,13 @@ export default function ProjectDocuments(props: Props) {
         onCompareCaptured={setPinnedRevision}
         onIdentity={identify}
         comparing={!!pinnedRevision}
+        comparison={pinnedRevision ? comparisonItems : undefined}
+        capturedFiles={(["reading", "pinned"] as const).flatMap((side) => {
+          const files = captured[side];
+          return files
+            ? [{ ...files, label: side === "pinned" ? "Pinned" : "Reading" }]
+            : [];
+        })}
         onDiscover={canDiscover ? () => setDiscover(true) : undefined}
         root={props.workspace?.root}
         paths={props.paths}
@@ -214,31 +272,6 @@ export default function ProjectDocuments(props: Props) {
         {pinnedRevision && (
           <Button onClick={toggleCompare}>Close comparison</Button>
         )}
-        {pair && (
-          <>
-            <Button onClick={() => swap((v) => !v)}>Swap</Button>
-            <Checkbox
-              label="Sync scrolling"
-              className="compare-sync"
-              checked={sync}
-              onChange={setSync}
-            />
-          </>
-        )}
-        {pinnedRevision && (
-          <span className="document-layout-choice">
-            <Select
-              label="Comparison layout"
-              value={layout}
-              onChange={(value) => void saveSettings({ layout: value })}
-              options={[
-                { value: "auto", label: "Layout: Auto" },
-                { value: "side-by-side", label: "Layout: Side by side" },
-                { value: "stacked", label: "Layout: Stacked" },
-              ]}
-            />
-          </span>
-        )}
       </DocumentControls>
       {!showList && pinnedRevision && !pair && (
         <p className="mb-2 text-ui-label text-ink-muted" role="status">
@@ -248,6 +281,7 @@ export default function ProjectDocuments(props: Props) {
       )}
       {!showList && pair && (
         <div
+          ref={versionSwitch}
           className="compare-switch"
           role="group"
           aria-label="Visible version"
@@ -326,8 +360,10 @@ export default function ProjectDocuments(props: Props) {
                     workspaceId={workspaceId}
                     revisionId={id}
                     tools={pinnedRevision ? null : readerTools}
+                    onCapturedFiles={
+                      reportCaptured[pinned ? "pinned" : "reading"]
+                    }
                     initialSelection={selection}
-                    annotations={pinned ? [] : annotations}
                     onSelection={onSelection}
                     onError={reportError}
                     readonly={pinned}
@@ -362,12 +398,12 @@ export default function ProjectDocuments(props: Props) {
         </form>
       )}
       {!showList && data.anchors.length > 0 && (
-        <details className={`mt-3 max-h-40 overflow-auto ${muted}`}>
-          <summary className="cursor-pointer">
-            Saved passages ({data.anchors.length})
-          </summary>
+        <Fold
+          title={`Saved passages (${data.anchors.length})`}
+          className="mt-3 max-h-40 overflow-auto"
+        >
           {data.anchors.map((a) => (
-            <div key={a.id} className="mt-2 flex flex-wrap gap-3">
+            <div key={a.id} className="flex flex-wrap gap-3">
               <Button
                 variant="link"
                 className="text-left"
@@ -384,8 +420,8 @@ export default function ProjectDocuments(props: Props) {
               </Button>
             </div>
           ))}
-          {mapping && <p className="mt-2">{mapping}</p>}
-        </details>
+          {mapping && <p className="ui-muted">{mapping}</p>}
+        </Fold>
       )}
     </div>
   );

@@ -7,7 +7,9 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
 import EmptyState from "../../ui/EmptyState";
+import Field from "../../ui/Field";
 import IconButton from "../../ui/IconButton";
+import SectionHeading from "../../ui/SectionHeading";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import Tabs from "../../ui/Tabs";
@@ -27,7 +29,7 @@ import {
   type Tile,
 } from "./layout";
 import type { Project } from "./data";
-import { about, groups, preview } from "./catalog";
+import { about, groups } from "./catalog";
 import KindSettings from "./KindSettings";
 
 export type PanelTab = "section" | "add" | "view";
@@ -40,7 +42,10 @@ export function Scope({
   projects,
   change,
   loading = false,
+  id,
   labelledBy,
+  size,
+  className,
 }: {
   item: Tile;
   board: Board;
@@ -48,7 +53,10 @@ export function Scope({
   change: (change: Partial<Tile>) => void;
   /** The project list has not arrived yet, so no project is unavailable. */
   loading?: boolean;
+  id?: string;
   labelledBy?: string;
+  size?: "sm";
+  className?: string;
 }) {
   const names = board.projects.length
     ? board.projects.map(
@@ -81,7 +89,10 @@ export function Scope({
     });
   return (
     <Select
-      label={labelledBy ? undefined : modules[item.kind][0] + " scope"}
+      size={size}
+      id={id}
+      className={className}
+      label={labelledBy ? undefined : modules[item.kind] + " scope"}
       labelledBy={labelledBy}
       tooltip={
         item.scope === "follow"
@@ -202,29 +213,29 @@ function SectionSettings({
   remove: (id: string) => void;
 }) {
   const id = useId();
-  if (!item)
-    return <p className="dash-panel-empty">Select a section to change it.</p>;
-  const label = modules[item.kind][0];
+  if (!item) return <EmptyState title="Select a section to change it." />;
+  const label = modules[item.kind];
   const index = board.tiles.indexOf(item);
   const height = heightOf(item);
   const filtered = isFiltered(item);
   return (
     <div className="dash-panel-stack">
-      <h3 className="dash-panel-title">{label}</h3>
+      <SectionHeading level={3}>{label}</SectionHeading>
       {item.kind !== "usage" && (
-        <div className="ui-field">
-          <span className="ui-field-label" id={id + "projects"}>
-            Projects
-          </span>
-          <Scope
-            board={board}
-            item={item}
-            projects={projects}
-            loading={loading && !projects.length}
-            labelledBy={id + "projects"}
-            change={(patch) => change(item.id, patch)}
-          />
-        </div>
+        <Field label="Projects">
+          {(field) => (
+            <Scope
+              id={field.id}
+              className="w-full"
+              board={board}
+              item={item}
+              projects={projects}
+              loading={loading && !projects.length}
+              labelledBy={field.labelId}
+              change={(patch) => change(item.id, patch)}
+            />
+          )}
+        </Field>
       )}
       <KindSettings item={item} change={(patch) => change(item.id, patch)} />
       <div className="ui-field">
@@ -257,7 +268,7 @@ function SectionSettings({
           disabled={index <= 0}
           onClick={() => reorder(item.id, index - 1)}
         >
-          <Icon name="arrow-up" size="md" />
+          <Icon name="arrow-up" />
           Earlier
         </Button>
         <Button
@@ -265,7 +276,7 @@ function SectionSettings({
           disabled={index === board.tiles.length - 1}
           onClick={() => reorder(item.id, index + 1)}
         >
-          <Icon name="arrow-down" size="md" />
+          <Icon name="arrow-down" />
           Later
         </Button>
       </div>
@@ -291,7 +302,7 @@ function SectionSettings({
         <Button
           size="sm"
           variant="quiet"
-          className="dash-danger"
+          className="text-danger"
           onClick={() => remove(item.id)}
         >
           Remove section
@@ -310,7 +321,7 @@ function Library({ add }: { add: (kind: Kind) => void }) {
       kinds: group.kinds.filter(
         (kind) =>
           !words ||
-          (modules[kind][0] + " " + about[kind]).toLowerCase().includes(words),
+          (modules[kind] + " " + about[kind]).toLowerCase().includes(words),
       ),
     }))
     .filter((group) => group.kinds.length);
@@ -327,28 +338,22 @@ function Library({ add }: { add: (kind: Kind) => void }) {
       {shown.length ? (
         shown.map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h3 className="dash-library-heading">{group.label}</h3>
+            <SectionHeading level={3} look="label" className="mb-1">
+              {group.label}
+            </SectionHeading>
             <ul className="dash-library">
               {group.kinds.map((kind) => (
                 <li key={kind}>
-                  <span
-                    className={"dash-preview " + preview[kind]}
-                    aria-hidden="true"
-                  >
-                    <i />
-                    <i />
-                    <i />
-                  </span>
                   <span className="dash-library-copy">
-                    <strong>{modules[kind][0]}</strong>
+                    <strong>{modules[kind]}</strong>
                     <span>{about[kind]}</span>
                   </span>
                   <IconButton
-                    label={"Add " + modules[kind][0]}
+                    label={"Add " + modules[kind]}
                     size="sm"
                     onClick={() => add(kind)}
                   >
-                    <Icon name="plus" size="md" />
+                    <Icon name="plus" />
                   </IconButton>
                 </li>
               ))}
@@ -356,7 +361,7 @@ function Library({ add }: { add: (kind: Kind) => void }) {
           </section>
         ))
       ) : (
-        <EmptyState compact title="No section matches that search." />
+        <EmptyState compact title="No matches." />
       )}
     </div>
   );
@@ -453,7 +458,7 @@ function ViewSettings({
           <Button
             size="sm"
             variant="quiet"
-            className="dash-danger"
+            className="text-danger"
             disabled={views.length < 2}
             onClick={deleteView}
           >

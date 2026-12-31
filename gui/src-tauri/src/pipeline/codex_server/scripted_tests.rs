@@ -7,6 +7,7 @@ use crate::pipeline::correction::Correction;
 use crate::pipeline::request::LlmOverrides;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -37,9 +38,11 @@ pub(super) struct Fixture {
     output: tempfile::TempDir,
     pub c: Arc<Connection>,
     app: crate::emit::EventBus,
-    /// Every thread and turn request: method, thread, and any prompt text.
-    seen: Arc<Mutex<Vec<(String, String, String)>>>,
+    seen: Seen,
 }
+
+/// Every thread and turn request: method, thread, and any prompt text.
+type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
 
 #[derive(Clone, Copy, Default)]
 struct Thread {
@@ -55,12 +58,21 @@ struct Thread {
 /// Server's do.
 pub(super) fn fixture(behavior: Behavior) -> Fixture {
     let root = tempfile::tempdir().unwrap();
+    let seen = Seen::default();
+    Fixture {
+        c: serve(root.path(), 7, behavior, seen.clone()),
+        root,
+        output: tempfile::tempdir().unwrap(),
+        app: Arc::new(crate::emit::NullEvents),
+        seen,
+    }
+}
+
+fn serve(root: &Path, epoch: u64, behavior: Behavior, log: Seen) -> Arc<Connection> {
     let (client_io, server_io) = tokio::io::duplex(256 * 1024);
     let (read, write) = tokio::io::split(client_io);
-    let c = Connection::simulated(root.path(), AppServerClient::from_io(7, read, write));
+    let c = Connection::simulated(root, AppServerClient::from_io(epoch, read, write));
     let cwd = c.cwd.clone();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
     tokio::spawn(async move {
         let (read, mut write) = tokio::io::split(server_io);
         let mut lines = BufReader::new(read).lines();
@@ -184,16 +196,35 @@ pub(super) fn fixture(behavior: Behavior) -> Fixture {
             }
         }
     });
-    Fixture {
-        root,
-        output: tempfile::tempdir().unwrap(),
-        c,
-        app: Arc::new(crate::emit::NullEvents),
-        seen,
-    }
+    c
 }
 
 impl Fixture {
+    /// Let go of the connection, as a finished call does.
+    pub fn leave(&mut self) {
+        let (client_io, _) = tokio::io::duplex(1);
+        let (read, write) = tokio::io::split(client_io);
+        self.c =
+            Connection::simulated(self.output.path(), AppServerClient::from_io(0, read, write));
+    }
+
+    /// Another process on the same folder, which numbers its threads anew.
+    pub fn serve_again(&self, epoch: u64) -> Arc<Connection> {
+        serve(
+            self.root.path(),
+            epoch,
+            Behavior::default(),
+            self.seen.clone(),
+        )
+    }
+
+    /// A review call whose material is `context`.
+    pub async fn review(&self, prompt: &str, context: &Arc<PreparedContext>) -> String {
+        self.call(prompt, "high", Some(context.clone()), None)
+            .await
+            .unwrap()
+    }
+
     /// One review call, as the executor makes it.
     pub async fn call(
         &self,

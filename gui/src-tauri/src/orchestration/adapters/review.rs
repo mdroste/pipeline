@@ -13,6 +13,10 @@ use std::{
 };
 use tokio::sync::watch;
 
+/// The most text of a paper a later step can include in its prompt, which also
+/// holds the review and stays within its own limit.
+pub(in crate::orchestration) const MAX_REVISION_TEXT: usize = 128 * 1024;
+
 fn normalize_review(value: Value, artifact: Value) -> Result<Value> {
     let report: crate::models::PipelineReport =
         serde_json::from_value(value["report"].clone()).map_err(err)?;
@@ -41,7 +45,7 @@ fn normalize_review(value: Value, artifact: Value) -> Result<Value> {
     }
     let text = value["extracted_text"]
         .as_str()
-        .filter(|v| v.len() <= 128 * 1024);
+        .filter(|v| v.len() <= MAX_REVISION_TEXT && !v.trim().is_empty());
     let mut selected = Vec::new();
     let mut bytes = 0usize;
     if let Some(product) = findings {
@@ -263,6 +267,26 @@ mod tests {
             "paper_hash": "abc",
         });
         normalize_review(json!({"report": report}), json!({})).unwrap()["complete"] == true
+    }
+
+    #[test]
+    fn a_revision_gets_the_papers_text_only_when_there_is_some_that_fits() {
+        let revision = |text: &str| {
+            let report = json!({
+                "quality": ReportQuality::default(),
+                "failed_steps": [],
+                "report_date": "2026-11-01",
+                "paper_hash": "abc",
+            });
+            normalize_review(json!({"report": report, "extracted_text": text}), json!({})).unwrap()
+        };
+        let fits = revision(&"a".repeat(MAX_REVISION_TEXT));
+        assert_eq!(fits["revisionTextAvailable"], true);
+        for text in ["a".repeat(MAX_REVISION_TEXT + 1), " \n".into()] {
+            let review = revision(&text);
+            assert_eq!(review["revisionTextAvailable"], false);
+            assert!(review["paperText"].is_null());
+        }
     }
 
     #[test]

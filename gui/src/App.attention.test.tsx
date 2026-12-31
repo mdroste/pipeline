@@ -154,11 +154,11 @@ describe("App attention", () => {
       });
       finish([{ kind: "serverRequest", requestId: "request-1" }]);
     });
-    expect(screen.queryByLabelText("needs attention")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("needs you")).not.toBeInTheDocument();
     await act(async () =>
       onEvent({ payload: { kind: "serverRequest", requestId: "request-2" } }),
     );
-    expect(screen.getByLabelText("needs attention")).toBeVisible();
+    expect(screen.getByLabelText("needs you")).toBeVisible();
   });
 
   const approval = {
@@ -200,7 +200,7 @@ describe("App attention", () => {
     render(<App />);
     expect(
       await screen.findByText(
-        "A response in “Tariff paper” is waiting for your approval.",
+        "An answer in “Tariff paper” is waiting for your approval.",
       ),
     ).toBeVisible();
     const onEvent = listen.mock.calls.find(
@@ -213,7 +213,7 @@ describe("App attention", () => {
     );
     expect(
       screen.queryByText(
-        "A response in “Tariff paper” is waiting for your approval.",
+        "An answer in “Tariff paper” is waiting for your approval.",
       ),
     ).not.toBeInTheDocument();
   });

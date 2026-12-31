@@ -28,10 +28,10 @@ export default function WorkspaceBackgroundTurnNotice({
   const automation = onOpenAutomations && waiting === 0;
   const message =
     waiting > 0
-      ? `A response in ${conversation} is waiting for your approval.`
+      ? `An answer in ${conversation} is waiting for your approval.`
       : automation
         ? `Wait for the automation in ${conversation} before sending here.`
-        : `Wait for the response in ${conversation} before sending here.`;
+        : `Wait for the answer in ${conversation} before sending here.`;
   const action = (
     <Button size="sm" onClick={automation ? onOpenAutomations : onOpen}>
       {automation ? "Open Automations" : "Open conversation"}

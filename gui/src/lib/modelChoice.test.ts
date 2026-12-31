@@ -47,18 +47,18 @@ describe("unset models", () => {
       "Opus 5.5 (auto)",
     );
     expect(unsetModelSummary(subscription, "claude", claudeCli)).toBe(
-      "Opus 5.5 (Claude Code's choice)",
+      "Opus 5.5 (Claude Code’s choice)",
     );
   });
 
   it("says who picks while the model list is unknown", () => {
     expect(unsetModelOption(subscription, "claude", undefined, true)).toBe(
-      "Claude Code's choice (checking…)",
+      "Claude Code’s choice (checking…)",
     );
-    expect(unsetModelSummary(subscription, "codex")).toBe("ChatGPT's choice");
+    expect(unsetModelSummary(subscription, "codex")).toBe("ChatGPT’s choice");
   });
 
-  it("names Pipeline's recommended model on an API connection", () => {
+  it("names Pipeline’s recommended model on an API connection", () => {
     const api = { ...subscription, claude_access_mode: "api" } as Settings;
     expect(unsetModelOption(api, "claude", anthropicApi)).toBe(
       "Sonnet 4.6 (auto)",
@@ -81,7 +81,7 @@ describe("unset models", () => {
     );
   });
 
-  it("names the local server's model", () => {
+  it("names the local server’s model", () => {
     expect(
       unsetModelOption({ ...subscription, local_model: "qwen3" }, "local"),
     ).toBe("Local server: qwen3");
@@ -178,7 +178,7 @@ describe("live thinking defaults", () => {
     ).toBe("Provider default");
   });
 
-  it("follows API Automatic's recommended model", () => {
+  it("follows API Automatic’s recommended model", () => {
     const api = { ...subscription, codex_access_mode: "api" } as Settings;
     expect(
       unsetEffortOption(api, "codex", {
@@ -193,10 +193,10 @@ describe("live thinking defaults", () => {
 describe("recorded models", () => {
   it("never shows the placeholder older builds stored", () => {
     const label = recordedModelLabel("claude", "cli", "Provider default");
-    expect(label).toBe("Claude Code's choice (not recorded)");
+    expect(label).toBe("Claude Code’s choice (not recorded)");
     expect(isUnrecordedModelLabel(label)).toBe(true);
     expect(recordedModelLabel("codex", "cli", "")).toBe(
-      "ChatGPT's choice (not recorded)",
+      "ChatGPT’s choice (not recorded)",
     );
   });
 

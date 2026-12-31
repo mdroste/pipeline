@@ -21,6 +21,7 @@ import type { StreamStore } from "../hooks/workspace/streamStore";
 import useDraftWriter from "../hooks/workspace/useDraftWriter";
 import type { QueueOptions } from "../hooks/workspace/useQueuedMessages";
 import Button from "../ui/Button";
+import Notice from "../ui/Notice";
 import { FileNavigationContext } from "./file-workspace/FileNavigation";
 import ConversationComposer, {
   type ComposerParts,
@@ -179,21 +180,24 @@ export default function WorkspaceConversationView({
     <FileNavigationContext.Provider value={fileNavigation}>
       {snapshot?.session.overrides?.automaticWorkingCopy === true &&
         snapshot.workspace && (
-          <div className="border-b border-line px-4 py-2 text-ui-meta">
-            Changes stay in a separate copy until you accept them.{" "}
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() =>
-                appEvents.emit("workspace-destination", {
-                  workspaceId: snapshot.workspace!.id,
-                  tab: "edits",
-                })
-              }
-            >
-              Assistant edits
-            </Button>
-          </div>
+          <Notice
+            className="mx-4 mt-2"
+            action={
+              <Button
+                size="sm"
+                onClick={() =>
+                  appEvents.emit("workspace-destination", {
+                    workspaceId: snapshot.workspace!.id,
+                    tab: "edits",
+                  })
+                }
+              >
+                Assistant edits
+              </Button>
+            }
+          >
+            Changes stay in a separate copy until you accept them.
+          </Notice>
         )}
       <ConversationTranscript
         snapshot={snapshot}
@@ -229,6 +233,7 @@ export default function WorkspaceConversationView({
         parts={composer}
         progress={progress}
         assistantName={names.assistant}
+        modelName={names.model}
         second={second}
         queue={queue}
         busy={contextBusy}

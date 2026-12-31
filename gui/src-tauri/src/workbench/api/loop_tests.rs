@@ -250,3 +250,47 @@ async fn an_api_model_is_told_that_a_finished_run_cannot_be_read() {
         .unwrap();
     assert_told(told["content"].as_str().unwrap(), &lost);
 }
+
+#[tokio::test]
+async fn a_message_sent_during_the_last_step_is_refused_rather_than_left_unanswered() {
+    let (store, session, turn) = scripted_turn("last-step");
+    let inbox = turn.inbox.clone();
+    let (url, requests) = serve(move |_, body| {
+        if body["tool_choice"] == "none" {
+            assert!(inbox.add("And Table 4").is_err());
+            return says("Tables 1 to 3 agree.");
+        }
+        // Each call is a new one, so the model isn't going in circles.
+        let round = body["messages"].as_array().unwrap().len();
+        let _ = inbox.add(&format!("Also check Table {round}"));
+        calls(round, "missing", &format!("{{\"page\":{round}}}"))
+    });
+    run(&url, &turn).await.unwrap();
+    assert_eq!(answers(&store, &session), ["Tables 1 to 3 agree."]);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), drive::MODEL_CALLS);
+    // What arrived before it is in the last request.
+    let (last, before) = requests.split_last().unwrap();
+    let sent = before.last().unwrap().1["messages"].as_array().unwrap();
+    let added = format!("Also check Table {}", sent.len());
+    assert!(last.1["messages"].to_string().contains(&added));
+}
+
+#[tokio::test]
+async fn a_reply_whose_calls_are_not_objects_fails_the_turn_in_plain_words() {
+    for (label, call) in [
+        ("call-text", json!("read_file")),
+        (
+            "call-function",
+            json!({"id":"call-1","function":"read_file"}),
+        ),
+    ] {
+        let (_store, _session, turn) = scripted_turn(label);
+        let (url, _requests) = serve(move |_, _| {
+            let message = json!({"role":"assistant","content":"","tool_calls":[call.clone()]});
+            reply(message, "tool_calls")
+        });
+        let error = run(&url, &turn).await.unwrap_err();
+        assert!(error.contains("Invalid assistant reply"), "{error}");
+    }
+}

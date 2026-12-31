@@ -555,7 +555,7 @@ export function projectMapFixture(): {
         "behind",
         "Tables and figures are as new as their code and data",
         "attention",
-        "3 exhibits are older than the code or data behind them. Times are compared, not contents.",
+        "3 tables and figures are older than the code or data behind them. Times are compared, not contents.",
         behind.map((item) => ({
           path: item.state.because,
           line: null,

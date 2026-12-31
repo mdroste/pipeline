@@ -1,12 +1,20 @@
 import useLoaded from "../../hooks/useLoaded";
-import { Fragment } from "react";
-import { ChainPreview, ReviewEstimate } from "./Budget";
-import { fileName } from "../../lib/format";
+import {
+  actionLimitWarnings,
+  expectedActions,
+  groupLimits,
+  ReviewEstimate,
+} from "./Budget";
+import { allowanceText, limitFacts } from "./limits";
+import { ACCESS_LEVELS } from "../../lib/assistantAccess";
+import { fileName, plural } from "../../lib/format";
 import { taskClient } from "../../lib/taskClient";
 import { connections } from "../../lib/connections";
 import { reviewConnectionLabel } from "../../lib/connections";
 import type { EventMatch, Json, TaskRun, Trigger } from "../../lib/taskTypes";
-import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
+import { Fact, Facts } from "../../ui/Facts";
+import Notice from "../../ui/Notice";
 import { flattenSteps } from "./language";
 import {
   describeTrigger,
@@ -29,29 +37,22 @@ function commandAccess(profile?: string) {
     case "discovery-edit":
       return "Can edit files · No network";
     case "workbench-inspect-network":
-      return "Read only · Network allowed";
+      return `${ACCESS_LEVELS.read} · Network allowed`;
     case "workbench-inspect":
     case "discovery-inspect":
-      return "Read only · No network";
+      return `${ACCESS_LEVELS.read} · No network`;
     default:
       return null;
   }
 }
 
+/** The time an action gets unless its definition says otherwise. Setup has no
+ * field for it, so only another value is worth a row. */
+export const USUAL_ACTION_SECONDS = 7200;
+
 /** What a prepared automation will do, where, and when. The detail pane
- * shows it for a draft; setup's review screen shows it before Start. */
-export default function ScopePreview({
-  run,
-  background,
-  onBackgroundSetup,
-  heading = true,
-}: {
-  run: TaskRun;
-  background: boolean | null;
-  onBackgroundSetup?: () => void;
-  /** Off on the review screen, which has its own heading. */
-  heading?: boolean;
-}) {
+ * shows it for a draft; the setup check shows it before Start automation. */
+export default function ScopePreview({ run }: { run: TaskRun }) {
   const { sessionId, conversationTitle } = run.scope;
   // The names are only read for a run saved without them.
   const { value: sessions } = useLoaded(
@@ -95,34 +96,30 @@ export default function ScopePreview({
     trigger?.kind === "calendar" && typeof trigger.timezone === "string"
       ? trigger.timezone
       : localZone();
+  const { limits } = run.chain;
+  const [low, high] = expectedActions(run.chain);
+  const groups = groupLimits(run.chain);
+  const reviewModels = Object.entries(run.scope.reviewModels ?? {});
   return (
     <div className="task-scope">
-      {heading && <h3>Ready to start</h3>}
-      <dl>
-        <dt>Conversation</dt>
-        <dd>
+      <Facts>
+        <Fact label="Conversation">
           {run.scope.conversationTitle ||
             session?.title ||
             (run.scope.sessionId
               ? "Saved conversation"
               : "No conversation steps")}
-        </dd>
-        <dt>Project</dt>
-        <dd>
+        </Fact>
+        <Fact label="Project">
           {run.scope.projectName || session?.workspaceName || "No project"}
-        </dd>
-        <dt>Folder</dt>
-        <dd>{run.scope.runtimeRoot || "Automation files and results"}</dd>
-        {access && (
-          <>
-            <dt>Command access</dt>
-            <dd>{access}</dd>
-          </>
-        )}
+        </Fact>
+        <Fact label="Folder">
+          {run.scope.runtimeRoot || "Automation files and results"}
+        </Fact>
+        {access && <Fact label="Command access">{access}</Fact>}
         {!!inputs.length && (
-          <>
-            <dt>Named inputs</dt>
-            <dd
+          <Fact label="Named inputs">
+            <div
               className="max-h-32 overflow-auto whitespace-pre-wrap"
               tabIndex={0}
             >
@@ -132,161 +129,126 @@ export default function ScopePreview({
                   {typeof value === "string" ? value : JSON.stringify(value)}
                 </div>
               ))}
-            </dd>
-          </>
+            </div>
+          </Fact>
         )}
         {!!files.length && (
-          <>
-            <dt>Input files</dt>
-            <dd>
-              {files.map((file) => (
-                <div key={file}>
-                  <strong>{fileName(file)}</strong>
-                  <br />
-                  {file}
-                </div>
-              ))}
-            </dd>
-          </>
+          <Fact label="Input files">
+            {files.map((file) => (
+              <div key={file}>
+                <strong>{fileName(file)}</strong>
+                <br />
+                {file}
+              </div>
+            ))}
+          </Fact>
         )}
         {hasReview && (
-          <>
-            <dt>Workflows</dt>
-            <dd>
-              {Object.values(run.scope.profiles)
-                .map((profile) => profile.profileName)
-                .join(", ") || "None"}
-            </dd>
-          </>
+          <Fact label="Workflows">
+            {Object.values(run.scope.profiles)
+              .map((profile) => profile.profileName)
+              .join(", ") || "None"}
+          </Fact>
         )}
         {!!run.scope.connectionId && (
-          <>
-            <dt>Assistant connection</dt>
-            <dd>
-              {connections.find((c) => c.id === run.scope.connectionId)
-                ?.label || run.scope.connectionId}
-            </dd>
-          </>
+          <Fact label="Assistant connection">
+            {connections.find((c) => c.id === run.scope.connectionId)?.label ||
+              run.scope.connectionId}
+          </Fact>
         )}
         {steps
           .filter((step) => step.kind === "workspace" && step.model)
           .map((step) => (
-            <Fragment key={step.id}>
-              <dt>{step.label} model</dt>
-              <dd>{step.kind === "workspace" && step.model}</dd>
-            </Fragment>
+            <Fact key={step.id} label={`${step.label} model`}>
+              {step.kind === "workspace" && step.model}
+            </Fact>
           ))}
         {!!outputs.length && (
-          <>
-            <dt>Expected output</dt>
-            <dd>{outputs.join(" · ")}</dd>
-          </>
+          <Fact label="Expected output">{outputs.join(" · ")}</Fact>
         )}
         {repeat && (
-          <>
-            <dt>Repeats</dt>
-            <dd>
-              {describeTrigger(
-                trigger as unknown as Trigger,
-                run.scope.projectName || session?.workspaceName,
-              )}
-            </dd>
-          </>
+          <Fact label="Repeats">
+            {describeTrigger(
+              trigger as unknown as Trigger,
+              run.scope.projectName || session?.workspaceName,
+            )}
+          </Fact>
         )}
         {run.inputs.__afterFailure === "continue" && (
-          <>
-            <dt>If a run fails</dt>
-            <dd>The next run starts anyway</dd>
-          </>
+          <Fact label="If a run fails">The next run starts anyway</Fact>
         )}
-        <dt>Limits</dt>
-        <dd>
-          {run.chain.limits.maxActions} actions ·{" "}
-          {run.chain.limits.actionTimeoutSecs / 60} minutes per action ·{" "}
-          {run.chain.limits.deadlineHours} hour deadline
-        </dd>
-      </dl>
-      <ChainPreview chain={run.chain} />
+        {trigger?.kind === "event" && object(trigger.on) ? (
+          <Fact label="Runs">
+            {eventDescription(
+              trigger.on as unknown as EventMatch,
+              run.scope.projectName || session?.workspaceName,
+            )}
+          </Fact>
+        ) : (
+          trigger?.kind !== "now" && (
+            <Fact label="Next run">
+              {scheduledTime(run.dueAt, timezone)}
+              {timezone !== localZone() &&
+                ` · ${zoneLabel(timezone, run.dueAt ?? undefined)}`}
+            </Fact>
+          )
+        )}
+        <Fact label="Expected actions">
+          {low === high ? low : `${low}–${high}`}
+        </Fact>
+        {limitFacts({
+          maxActions: limits.maxActions,
+          deadlineHours: limits.deadlineHours,
+          maxApiCostCents: limits.maxApiCostCents,
+          actionTimeoutSeconds:
+            limits.actionTimeoutSecs === USUAL_ACTION_SECONDS
+              ? undefined
+              : limits.actionTimeoutSecs,
+        }).map(([label, value]) => (
+          <Fact key={label} label={label}>
+            {value}
+          </Fact>
+        ))}
+      </Facts>
+      {actionLimitWarnings(run.chain).map((warning) => (
+        <Notice key={warning} tone="warning" variant="inline">
+          {warning}
+        </Notice>
+      ))}
       {Object.keys(run.scope.profiles).map((id) => (
         <ReviewEstimate key={id} profile={id} taskId={run.id} />
       ))}
-      {Object.entries(run.scope.reviewModels ?? {}).map(([id, entries]) => (
-        <div key={id}>
-          <h4>
-            {run.scope.profiles[id]?.profileName || "Review"} · Models and
-            connections
-          </h4>
-          <ul>
-            {entries.map((entry, i) => (
-              <li key={i}>
-                {entry.step_labels.join(", ") || entry.label}:{" "}
-                {reviewConnectionLabel(entry.provider, entry.transport)} ·{" "}
-                {entry.model.mode === "pinned"
-                  ? entry.model.model
-                  : "Automatic at launch"}
-                {entry.note ? ` · ${entry.note}` : ""}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {hasReview && (
-        <p className="task-muted">
-          Reviews use this automation’s saved workflows and model settings, with
-          the account signed in at run time.
-        </p>
+      {(groups.length > 0 || reviewModels.length > 0) && (
+        <Fold title="Models and group limits" className="mt-3">
+          {groups.map(({ id, label, limits: group }) => (
+            <p key={id}>
+              {label}: up to {plural(group.maxActions, "action")} ·{" "}
+              {plural(group.deadlineHours, "hour")} from the group’s start ·{" "}
+              {plural(group.actionTimeoutSecs / 60, "minute")} per action
+              {group.maxApiCostCents != null
+                ? ` · ${allowanceText(group.maxApiCostCents)} API allowance`
+                : ""}
+            </p>
+          ))}
+          {reviewModels.map(([id, entries]) => (
+            <div key={id}>
+              <h4>{run.scope.profiles[id]?.profileName || "Review"}</h4>
+              <ul>
+                {entries.map((entry, i) => (
+                  <li key={i}>
+                    {entry.step_labels.join(", ") || entry.label}:{" "}
+                    {reviewConnectionLabel(entry.provider, entry.transport)} ·{" "}
+                    {entry.model.mode === "pinned"
+                      ? entry.model.model
+                      : "Automatic at launch"}
+                    {entry.note ? ` · ${entry.note}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </Fold>
       )}
-      <section aria-label="Where and when this runs" className="task-readiness">
-        <h4>Runs on this computer</h4>
-        <p>Keep this computer awake and connected while the automation runs.</p>
-        <p>
-          Background mode:{" "}
-          <strong>
-            {background === null ? "Couldn't check" : background ? "On" : "Off"}
-          </strong>
-          .{" "}
-          {background
-            ? "You can close the window. Keep Pipeline running in the tray."
-            : "Keep the Pipeline window open."}
-        </p>
-        {background !== true && onBackgroundSetup && (
-          <Button size="sm" onClick={onBackgroundSetup}>
-            Set up background running
-          </Button>
-        )}
-        {trigger?.kind === "event" && object(trigger.on) ? (
-          <>
-            <p>
-              <strong>Runs:</strong>{" "}
-              {eventDescription(
-                trigger.on as unknown as EventMatch,
-                run.scope.projectName || session?.workspaceName,
-              )}
-            </p>
-            <p className="task-muted">
-              Runs never overlap. Each run starts a separate conversation.
-            </p>
-          </>
-        ) : trigger?.kind === "now" ? (
-          <p>
-            Starts when you choose{" "}
-            <strong>{heading ? "Start" : "Start automation"}</strong>.
-          </p>
-        ) : (
-          <>
-            <p>
-              <strong>Next run</strong> {scheduledTime(run.dueAt, timezone)} ·{" "}
-              {zoneLabel(timezone, run.dueAt ?? undefined)}
-            </p>
-            {repeat && (
-              <p className="task-muted">
-                Missed runs combine into one when Pipeline resumes. Runs never
-                overlap. Each scheduled run starts a separate conversation.
-              </p>
-            )}
-          </>
-        )}
-      </section>
     </div>
   );
 }

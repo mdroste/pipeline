@@ -16,7 +16,7 @@
     background: transparent;
     color: var(--ui-text);
     font-size: var(--ui-text-label);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
     line-height: 1.25rem;
     vertical-align: middle;
   }
@@ -45,7 +45,12 @@
     width: var(--ui-control-height-sm);
     height: var(--ui-control-height-sm);
   }
+  button:where(.ui-icon-button--xs) {
+    width: var(--ui-control-height-xs);
+    height: var(--ui-control-height-xs);
+  }
   button:where(.ui-icon-button:hover:not(:disabled)),
+  button:where(.ui-icon-button--pressed),
   button:where(.ui-icon-button[aria-expanded="true"]) {
     background-color: var(--ui-sunken);
     color: var(--ui-text);
@@ -60,6 +65,29 @@
         calc((var(--ui-control-height-sm) - 1.25rem - 2px) / 2)
       )
       0.625rem;
+  }
+  /* size="xs", 24px with a 12px label: only for the toolbars of panes where
+     people read or edit (PaneToolbar). Every other small control is "sm". */
+  .ui-button--xs {
+    gap: var(--ui-space-1);
+    min-height: var(--ui-control-height-xs);
+    padding: 0 var(--ui-space-1-5);
+    font-size: var(--ui-text-meta);
+    line-height: var(--ui-leading-snug);
+    white-space: nowrap;
+  }
+  /* The control sizes the icon directly inside it: 16px, and 14px in a small
+     one. An icon with keepSize stays as it is drawn (ui/icons.tsx). */
+  .ui-button > svg:where(:not([data-keep-size])),
+  .ui-icon-button > svg:where(:not([data-keep-size])) {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+  }
+  :is(.ui-button--sm, .ui-button--xs, .ui-icon-button--sm, .ui-icon-button--xs)
+    > svg:where(:not([data-keep-size])) {
+    width: 0.875rem;
+    height: 0.875rem;
   }
   /* Row actions (ui/Button align="start" block): a full-width button whose
      label starts at the left, such as a list of export choices. */
@@ -101,6 +129,12 @@
   .ui-button--quiet:hover:not(:disabled) {
     color: var(--ui-text);
   }
+  /* The on state of a button that stays on (the pressed prop). */
+  .ui-button--pressed,
+  .ui-button--pressed:hover:not(:disabled) {
+    color: var(--ui-text);
+    background: var(--ui-sunken);
+  }
   .ui-button:disabled,
   .ui-input:disabled {
     opacity: 0.45;
@@ -118,6 +152,17 @@
     font-size: var(--ui-text-label);
     line-height: 1.25rem;
   }
+  /* The heights of ui-button--sm and --xs, beside them in a pane's toolbar. */
+  .ui-input--sm {
+    min-height: var(--ui-control-height-sm);
+    padding: 0 var(--ui-space-2);
+  }
+  .ui-input--xs {
+    min-height: var(--ui-control-height-xs);
+    padding: 0 var(--ui-space-1-5);
+    font-size: var(--ui-text-meta);
+    line-height: var(--ui-leading-snug);
+  }
   textarea.ui-input {
     line-height: 1.6;
     resize: vertical;
@@ -125,18 +170,15 @@
   .ui-input[aria-invalid="true"] {
     border-color: var(--ui-danger);
   }
-  /* ui/TextField: the control fills its field and sits under its label.
-     Zero-specificity parts let a caller's utilities change either. */
+  /* ui/TextField: the control fills its field. ui/Field (layout.css) spaces
+     it from its label. */
   .ui-field-control {
     width: 100%;
-  }
-  :where(.ui-field-label) + .ui-field-control {
-    margin-top: var(--ui-space-1);
   }
   .ui-field-label {
     display: block;
     font-size: var(--ui-text-label);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
     color: var(--ui-text);
   }
   .ui-field-help,
@@ -188,7 +230,7 @@
   }
   .ui-notice-title,
   .ui-banner-title {
-    font-weight: 600;
+    font-weight: var(--ui-weight-semibold);
   }
   .ui-notice-actions,
   .ui-banner-actions {
@@ -200,6 +242,19 @@
   :is(.ui-notice-frame, .ui-banner) .ui-dismiss {
     margin: -0.25rem -0.25rem -0.25rem 0;
     color: inherit;
+  }
+  /* Notice variant="inline": the tone's color on plain text, no box, with the
+     action right after the message. */
+  .ui-notice--inline {
+    align-items: baseline;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: none;
+    line-height: var(--ui-leading-normal);
+  }
+  .ui-notice--inline > .ui-notice-body {
+    flex: 0 1 auto;
   }
   /* The one bar above page content: full width, page gutter, no card. */
   .ui-banner {
@@ -236,9 +291,35 @@
     border-radius: 999px;
     padding: 0.0625rem 0.5rem;
     font-size: var(--ui-text-meta);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
     line-height: 1rem;
     white-space: nowrap;
+  }
+  /* Tag with pressed: a chip that turns one choice on and off. */
+  .ui-tag--toggle {
+    min-height: var(--ui-control-height-sm);
+    padding: 0 var(--ui-space-2-5);
+    border: 1px solid var(--ui-border-strong);
+    color: var(--ui-muted);
+    background: var(--ui-surface);
+    font-size: var(--ui-text-label);
+    transition:
+      background-color 0.15s,
+      border-color 0.15s,
+      color 0.15s;
+  }
+  .ui-tag--toggle:hover:not(:disabled) {
+    border-color: var(--ui-muted);
+  }
+  .ui-tag--toggle[aria-pressed="true"],
+  .ui-tag--toggle[aria-pressed="true"]:hover:not(:disabled) {
+    border-color: var(--ui-selection-indicator);
+    color: var(--ui-selection);
+    background: var(--ui-selection-soft);
+  }
+  .ui-tag--toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
   /* The one small label above a group of rows or fields, in sentence case. */
   .ui-section-label {
@@ -264,6 +345,15 @@
     font-size: var(--ui-text-label);
     font-weight: var(--ui-weight-medium);
   }
+  .ui-segmented--xs {
+    padding: 1px;
+  }
+  .ui-segmented--xs > button {
+    min-height: var(--ui-control-height-xs);
+    padding: 0 var(--ui-space-1-5);
+    font-size: var(--ui-text-meta);
+    line-height: var(--ui-leading-snug);
+  }
   .ui-segmented > button:hover:not(:disabled) {
     color: var(--ui-text);
   }
@@ -272,12 +362,15 @@
      2. A choice inside a control: a raised chip, here and on
         .ui-page-tabs filters. The weight stays the same; only the chip and
         its shadow mark the choice, so the row never changes width.
-     3. A selected row in a list: .ui-selected. A bordered card or chip
-        chosen from a group without a track takes the same fill with the
-        indicator as its border (border-selection-indicator
-        bg-selection-soft).
-     Nothing draws an underline, an inverse (black) fill or an accent fill
-     for selection; inverse belongs to the on state of .ui-toggle. */
+     3. The current row of a list or table: .ui-row, a soft fill and a bar
+        at its left edge. .ui-selected draws the same where a class says
+        which row it is. A bordered card or chip chosen from a group without
+        a track takes the same fill with the indicator as its border
+        (border-selection-indicator bg-selection-soft).
+     A button that stays on (Button and IconButton with pressed) takes the
+     soft fill of the control under the pointer.
+     Nothing draws an inverse (black) fill or an accent fill for selection;
+     inverse belongs to the on state of .ui-toggle. */
   .ui-segmented
     > button:is(
       [aria-checked="true"],
@@ -301,10 +394,11 @@
     opacity: 0.45;
   }
   /* Tab rows mark the current tab with a soft fill, the same fill as the
-     sidebar's current page (--nav-active). Use .ui-tabs for a row of plain
+     sidebar's current page (--ui-active). Use .ui-tabs for a row of plain
      tab buttons, or .ui-tab on each tab in a row that holds other controls.
-     Every tab keeps one weight, so choosing a tab never shifts the row, and
-     no tab row draws an underline. */
+     Every tab keeps one weight, so choosing a tab never shifts the row. The
+     tabs of one open document (Tabs variant="underline") are the only ones
+     that draw an underline. */
   .ui-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -323,7 +417,7 @@
     border-radius: var(--ui-radius-sm);
     color: var(--ui-muted);
     font-size: var(--ui-text-label);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
     white-space: nowrap;
     transition:
       background-color 0.15s,
@@ -346,6 +440,29 @@
   ) {
     color: var(--ui-selection);
     background: var(--ui-border);
+  }
+  .ui-tab-count {
+    margin-left: var(--ui-space-1-5);
+    border-radius: var(--ui-radius-xs);
+    padding-inline: var(--ui-space-1-5);
+    background: var(--ui-sunken);
+    font-size: var(--ui-text-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-tabs--underline {
+    flex-wrap: nowrap;
+    padding-block: 0;
+    border-bottom: 0;
+    overflow-x: auto;
+  }
+  .ui-tabs--underline > button {
+    min-height: 2.6rem;
+    border-radius: 0;
+  }
+  .ui-tabs--underline > button[aria-selected="true"] {
+    color: var(--ui-text);
+    background: transparent;
+    box-shadow: inset 0 -2px var(--ui-text);
   }
   .ui-toggle {
     display: inline-flex;
@@ -447,6 +564,45 @@
   .ui-pane-toolbar > button {
     flex-shrink: 0;
   }
+  /* PaneToolbar plain. The button rules have no weight beyond the bar's one
+     class, so a utility on a button wins. */
+  .ui-pane-toolbar--plain {
+    color: var(--ui-muted);
+    font-size: var(--ui-text-meta);
+  }
+  .ui-pane-toolbar--plain
+    :where(button:not(.ui-button, .ui-icon-button, .ui-select-trigger)) {
+    min-height: var(--ui-control-height-sm);
+    border-radius: var(--ui-radius-sm);
+    padding: var(--ui-space-0-5) var(--ui-space-2);
+  }
+  .ui-pane-toolbar--plain
+    :where(
+      button:not(.ui-button, .ui-icon-button, .ui-select-trigger):is(
+          :hover:not(:disabled),
+          [aria-pressed="true"]
+        )
+    ) {
+    color: var(--ui-text);
+    background: var(--ui-sunken);
+  }
+  .ui-pane-toolbar--plain
+    :where(
+      button:not(.ui-button, .ui-icon-button, .ui-select-trigger):disabled
+    ) {
+    opacity: 0.4;
+  }
+  .ui-pane-toolbar--plain .ui-check {
+    align-items: center;
+    gap: var(--ui-space-1);
+    font-size: inherit;
+  }
+  .ui-pane-toolbar--plain .ui-check-input {
+    margin: 0;
+  }
+  .ui-pane-toolbar--plain .ui-choice-label {
+    color: inherit;
+  }
   .ui-overlay-frame {
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-radius-md);
@@ -520,7 +676,7 @@
   }
   .ui-dialog-title {
     font-size: var(--ui-text-title);
-    font-weight: 600;
+    font-weight: var(--ui-weight-semibold);
     line-height: 1.5rem;
     overflow-wrap: anywhere;
   }
@@ -557,6 +713,36 @@
     top: var(--ui-space-3);
     right: var(--ui-space-3);
   }
+  /* A row of a list or table that can be the current one. The row says so
+     itself with aria-current, aria-selected or, where a control inside it
+     carries the ARIA state, data-selected. WebKit draws no shadow on a table
+     row, so there the first cell carries the bar. */
+  .ui-row:hover {
+    background: var(--ui-sunken);
+  }
+  .ui-row:is(
+    [aria-current]:not([aria-current="false"]),
+    [aria-selected="true"],
+    [data-selected]:not([data-selected="false"])
+  ) {
+    background: var(--ui-selection-soft);
+    box-shadow: var(--ui-selection-bar);
+  }
+  tr.ui-row:is(
+      [aria-current]:not([aria-current="false"]),
+      [aria-selected="true"],
+      [data-selected]:not([data-selected="false"])
+    ) {
+    box-shadow: none;
+  }
+  tr.ui-row:is(
+      [aria-current]:not([aria-current="false"]),
+      [aria-selected="true"],
+      [data-selected]:not([data-selected="false"])
+    )
+    > :first-child {
+    box-shadow: var(--ui-selection-bar);
+  }
   .ui-status {
     display: inline-flex;
     align-items: center;
@@ -572,6 +758,33 @@
     flex-shrink: 0;
     border-radius: 50%;
     background: currentColor;
+  }
+  .ui-status-dot--live {
+    animation: ui-status-live 1.2s ease-in-out infinite;
+  }
+  /* ui/WorkStatus size="row": a 16px box with one sign in it. */
+  .ui-status-sign {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+  .ui-status-dot--row {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin: var(--ui-space-1);
+  }
+  .ui-status-ring {
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor;
+    border-radius: 50%;
+  }
+  .ui-status-ring--waiting {
+    border: 1.5px dashed var(--ui-border-strong);
   }
   .ui-status--running {
     color: var(--ui-running);
@@ -635,15 +848,15 @@
 [data-review-issue][aria-current="location"] {
   outline: 2px solid var(--ui-selection-indicator);
   outline-offset: 2px;
-  box-shadow: inset 3px 0 var(--ui-selection-indicator);
+  box-shadow: var(--ui-selection-bar);
 }
 /* The selected row in a list: a soft fill and an inset bar. */
 .ui-selected {
   color: var(--ui-selection);
   background: var(--ui-selection-soft);
   border-color: var(--ui-selection-indicator);
-  box-shadow: inset 3px 0 var(--ui-selection-indicator);
-  font-weight: 600;
+  box-shadow: var(--ui-selection-bar);
+  font-weight: var(--ui-weight-semibold);
 }
 
 /* The one focus ring. Every control, link and focusable element gets it with
@@ -683,4 +896,10 @@
 }
 dialog.ui-overlay-frame::backdrop {
   background: var(--ui-scrim);
+}
+
+@keyframes ui-status-live {
+  50% {
+    opacity: 0.35;
+  }
 }

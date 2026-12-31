@@ -84,7 +84,7 @@ const open = (messageId: string) =>
     />,
   );
 
-it("opens a search result's conversation at its message, seeking directly to that page", async () => {
+it("opens a search result’s conversation at its message, seeking directly to that page", async () => {
   open("settled");
   const message = await screen.findByText("Cluster by firm.");
   const article = message.closest("article")!;

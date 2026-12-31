@@ -13,76 +13,6 @@
   display: none;
 }
 
-.help-sidebar {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: var(--help-nav-width);
-  min-height: 0;
-  padding: var(--ui-space-4) var(--ui-space-2) var(--ui-space-2);
-  border-right: 1px solid var(--ui-border);
-  background: var(--ui-sunken);
-}
-.help-sidebar-title {
-  margin: 0 var(--ui-space-2) var(--ui-space-3);
-  font-size: var(--ui-text-title);
-  font-weight: var(--ui-weight-semibold);
-  letter-spacing: var(--ui-tracking-title);
-}
-.help-search {
-  position: relative;
-  flex-shrink: 0;
-  margin-bottom: var(--ui-space-3);
-}
-.help-search input {
-  width: 100%;
-  padding-left: var(--ui-space-8);
-  font-size: var(--ui-text-label);
-}
-.help-search-icon {
-  position: absolute;
-  top: 50%;
-  left: 0.625rem;
-  width: 1rem;
-  height: 1rem;
-  color: var(--ui-muted);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-.help-sidebar nav {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--ui-space-0-5);
-  overflow-y: auto;
-}
-.help-nav-gap {
-  flex: none;
-  height: var(--ui-space-3);
-}
-.help-nav-item {
-  flex: none;
-  width: 100%;
-  min-height: 2.125rem;
-  padding: var(--ui-space-1-5) var(--ui-space-2);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-  font-weight: var(--ui-weight-medium);
-  text-align: left;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-.help-nav-item:hover {
-  color: var(--ui-text);
-}
-.help-nav-item[aria-current] {
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-1);
-  color: var(--ui-text);
-}
 .help-footer {
   display: flex;
   flex-direction: column;
@@ -93,7 +23,7 @@
 }
 .help-footer .help-link {
   color: var(--ui-muted);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   text-decoration: none;
 }
 .help-footer .help-link:hover {
@@ -167,11 +97,6 @@
 .help-link:hover {
   text-decoration-color: currentColor;
 }
-.help-link-error {
-  display: block;
-  color: var(--ui-danger);
-  font-size: var(--ui-text-meta);
-}
 .help-code {
   font-family: var(--ui-font-mono);
   font-size: 0.9em;
@@ -233,12 +158,8 @@
 
 /* Words that match the search. */
 ::highlight(help-search) {
-  background-color: #fde68a;
-  color: #1c1917;
-}
-.dark ::highlight(help-search) {
-  background-color: rgb(252 211 77 / 0.32);
-  color: #fafaf9;
+  background-color: var(--ui-find);
+  color: var(--ui-text);
 }
 
 @container help-pane (max-width: 36rem) {
@@ -255,23 +176,7 @@
   .help-page {
     flex-direction: column;
   }
-  .help-sidebar {
-    /* ResizeHandle sets a width inline; a minimum still wins. */
-    min-width: 100%;
-    border-right: 0;
-    border-bottom: 1px solid var(--ui-border);
-  }
-  .help-sidebar-title,
-  .help-sidebar [role="separator"],
-  .help-nav-gap,
   .help-footer {
     display: none;
-  }
-  .help-sidebar nav {
-    flex: none;
-    flex-flow: row wrap;
-  }
-  .help-nav-item {
-    width: auto;
   }
 }

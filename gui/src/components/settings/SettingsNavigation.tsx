@@ -1,8 +1,13 @@
 import type { ReactNode } from "react";
+import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
-import ResizeHandle from "../ResizeHandle";
-import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
+import SectionSidebar from "../SectionSidebar";
 import { type Section, SECTION_INFO, SECTION_ORDER } from "./navigation";
+
+const SECTIONS = [
+  SECTION_ORDER.map((id) => ({ id, title: SECTION_INFO[id].title })),
+];
+
 export function SettingsNavigation({
   section,
   query,
@@ -20,70 +25,32 @@ export function SettingsNavigation({
   handleClose: () => void;
   status: ReactNode;
 }) {
-  const [navWidth, setNavWidth] = usePersistentPanelWidth(
-    "pipeline.ui.settingsNavWidth",
-    224,
-    192,
-    320,
-  );
   return (
-    <div style={{ width: navWidth }} className="settings-sidebar">
-      <h2 className="settings-sidebar-title">Settings</h2>
-      <div className="settings-search-bar">
-        <div className="settings-search-field">
-          <Icon name="search" className="settings-search-icon" />
-          <label className="sr-only" htmlFor="settings-search">
-            Search settings
-          </label>
-          <input
-            id="settings-search"
-            className="ui-input"
-            type="search"
-            value={query}
-            placeholder="Search settings…"
-            onChange={(e) => onQueryChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") onQueryChange("");
-            }}
-          />
-        </div>
-      </div>
-      <nav aria-label="Settings categories">
-        {SECTION_ORDER.map((id) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => selectSection(id)}
-            aria-current={section === id ? "page" : undefined}
-            aria-label={SECTION_INFO[id].title}
-            className={`settings-nav-item ${section === id ? "is-active" : ""}`}
-          >
-            <span className="min-w-0 font-medium">
-              {SECTION_INFO[id].title}
-            </span>
-          </button>
-        ))}
-      </nav>
-      <div className="settings-save-status" aria-live="polite">
-        {status}
-      </div>
-      {showBack && (
-        <button
-          onClick={handleClose}
-          className="flex items-center gap-2 px-2.5 py-2 text-sm text-ink-muted hover:text-ink transition-colors"
-        >
-          <Icon name="arrow-left" className="w-4 h-4" />
-          {typeof showBack === "string" ? showBack : "Back"}
-        </button>
-      )}
-      <ResizeHandle
-        currentWidth={navWidth}
-        defaultWidth={224}
-        label="Resize settings navigation"
-        min={192}
-        max={320}
-        onResize={setNavWidth}
-      />
-    </div>
+    <SectionSidebar
+      title="Settings"
+      searchLabel="Search settings"
+      searchId="settings-search"
+      query={query}
+      onQueryChange={onQueryChange}
+      navLabel="Settings categories"
+      groups={SECTIONS}
+      current={section}
+      onSelect={selectSection}
+      widthKey="pipeline.ui.settingsNavWidth"
+      resizeLabel="Resize settings navigation"
+      footer={
+        <>
+          <div className="settings-save-status" aria-live="polite">
+            {status}
+          </div>
+          {showBack && (
+            <Button variant="quiet" align="start" block onClick={handleClose}>
+              <Icon size="md" name="arrow-left" />
+              {typeof showBack === "string" ? showBack : "Back"}
+            </Button>
+          )}
+        </>
+      }
+    />
   );
 }

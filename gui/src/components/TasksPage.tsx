@@ -29,11 +29,15 @@ import NewAutomation from "./tasks/NewAutomation";
 import Detail from "./tasks/Detail";
 import ScheduleCard from "./tasks/ScheduleCard";
 import AutomationRows from "./tasks/AutomationRows";
-import { confirmDelete } from "./tasks/shared";
+import RepairNotice, { type StorageIssue } from "./tasks/RepairNotice";
+import { controlAutomation, type RowControl } from "./tasks/rowActions";
+import { KEEP_RUNNING } from "./tasks/KeepRunning";
+import { confirmDelete, confirmStop } from "./tasks/shared";
 import PageHeader from "../ui/PageHeader";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
+import Tabs from "../ui/Tabs";
 import AutomationFilters from "./tasks/AutomationFilters";
 import Skeleton from "../ui/Skeleton";
 import {
@@ -50,7 +54,6 @@ import useRouteSnapshot from "../hooks/useRouteSnapshot";
 import { router, type AutomationView } from "../lib/router";
 import { useNavRailSlot } from "./nav-rail/navRailSlot";
 import "./TasksPage.css";
-import ReportIssueLink from "./ReportIssueLink";
 import ClaudeSignInWarning from "./ClaudeSignInWarning";
 import type { DepsReport } from "../lib/settingsTypes";
 const MissionDetail = lazy(() => import("./research-missions/Detail"));
@@ -98,7 +101,6 @@ export default function TasksPage({
   const investigationId = route.page === "tasks" ? route.investigationId : null;
   const { filters, queried, changeFilters } = useAutomationFilters();
   const projects = useProjectNames();
-  const backgroundTrigger = useRef<HTMLButtonElement>(null);
   const filtered = Object.values(filters).some(Boolean);
   const queriedFiltered = Object.values(queried).some(Boolean);
   const updateFilter = (key: keyof Filters, value: string) => {
@@ -180,9 +182,7 @@ export default function TasksPage({
     handleDirtyChange(false);
     return true;
   };
-  const [issues, setIssues] = useState<
-    { kind: string; id: string; diagnostic: string }[]
-  >([]);
+  const [issues, setIssues] = useState<StorageIssue[]>([]);
   // Errors from coordinator events and actions stay until dismissed. A refresh
   // reports only its own reads, so it must not erase them.
   const [error, setError] = useState("");
@@ -425,7 +425,7 @@ export default function TasksPage({
   };
   const closeDetail = () => {
     const row = contentRef.current?.querySelector<HTMLButtonElement>(
-      ".task-list-row.is-selected",
+      ".ui-list-row[data-selected]",
     );
     selectedRef.current = null;
     setPane(null);
@@ -443,6 +443,14 @@ export default function TasksPage({
     }
     const current = selectedRef.current;
     if (current?.kind === ref.kind && current.id === ref.id) closeDetail();
+    await refresh();
+  };
+  /** For an action whose pane may not be open to say why it failed. */
+  const attempt = (action: Promise<unknown>) =>
+    void action.catch((e) => setError(workbenchErrorMessage(e)));
+  const control = async (run: AutomationSummary, action: RowControl) => {
+    if (action === "stop" && !(await confirmStop(run.name))) return;
+    await controlAutomation(run, action);
     await refresh();
   };
   const openDetail = async (request: RunRequest, keyboard = false) => {
@@ -532,7 +540,7 @@ export default function TasksPage({
       />
     );
   return (
-    <main className="ui-page ui-page--index tasks-page">
+    <main className="ui-page ui-page--split tasks-page">
       {!creating && (
         <PageHeader
           variant="compact"
@@ -551,10 +559,7 @@ export default function TasksPage({
                 <Icon name="plus" />
                 New automation
               </Button>
-              <WorkspaceMenu
-                label="Automation options"
-                triggerRef={backgroundTrigger}
-              >
+              <WorkspaceMenu label="Automation options">
                 <MenuItem
                   checked={background === true}
                   disabled={background === null}
@@ -565,7 +570,7 @@ export default function TasksPage({
                       .catch((e) => setError(workbenchErrorMessage(e)))
                   }
                 >
-                  Keep running when the window closes
+                  {KEEP_RUNNING}
                 </MenuItem>
                 {view !== "scheduled" && (
                   <MenuItem
@@ -587,19 +592,19 @@ export default function TasksPage({
         />
       )}
       {!creating && (!schedulesPage || showFilters) && (
-        <div className="ui-page-toolbar task-collection-filters">
+        <div className="ui-page-toolbar">
           {!schedulesPage && (
-            <div
-              className="ui-page-tabs"
-              role="tablist"
-              aria-label="Automations view"
-            >
-              {views.map((v) => (
-                <button {...tabList.tabProps(v)} key={v}>
-                  {v.charAt(0).toUpperCase() + v.slice(1)}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              label="Automations view"
+              // The toolbar draws the hairline.
+              className="border-b-0 py-0"
+              list={tabList}
+              value={view}
+              tabs={[
+                { value: "active", label: "Active" },
+                { value: "history", label: "History" },
+              ]}
+            />
           )}
           {showFilters && (
             <AutomationFilters
@@ -623,42 +628,28 @@ export default function TasksPage({
           }
         />
       )}
-      {issues?.length > 0 && (
-        <Notice
-          tone="warning"
-          title={`Automation records needing repair (${issues.length})`}
-        >
-          <details className="task-disclosure">
-            <summary>Show records</summary>
-            <ul>
-              {issues.map((issue) => (
-                <li key={issue.kind + issue.id}>
-                  {issue.kind} {issue.id} · {issue.diagnostic}
-                </li>
-              ))}
-            </ul>
-          </details>
-        </Notice>
-      )}
-      {refreshError && (
-        <Notice
-          tone="error"
-          role="alert"
-          title="Couldn't refresh automations."
-          action={
-            <Button size="sm" onClick={() => void refresh()}>
-              Retry
-            </Button>
-          }
-        >
-          {refreshError} <ReportIssueLink />
-        </Notice>
-      )}
-      {error && (
-        <Notice tone="error" role="alert" onDismiss={() => setError("")}>
-          {error} <ReportIssueLink />
-        </Notice>
-      )}
+      <div className="grid gap-3">
+        <RepairNotice issues={issues} />
+        {refreshError && (
+          <Notice
+            tone="error"
+            role="alert"
+            title="Couldn’t refresh automations."
+            action={
+              <Button size="sm" onClick={() => void refresh()}>
+                Retry
+              </Button>
+            }
+          >
+            {refreshError}
+          </Notice>
+        )}
+        {error && (
+          <Notice tone="error" role="alert" onDismiss={() => setError("")}>
+            {error}
+          </Notice>
+        )}
+      </div>
       {creating ? (
         <NewAutomation
           key={`${entryRequest}:${creationRequest}:${initialSessionId ?? ""}:${initialAutomatePath ?? ""}`}
@@ -693,11 +684,8 @@ export default function TasksPage({
               .filter((id) => id !== view)
               .map((id) => <div key={id} {...tabList.panelProps(id)} hidden />)}
           <div {...(schedulesPage ? {} : tabList.panelProps(view))}>
-            <div
-              ref={contentRef}
-              className={`tasks-content ${pane ? "tasks-content--split" : ""}`}
-            >
-              <section className="task-list">
+            <div ref={contentRef} className={pane ? "ui-split" : undefined}>
+              <section className="ui-list">
                 {loading ? (
                   <Skeleton label="Loading automations…" lines={4} />
                 ) : view === "scheduled" ? (
@@ -725,7 +713,7 @@ export default function TasksPage({
                 ) : runs.length || offset > 0 ? (
                   <>
                     {!runs.length && (
-                      <p className="task-muted">No more automations.</p>
+                      <EmptyState compact title="No more automations." />
                     )}
                     <AutomationRows
                       runs={runs}
@@ -736,15 +724,16 @@ export default function TasksPage({
                           : (pending?.request ?? null)
                       }
                       onOpen={(run, keyboard) => void openDetail(run, keyboard)}
-                      onDelete={(run) =>
-                        void remove(run, run.name).catch((e) =>
-                          setError(workbenchErrorMessage(e)),
-                        )
+                      onControl={(run, action) => attempt(control(run, action))}
+                      onConversation={
+                        onConversation &&
+                        ((id) => attempt(Promise.resolve(onConversation(id))))
                       }
+                      onDelete={(run) => attempt(remove(run, run.name))}
                     />
                     {(offset > 0 || runs.length >= 50) && (
-                      <div className="task-actions">
-                        <span className="task-muted">
+                      <div className="ui-actions">
+                        <span className="ui-muted">
                           {runs.length
                             ? `${offset + 1}–${offset + runs.length}`
                             : `After ${offset}`}{" "}
@@ -782,9 +771,7 @@ export default function TasksPage({
                         key={selected.run.id}
                         run={selected.run}
                         background={background}
-                        onBackgroundSetup={() => {
-                          backgroundTrigger.current?.click();
-                        }}
+                        onBackgroundSetup={enableBackground}
                         onUpdated={(run) => updateDetail({ kind: "task", run })}
                         onRunAgain={(run) => {
                           const current = selectedRef.current;
@@ -810,6 +797,8 @@ export default function TasksPage({
                       <MissionDetail
                         key={selected.run.id}
                         mission={selected.run}
+                        background={background}
+                        onBackgroundSetup={enableBackground}
                         onUpdated={(run) =>
                           updateDetail({ kind: "research", run })
                         }

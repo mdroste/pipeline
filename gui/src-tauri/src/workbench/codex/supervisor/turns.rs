@@ -6,7 +6,7 @@
 //! fetch item detail one turn at a time, only for turns the store does not
 //! already hold as terminal.
 
-use super::{NormalizedEvent, RequestError, DEFAULT_REQUEST_TIMEOUT};
+use super::{owed, NormalizedEvent, RequestError, DEFAULT_REQUEST_TIMEOUT};
 use crate::agent_runtime::codex::transport::FRAME_TOO_LARGE;
 use crate::workbench::codex::AppServerClient;
 use serde_json::{json, Value};
@@ -65,19 +65,25 @@ pub(super) async fn recent(
     list(client, thread_id, None, RECENT_STATUS_TURNS, "notLoaded").await
 }
 
-/// Projects native turns that are missing or still open in the store and
-/// returns the ids of those that are still running.
+/// Projects native turns that are missing or still open in the store, or that
+/// ended with items missing, and returns the ids of those still running.
 pub(super) async fn reconcile(
     client: &AppServerClient,
     epoch: u64,
     binding_id: &str,
     thread_id: &str,
 ) -> Result<Vec<String>, RequestError> {
-    let lookup = binding_id.to_string();
-    let projected =
-        crate::workbench::store::run_store(move |store| store.projected_turn_states(&lookup))
-            .await
-            .map_err(|error| RequestError::unavailable(error.message))?;
+    let lookup = (binding_id.to_string(), thread_id.to_string());
+    let (projected, incomplete) = crate::workbench::store::run_store(move |store| {
+        let (binding_id, thread_id) = lookup;
+        let mut projected = store.projected_turn_states(&binding_id)?;
+        let incomplete = owed::next(&store, &thread_id)?;
+        // Read back like a turn whose ending is not known yet.
+        projected.extend(incomplete.iter().map(|id| (id.clone(), false)));
+        Ok((projected, incomplete))
+    })
+    .await
+    .map_err(|error| RequestError::unavailable(error.message))?;
     let located = unreconciled(client, thread_id, &projected).await?;
     let mut running = Vec::new();
     // Commit oldest first. Only one full response can be resident here,
@@ -88,11 +94,23 @@ pub(super) async fn reconcile(
                 running.push(id.to_string());
             }
         }
+        let repaired = turn_id(&turn)
+            .filter(|id| {
+                is_terminal(turn_status(&turn)) && incomplete.iter().any(|owed| owed == id)
+            })
+            .map(str::to_string);
         let binding_id = binding_id.to_string();
         let thread_id = thread_id.to_string();
         async move {
             crate::workbench::store::run_store(move |store| {
-                project_turns(&store, &binding_id, &thread_id, epoch, &[turn])
+                let turns = std::slice::from_ref(&turn);
+                project_turns(&store, &binding_id, &thread_id, epoch, turns)?;
+                // Its ending is already projected, which hides its items.
+                if let Some(turn_id) = repaired {
+                    project_items(&store, &binding_id, &thread_id, epoch, &turn_id, &turn)?;
+                    owed::settle(&store, &thread_id, &turn_id)?;
+                }
+                Ok(())
             })
             .await
             .map_err(|error| RequestError::unavailable(error.message))
@@ -155,7 +173,8 @@ pub(super) async fn repair(
     let thread_id = thread_id.to_string();
     let turn_id = turn_id.to_string();
     crate::workbench::store::run_store(move |store| {
-        project_items(&store, &binding_id, &thread_id, epoch, &turn_id, &turn)
+        project_items(&store, &binding_id, &thread_id, epoch, &turn_id, &turn)?;
+        owed::settle(&store, &thread_id, &turn_id)
     })
     .await
     .map_err(|error| RequestError::unavailable(error.message))

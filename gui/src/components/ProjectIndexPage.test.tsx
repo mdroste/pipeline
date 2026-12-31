@@ -140,7 +140,7 @@ async function projectActions(
 it("renames from the menu using the revision shown in the dialog", async () => {
   const { user, update, choose } = await projectActions();
   expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull();
-  const dialog = await choose("Rename project…");
+  const dialog = await choose("Rename…");
   const field = within(dialog).getByRole("textbox", { name: "Project name" });
   expect(field).toHaveValue(project.name);
   await user.clear(field);
@@ -158,11 +158,11 @@ it("renames from the menu using the revision shown in the dialog", async () => {
 
 it("leaves the current name intact on blank input or a failed save", async () => {
   const { user, update, choose, row } = await projectActions();
-  await choose("Rename project…");
+  await choose("Rename…");
   await user.keyboard("  {Enter}");
   await screen.findByText("Enter a project name.");
   expect(update).not.toHaveBeenCalled();
-  await choose("Rename project…");
+  await choose("Rename…");
   update.mockImplementationOnce(() => {
     throw { message: "Project changed" };
   });
@@ -173,14 +173,14 @@ it("leaves the current name intact on blank input or a failed save", async () =>
 
 it("confirms deletion and restores the same project even without a folder", async () => {
   const { user, update, choose, row } = await projectActions();
-  const dialog = await choose("Delete project…");
-  expect(dialog).toHaveAccessibleName(`Delete “${project.name}”?`);
+  const dialog = await choose("Move to Trash…");
+  expect(dialog).toHaveAccessibleName(`Move “${project.name}” to Trash?`);
   expect(dialog).toHaveTextContent(/Files on disk stay where they are/);
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(update).not.toHaveBeenCalled();
-  await choose("Delete project…");
+  await choose("Move to Trash…");
   await user.click(
-    within(dialog).getByRole("button", { name: "Delete project" }),
+    within(dialog).getByRole("button", { name: "Move to Trash" }),
   );
   expect(update).toHaveBeenCalledExactlyOnceWith({
     workspaceId: project.id,
@@ -189,7 +189,7 @@ it("confirms deletion and restores the same project even without a folder", asyn
     archived: true,
   });
   expect(row).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Deleted projects" }));
+  await user.click(screen.getByText("Trash"));
   await user.click(
     await screen.findByRole("button", { name: `Restore ${project.name}` }),
   );
@@ -202,7 +202,7 @@ it("confirms deletion and restores the same project even without a folder", asyn
   expect(
     await screen.findByRole("button", { name: project.name }),
   ).toBeVisible();
-  await screen.findByText("No deleted projects.");
+  await screen.findByText("Trash is empty.");
 });
 
 it("asks to stop running responses and local jobs before deleting", async () => {
@@ -213,19 +213,19 @@ it("asks to stop running responses and local jobs before deleting", async () => 
     ],
     jobs: [{ state: "running" }, { state: "succeeded" }],
   });
-  const dialog = await choose("Delete project…");
+  const dialog = await choose("Move to Trash…");
   expect(dialog).toHaveAccessibleName(`“${project.name}” is in use`);
   expect(dialog).toHaveTextContent(
-    "Stop the response and the local job running in this project before deleting it.",
+    "Stop the answer and the local job running in this project before moving it to Trash.",
   );
   expect(
-    within(dialog).queryByRole("button", { name: "Delete project" }),
+    within(dialog).queryByRole("button", { name: "Move to Trash" }),
   ).toBeNull();
-  await user.click(within(dialog).getByRole("button", { name: "OK" }));
+  await user.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(update).not.toHaveBeenCalled();
 });
 
-it("lists the project's scheduled automations and pauses them on delete", async () => {
+it("lists the project’s scheduled automations and pauses them on delete", async () => {
   const schedule = {
     id: "weekly",
     revision: 3,
@@ -245,7 +245,7 @@ it("lists the project's scheduled automations and pauses them on delete", async 
       },
     ],
   });
-  const dialog = await choose("Delete project…");
+  const dialog = await choose("Move to Trash…");
   expect(dialog).toHaveTextContent(
     /These scheduled automations will be paused/,
   );
@@ -253,7 +253,7 @@ it("lists the project's scheduled automations and pauses them on delete", async 
   expect(dialog).not.toHaveTextContent(/Paused check|Other project/);
   expect(pause).not.toHaveBeenCalled();
   await user.click(
-    within(dialog).getByRole("button", { name: "Delete project" }),
+    within(dialog).getByRole("button", { name: "Move to Trash" }),
   );
   expect(update).toHaveBeenCalledOnce();
   expect(pause).toHaveBeenCalledExactlyOnceWith({
@@ -267,22 +267,19 @@ it("lists the project's scheduled automations and pauses them on delete", async 
   expect(screen.getByRole("button", { name: "New project" })).toHaveFocus();
 });
 
-it("returns focus to Deleted projects after a restore", async () => {
+it("returns focus to Trash after a restore", async () => {
   const { user, choose } = await projectActions();
-  const dialog = await choose("Delete project…");
+  const dialog = await choose("Move to Trash…");
   await user.click(
-    within(dialog).getByRole("button", { name: "Delete project" }),
+    within(dialog).getByRole("button", { name: "Move to Trash" }),
   );
-  const toggle = screen.getByRole("button", { name: "Deleted projects" });
-  expect(toggle).toHaveAttribute("aria-controls", "deleted-projects");
-  expect(document.getElementById("deleted-projects")).not.toBeVisible();
-  await user.click(toggle);
-  expect(document.getElementById("deleted-projects")).toBeVisible();
+  const summary = screen.getByText("Trash").closest("summary");
+  await user.click(summary!);
   await user.click(
     await screen.findByRole("button", { name: `Restore ${project.name}` }),
   );
-  await screen.findByText("No deleted projects.");
-  expect(toggle).toHaveFocus();
+  await screen.findByText("Trash is empty.");
+  expect(summary).toHaveFocus();
 });
 
 it("opens the selected project with research details and chats out of the picker", async () => {
@@ -297,7 +294,7 @@ it("opens the selected project with research details and chats out of the picker
   );
   await screen.findByRole("button", { name: "Production networks" });
   expect(
-    screen.getByRole("heading", { level: 1, name: "Projects" }),
+    screen.getByRole("heading", { level: 1, name: "All projects" }),
   ).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "New project" }),
@@ -361,7 +358,7 @@ it("reports load and open failures with retry and retains the project list", asy
     "Store unavailable",
   );
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Couldn't load projects.",
+    "Couldn’t load projects.",
   );
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await user.click(
@@ -460,9 +457,7 @@ it("opens the registered project by folder without creating a record", async () 
     />,
   );
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole("button", { name: "More project actions" }),
-  );
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
   await user.click(
     await screen.findByRole("menuitem", { name: "Open folder…" }),
   );

@@ -4,7 +4,7 @@ import { dateTimeLabel } from "../../lib/time";
 import type { RunSummary } from "../../lib/reviewTypes";
 import { runName } from "./presentation";
 
-/** The bar above the list while two reports are chosen for comparison. It
+/** The bar above the list while two reviews are chosen for comparison. It
  *  stays at the top as the list scrolls. */
 export default function CompareBar({
   runs,
@@ -23,7 +23,7 @@ export default function CompareBar({
     <div className="sticky top-0 z-ui-sticky mb-4 flex flex-wrap items-center gap-3 rounded-ui-md border border-line bg-sunken px-3 py-2 text-ui-label">
       <span className="text-ink-muted">
         {compareIds.length === 0
-          ? "Select two reports to compare."
+          ? "Select two reviews to compare."
           : `${compareIds.length} of 2 selected`}
       </span>
       {compareIds.map((id) => {
@@ -50,7 +50,7 @@ export default function CompareBar({
       })}
       {compareIds.length === 2 && (
         <span id="comparison-full" className="text-ui-meta text-ink-muted">
-          Remove a report to choose another.
+          Remove a review to choose another.
         </span>
       )}
       <Button size="sm" onClick={onCancel}>

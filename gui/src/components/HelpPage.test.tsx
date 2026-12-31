@@ -166,7 +166,7 @@ describe("HelpPage", () => {
       "Getting started",
       "Reviews",
       "Workflows",
-      "PDF extraction",
+      "PDF reading",
       "Projects",
       "Conversations",
       "Automations",
@@ -421,7 +421,7 @@ describe("HelpPage", () => {
       "https://github.com/mdroste/pipeline/blob/main/PRIVACY.md",
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /couldn.t open the link.*no browser is configured/i,
+      "Go to github.com/mdroste/pipeline/blob/main/PRIVACY.md.",
     );
   });
 
@@ -435,7 +435,7 @@ describe("HelpPage", () => {
       "https://github.com/mdroste/pipeline/blob/main/docs/README.md",
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /couldn.t open the link.*no browser is configured/i,
+      "Go to github.com/mdroste/pipeline/blob/main/docs/README.md.",
     );
   });
 

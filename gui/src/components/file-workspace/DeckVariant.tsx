@@ -6,6 +6,7 @@ import { deckParent, recordOrigins } from "../../lib/deckOrigins";
 import {
   Button,
   Checkbox,
+  Fold,
   IconButton,
   Notice,
   Select,
@@ -15,7 +16,7 @@ import {
 import { Icon } from "../../ui/icons";
 import { assembleDeck, deckFrames } from "../../lib/deckVariant";
 import { studioClient, type EditorFile } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 
 export default function DeckVariant({
   workspaceId,
@@ -38,7 +39,7 @@ export default function DeckVariant({
     } catch (e) {
       return {
         frames: [],
-        error: `Couldn't read the frames in this source. ${workbenchErrorMessage(e)}`,
+        error: couldnt("read the frames in this source", e),
       };
     }
   }, [source]);
@@ -101,7 +102,7 @@ export default function DeckVariant({
       });
       onCreated(path);
     } catch (e) {
-      setError(`Couldn't create the variant. ${workbenchErrorMessage(e)}`);
+      setError(couldnt("create the variant", e));
     } finally {
       setBusy(false);
     }
@@ -159,7 +160,7 @@ export default function DeckVariant({
                     disabled={!cleanGap(i - 1)}
                     onClick={() => move(i, i - 1)}
                   >
-                    <Icon name="arrow-up" className="h-4 w-4" />
+                    <Icon name="arrow-up" />
                   </IconButton>
                   <IconButton
                     size="sm"
@@ -167,15 +168,14 @@ export default function DeckVariant({
                     disabled={!cleanGap(i)}
                     onClick={() => move(i, i + 1)}
                   >
-                    <Icon name="arrow-down" className="h-4 w-4" />
+                    <Icon name="arrow-down" />
                   </IconButton>
                 </li>
               ))}
             </ol>
             {onAskFrame && (
-              <details>
-                <summary>Draft a shorter frame</summary>
-                <div className="flex flex-wrap items-center gap-2 py-2">
+              <Fold title="Draft a shorter frame">
+                <div className="flex flex-wrap items-center gap-2">
                   <Select
                     label="Frame to shorten"
                     value={String(promptFrame)}
@@ -210,7 +210,7 @@ export default function DeckVariant({
                     Ask about this frame
                   </Button>
                 </div>
-              </details>
+              </Fold>
             )}
             <TextField
               label="New file name"
@@ -222,10 +222,13 @@ export default function DeckVariant({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-            <details onToggle={(e) => setShowDiff(e.currentTarget.open)}>
-              <summary>Preview source changes</summary>
+            <Fold
+              title="Preview source changes"
+              open={showDiff}
+              onToggle={setShowDiff}
+            >
               {showDiff && content && (
-                <pre className="overflow-auto p-2">
+                <pre className="overflow-auto">
                   {createTwoFilesPatch(
                     source.path,
                     path,
@@ -234,7 +237,7 @@ export default function DeckVariant({
                   )}
                 </pre>
               )}
-            </details>
+            </Fold>
             <Button
               variant="primary"
               disabled={

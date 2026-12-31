@@ -4,11 +4,10 @@ import {
   workflowCodexClient,
   type WorkflowCodexStatus,
 } from "../lib/workflowCodexClient";
-import ReportIssueLink from "./ReportIssueLink";
 import { copyText } from "../lib/clipboard";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { SHOW_IN_FOLDER } from "../lib/platform";
-import { Button, Notice } from "../ui";
+import { Button, Fold, Notice } from "../ui";
 
 /** How far an unconfirmed call got, from its attempt record's state. */
 const ATTEMPT_STATES: Record<string, string> = {
@@ -180,14 +179,11 @@ export default function WorkflowCodexConnection({
             {resultSentence(reconciliation.status, reconciliation.resolved)}
           </p>
           {reconciliation.preview && (
-            <details>
-              <summary className="cursor-pointer text-ink-muted">
-                Show the reply
-              </summary>
-              <p className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-ui-meta text-ink-muted">
+            <Fold variant="quiet" title="Show the reply">
+              <p className="ui-muted max-h-48 overflow-auto whitespace-pre-wrap">
                 {reconciliation.preview}
               </p>
-            </details>
+            </Fold>
           )}
           <Button
             size="sm"
@@ -227,7 +223,6 @@ export default function WorkflowCodexConnection({
       {actionError && (
         <Notice tone="error" role="alert">
           Couldn’t finish that step. {actionError}
-          <ReportIssueLink />
         </Notice>
       )}
     </div>

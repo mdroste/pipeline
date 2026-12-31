@@ -1,17 +1,14 @@
 import { makeSettings } from "../test/settingsFixtures";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ComparePage from "./ComparePage";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-/** Export lives in the header's More actions menu. */
-async function exportItem(user = userEvent.setup()) {
-  await user.click(await screen.findByRole("button", { name: "More actions" }));
-  return screen.getByRole("menuitem", { name: "Export diff…" });
-}
+const exportButton = () =>
+  screen.findByRole("button", { name: "Export differences…" });
 /** The AI comparison starts from a popover on the header's primary action. */
 async function compareWithAi(user = userEvent.setup()) {
   await user.click(
@@ -23,8 +20,15 @@ async function compareWithAi(user = userEvent.setup()) {
 }
 async function exportDiff() {
   await screen.findByRole("heading", { name: "Older report" });
-  const user = userEvent.setup();
-  await user.click(await exportItem(user));
+  await userEvent.setup().click(await exportButton());
+}
+/** A step's row and its summary, which opens it. */
+function stepRow(label: string) {
+  const region = screen.getByRole("region", {
+    name: "Saved reviewer responses",
+  });
+  const summary = within(region).getByText(label).closest("summary")!;
+  return { summary, row: summary.closest("details")! };
 }
 
 function report(text: string) {
@@ -116,19 +120,19 @@ describe("ComparePage", () => {
     expect(
       screen.getByText(/1 changed · 0 added · 0 removed · 0 unchanged/),
     ).toBeVisible();
-    const disclosure = screen.getByRole("button", { name: "Review · Changed" });
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    const panel = document.getElementById(
-      disclosure.getAttribute("aria-controls")!,
-    );
-    expect(panel).not.toBeVisible();
-    disclosure.focus();
-    await user.keyboard("{Enter}");
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(panel).toBeVisible();
-    await user.keyboard(" ");
-    expect(panel).not.toBeVisible();
-    await user.click(await exportItem(user));
+    // A step's lines are compared only once its row is open.
+    const { summary, row } = stepRow("Review");
+    expect(summary).toHaveTextContent("ReviewChanged");
+    expect(row).not.toHaveAttribute("open");
+    expect(row.querySelector("pre")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Next change" }));
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(row).toHaveAttribute("open");
+    expect(await within(row).findByText("−")).toBeVisible();
+    expect(within(row).getByText("+").parentElement).toHaveClass("bg-diff-add");
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    await waitFor(() => expect(row).not.toHaveAttribute("open"));
+    await user.click(await exportButton());
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_text_file", {
         content: expect.stringContaining("Older run: older"),
@@ -179,12 +183,12 @@ describe("ComparePage", () => {
     render(<ComparePage runA="failed" runB="newer" onBack={vi.fn()} />);
     expect(await screen.findByText("report.json is missing")).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't open both reports.",
+      "Couldn’t open both reports.",
     );
     expect(
       screen.getByRole("button", { name: /Compare findings with AI/ }),
     ).toBeDisabled();
-    expect(await exportItem()).toBeDisabled();
+    expect(await exportButton()).toBeDisabled();
     expect(screen.queryByText("Untitled report")).not.toBeInTheDocument();
     expect(screen.queryByText(/0 changed/)).not.toBeInTheDocument();
   });
@@ -202,7 +206,7 @@ describe("ComparePage", () => {
     expect(invoke.mock.calls.some(([name]) => name === "reconcile_runs")).toBe(
       false,
     );
-    expect(await exportItem()).toBeDisabled();
+    expect(await exportButton()).toBeDisabled();
   });
 
   it("keeps a code fence in a step output inside one exported block", async () => {
@@ -345,6 +349,12 @@ describe("ComparePage", () => {
     await screen.findByRole("heading", { name: "Older report" });
     expect(screen.getAllByText("paper.pdf")).toHaveLength(2);
     expect(screen.getAllByText(/^Review · \w/)).toHaveLength(2);
+    expect(
+      within(screen.getByRole("navigation", { name: "Location" })).getByRole(
+        "button",
+        { name: "Review history" },
+      ),
+    ).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Saved reviewer responses" }),
     ).toBeVisible();

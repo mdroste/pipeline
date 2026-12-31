@@ -1,6 +1,8 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
 // Typed pickers for chain bindings and conditions. Conditions read back as a
 // sentence; the raw definition stays visible in the builder's advanced view.
 
@@ -32,7 +34,7 @@ function outputOptions(chain: Chain, targetStepId: string | null) {
     for (const field of fields) {
       options.push({
         value: `output:${step.id}:${field.pointer}`,
-        label: `${step.label} — ${field.label}`,
+        label: `${step.label}: ${field.label}`,
         binding: {
           kind: "output",
           step: step.id,
@@ -72,12 +74,15 @@ function bindingKey(binding: Binding): string {
 }
 
 export function BindingPicker({
+  id,
   chain,
   targetStepId,
   value,
   onChange,
   label,
 }: {
+  /** For the visible label over it, when it has one. */
+  id?: string;
   chain: Chain;
   targetStepId: string | null;
   value: Binding;
@@ -91,9 +96,11 @@ export function BindingPicker({
   const key = bindingKey(value);
   const known = options.some((option) => option.value === key);
   return (
-    <span className="task-binding">
+    <div className="task-binding">
       <Select
+        id={id}
         size="sm"
+        className="max-w-60"
         label={label}
         value={known ? key : key.startsWith("output:") ? "output-custom" : key}
         onChange={(next) => {
@@ -132,20 +139,22 @@ export function BindingPicker({
         ]}
       />
       {value.kind === "input" && (
-        <input
-          className="ui-input"
-          aria-label={`${label} input key`}
+        <TextField
+          label={`${label} input name`}
+          hideLabel
+          className="max-w-60"
           value={value.key}
           onChange={(event) =>
             onChange({ kind: "input", key: event.target.value })
           }
-          placeholder="input key"
+          placeholder="Input name"
         />
       )}
       {value.kind === "literal" && (
-        <input
-          className="ui-input"
-          aria-label={`${label} file path`}
+        <TextField
+          label={`${label} file path`}
+          hideLabel
+          className="max-w-60"
           value={
             value.value &&
             typeof value.value === "object" &&
@@ -160,9 +169,9 @@ export function BindingPicker({
         />
       )}
       {value.kind === "firstAvailable" && (
-        <span className="task-binding-list">
+        <div className="task-binding-list">
           {value.values.map((inner, index) => (
-            <span key={index} className="task-binding-list-row">
+            <div key={index} className="task-binding-list-row">
               <BindingPicker
                 chain={chain}
                 targetStepId={targetStepId}
@@ -176,7 +185,7 @@ export function BindingPicker({
               />
               {value.values.length > 2 && (
                 <IconButton
-                  type="button"
+                  size="sm"
                   label={`Remove ${label} choice ${index + 1}`}
                   onClick={() =>
                     onChange({
@@ -185,14 +194,14 @@ export function BindingPicker({
                     })
                   }
                 >
-                  <Icon name="close" className="h-4 w-4" />
+                  <Icon name="close" />
                 </IconButton>
               )}
-            </span>
+            </div>
           ))}
-          <button
-            className="ui-button ui-button--sm"
-            type="button"
+          <Button
+            size="sm"
+            className="justify-self-start"
             onClick={() =>
               onChange({
                 kind: "firstAvailable",
@@ -204,10 +213,10 @@ export function BindingPicker({
             }
           >
             + Fallback
-          </button>
-        </span>
+          </Button>
+        </div>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -338,9 +347,10 @@ function LeafValueInput({
     onCommit(below ? String(Number(text)) : text);
   });
   return (
-    <input
-      className="ui-input"
-      aria-label={label}
+    <TextField
+      label={label}
+      hideLabel
+      className="max-w-60"
       inputMode={below ? "decimal" : undefined}
       placeholder={below ? "1" : "value"}
       {...draft}
@@ -365,9 +375,9 @@ export function ConditionEditor({
   if (!model) {
     // Structures beyond the picker (nested groups) stay intact; edit as JSON.
     return (
-      <p className="task-muted">
-        {describeCondition(chain, value)} — edit this nested condition in the
-        advanced definition view.
+      <p className="ui-muted">
+        {describeCondition(chain, value)}. To change it, choose Copy definition,
+        edit it in a .json file, then choose Import definition….
       </p>
     );
   }
@@ -382,6 +392,7 @@ export function ConditionEditor({
           {index > 0 && (
             <Select<"all" | "any">
               size="sm"
+              className="max-w-60"
               label="Combine conditions"
               value={model.combine}
               onChange={(combine) => update({ ...model, combine })}
@@ -407,6 +418,7 @@ export function ConditionEditor({
           />
           <Select
             size="sm"
+            className="max-w-60"
             label={`${label} comparison ${index + 1}`}
             value={leaf.negate ? `not-${leaf.comparison}` : leaf.comparison}
             onChange={(raw) => {
@@ -445,7 +457,7 @@ export function ConditionEditor({
           )}
           {model.leaves.length > 1 && (
             <IconButton
-              type="button"
+              size="sm"
               label={`Remove condition ${index + 1}`}
               onClick={() =>
                 update({
@@ -454,14 +466,14 @@ export function ConditionEditor({
                 })
               }
             >
-              <Icon name="close" className="h-4 w-4" />
+              <Icon name="close" />
             </IconButton>
           )}
         </div>
       ))}
-      <button
-        type="button"
-        className="task-condition-add"
+      <Button
+        size="sm"
+        className="justify-self-start"
         onClick={() =>
           update({
             ...model,
@@ -480,10 +492,7 @@ export function ConditionEditor({
         }
       >
         + Condition
-      </button>
-      <p className="task-muted">
-        The automation pauses for your input when a required value is missing.
-      </p>
+      </Button>
     </div>
   );
 }

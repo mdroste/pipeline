@@ -1,4 +1,6 @@
 //! `.xlsx` fixtures built with the zip writer, and reader tests.
+mod live;
+
 use super::stata::{codes, column};
 use super::*;
 use std::io::Write;

@@ -1,9 +1,10 @@
 // Approvals the response is waiting on. The cards sit at the end of the
 // transcript, under the message that asked, so a long diff scrolls with the
 // conversation instead of a capped strip. When the researcher has scrolled
-// away, a small pill above the message box jumps back and focuses the first
+// away, a small button above the message box jumps back and focuses the first
 // card.
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 
 /** The approvals block at the end of the transcript. */
@@ -75,17 +76,10 @@ export function ApprovalPill({
     count === 1 ? "1 approval waiting" : `${count} approvals waiting`;
   return (
     <div className="workspace-approval-pill-row">
-      <button
-        type="button"
-        className="workspace-approval-pill"
-        aria-label={`${waiting}. Review`}
-        onClick={onReview}
-      >
-        <Icon name="warning" className="h-3.5 w-3.5 text-warning" />
-        <span>{waiting}</span>
-        <span aria-hidden="true">·</span>
-        <span className="font-medium">Review</span>
-      </button>
+      <Button size="sm" aria-label={`${waiting}. Review`} onClick={onReview}>
+        <Icon name="warning" className="text-warning" />
+        {waiting} · Review
+      </Button>
     </div>
   );
 }

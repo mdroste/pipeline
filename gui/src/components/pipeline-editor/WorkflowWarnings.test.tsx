@@ -81,7 +81,8 @@ it("lists every reference warning by step name and focuses its field", async () 
   };
   mockLoad(config);
   render(<PipelinePage onClose={vi.fn()} />);
-  expect(await screen.findByText("Step references · 9 warnings")).toBeVisible();
+  expect(await screen.findByText("Step references")).toBeVisible();
+  expect(screen.getByText("9 warnings")).toBeVisible();
   expect(
     screen.getByRole("heading", { name: "Consolidate Issues" }),
   ).toBeVisible();

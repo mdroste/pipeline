@@ -1,4 +1,3 @@
-import ViewMenu from "./ViewMenu";
 // Project and conversation panes for one project. The conversation docks to
 // the left, right or bottom and may take any room the project can spare. When
 // the desk is too small for both, one pane shows at a time and both stay
@@ -27,7 +26,9 @@ import useContainerWidth from "../hooks/useContainerWidth";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 import ResizeHandle from "./ResizeHandle";
 import WorkspaceArtifactsPane from "./WorkspaceArtifactsPane";
+import ViewMenu from "./ViewMenu";
 import WorkspaceIcon from "./WorkspaceIcon";
+import Button from "../ui/Button";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import {
   assistantDock,
@@ -35,6 +36,7 @@ import {
   type AssistantDock,
   type DeskDock,
 } from "./deskDock";
+import { plural } from "../lib/format";
 import { isMac } from "../lib/platform";
 import "./WorkspaceDesk.css";
 
@@ -305,6 +307,8 @@ export default function WorkspaceDesk({
     }),
     [effective, tabSlot, toolsDisabled, titleActions],
   );
+  // The window's title strip has room for the smallest controls only.
+  const controlSize = titleActions ? "xs" : "sm";
   // The pane state, shortcut targets and menu stay with this desk even when
   // the buttons render in the window's title strip.
   const toolbar = (
@@ -335,24 +339,12 @@ export default function WorkspaceDesk({
       {!titleActions && <span className="flex-1" />}
       {project && !assistantOnly && (
         <>
-          {effective === "assistant" && (
-            <button
-              type="button"
-              className="workspace-desk-button"
-              onClick={() => {
-                assistantButton.current?.focus();
-                choose("project");
-              }}
-            >
-              Back to project
-            </button>
-          )}
-          <button
+          <Button
             ref={assistantButton}
-            type="button"
-            className="workspace-desk-button"
+            variant="quiet"
+            size={controlSize}
             aria-controls={`${id}-assistant`}
-            aria-pressed={effective !== "project"}
+            pressed={effective !== "project"}
             aria-label={
               effective === "project"
                 ? "Show conversation"
@@ -369,11 +361,16 @@ export default function WorkspaceDesk({
             Conversation
             {attentionCount > 0
               ? ` · ${attentionCount}`
-              : active
+              : active && effective === "project"
                 ? " · Working"
                 : ""}
-          </button>
-          <ViewMenu label="View" scope="This project" onReset={reset}>
+          </Button>
+          <ViewMenu
+            label="View"
+            size={controlSize}
+            scope="This project"
+            onReset={reset}
+          >
             <div role="group" aria-label="Visible panes">
               <MenuItem
                 checked={effective === "project"}
@@ -412,22 +409,24 @@ export default function WorkspaceDesk({
             </div>
           </ViewMenu>
           {active && onStop && effective === "project" && (
-            <button
-              type="button"
-              className="workspace-desk-button"
+            <Button
+              variant="quiet"
+              size={controlSize}
               onClick={onStop}
               disabled={stopping}
             >
-              {stopping ? "Stopping…" : "Stop response"}
-            </button>
+              {stopping ? "Stopping…" : "Stop answer"}
+            </Button>
           )}
         </>
       )}
       {attentionCount > 0 && (
-        <span role="status" className={titleActions ? "sr-only" : undefined}>
-          {attentionCount === 1
-            ? "1 request needs attention"
-            : `${attentionCount} requests need attention`}
+        <span role="status" className="sr-only">
+          {plural(
+            attentionCount,
+            "request needs attention",
+            "requests need attention",
+          )}
         </span>
       )}
     </div>

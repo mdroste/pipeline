@@ -378,6 +378,10 @@ it("shows an unresolved run once and reports failure to open it", async () => {
     screen.getByText("Waiting for the previous run · Running"),
   ).toBeVisible();
   expect(screen.queryByText(/^Last run/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Past runs" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Open previous run" }));
   await waitFor(() => expect(failed).toHaveBeenCalledWith("Run unavailable."));
 });
@@ -440,7 +444,7 @@ it("pauses, retimes, and deletes an event schedule like any other", async () => 
   });
 });
 
-it("offers valid recurring rules and labels the calendar schedule's zone", async () => {
+it("offers valid recurring rules and labels the calendar schedule’s zone", async () => {
   mocks.invoke.mockResolvedValue([]);
   render(
     <ScheduleCard

@@ -2,11 +2,11 @@ import type { ConversationProvider } from "../../lib/workspaceProviders";
 import { presetDescription, systemPromptNote } from "./harnessCopy";
 // Detail panel for one harness preset: editable header with a generated
 // summary, ownership tags, use/clone/restore/save actions, and System prompt
-// and Tools & context tabs (ui/Tabs; only the current tab is mounted, and
+// and Tools and context tabs (ui/Tabs; only the current tab is mounted, and
 // the draft lives in the page). Built-ins render read-only; clones own their
 // copy.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Button from "../../ui/Button";
 import Tabs from "../../ui/Tabs";
 import Tag from "../../ui/Tag";
@@ -56,8 +56,27 @@ interface Props {
 type TabId = "instructions" | "modules";
 const TABS = [
   { value: "instructions", label: "System prompt" },
-  { value: "modules", label: "Tools & context" },
+  { value: "modules", label: "Tools and context" },
 ] as const satisfies ReadonlyArray<{ value: TabId; label: string }>;
+
+/** Says why a button waits. A disabled button gets no pointer or keyboard
+ * focus, so its wrapper carries the reason while there is one. */
+function AfterSaving({
+  dirty,
+  children,
+}: {
+  dirty: boolean;
+  children: ReactNode;
+}) {
+  if (!dirty) return children;
+  return (
+    <Tooltip label="Save or discard your changes first.">
+      <span tabIndex={0} className="inline-flex rounded-ui-sm">
+        {children}
+      </span>
+    </Tooltip>
+  );
+}
 
 function HarnessPresetPanel({
   runtime = "codex",
@@ -102,7 +121,9 @@ function HarnessPresetPanel({
       <header className="space-y-3 border-b border-line p-4">
         <div className="flex flex-wrap items-center gap-2">
           {readOnly ? (
-            <h2 className="text-base font-semibold text-ink">{preset.name}</h2>
+            <h2 className="text-ui-title font-semibold text-ink">
+              {preset.name}
+            </h2>
           ) : (
             <TextField
               label="Profile name"
@@ -111,28 +132,24 @@ function HarnessPresetPanel({
               disabled={busy}
               onChange={(event) => onDraft({ name: event.target.value })}
               className="w-full max-w-sm"
-              inputClassName="text-base font-semibold"
+              inputClassName="text-ui-title font-semibold"
             />
           )}
           <Tag>{readOnly ? "Built-in" : "Custom"}</Tag>
+          {!readOnly && (
+            <Tag>{preset.workspaceId ? "This project" : "All projects"}</Tag>
+          )}
           {!readOnly && sourcePreset && <Tag>based on {sourcePreset.name}</Tag>}
           {inUse && <Tag>In use by this conversation</Tag>}
           {dirty && <Tag tone="attention">Unsaved</Tag>}
         </div>
-        <p data-testid="preset-summary" className="text-xs text-ink-muted">
+        <p data-testid="preset-summary" className="text-ui-meta text-ink-muted">
           {summary}
         </p>
-        {!readOnly && (
-          <p className="text-ui-meta text-ink-muted">
-            {preset.workspaceId
-              ? "Available in this project."
-              : "Available in all conversations."}{" "}
-            Saving changes affects future replies in every conversation using
-            this profile. Duplicate it to customize only this conversation.
-          </p>
-        )}
         {readOnly ? (
-          <p className="text-xs text-ink-muted">{presetDescription(preset)}</p>
+          <p className="text-ui-meta text-ink-muted">
+            {presetDescription(preset)}
+          </p>
         ) : (
           <TextField
             label="Profile description"
@@ -143,31 +160,48 @@ function HarnessPresetPanel({
             onChange={(event) => onDraft({ description: event.target.value })}
           />
         )}
-        <p data-testid="system-prompt-note" className="text-xs text-ink-muted">
+        <p
+          data-testid="system-prompt-note"
+          className="text-ui-meta text-ink-muted"
+        >
           {systemPromptNote(draft, runtime)}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {!inUse && (
+            <AfterSaving dirty={dirty}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy || dirty}
+                onClick={onUse}
+              >
+                Use in this conversation
+              </Button>
+            </AfterSaving>
+          )}
+          <AfterSaving dirty={dirty}>
             <Button
-              variant="primary"
               size="sm"
               disabled={busy || dirty}
-              onClick={onUse}
+              tooltip={
+                readOnly
+                  ? "Duplicate a built-in profile to customize it."
+                  : undefined
+              }
+              onClick={onClone}
             >
-              Use in this conversation
+              Duplicate profile
             </Button>
-          )}
-          <Button size="sm" disabled={busy || dirty} onClick={onClone}>
-            Duplicate profile
-          </Button>
+          </AfterSaving>
           {!readOnly && sourcePreset && (
-            <Tooltip
-              label={`Replace this profile's instructions and modules with ${sourcePreset.name}'s current values; the name is kept.`}
+            <Button
+              size="sm"
+              disabled={busy}
+              tooltip={`Replaces this profile’s instructions, sources, and tools with ${sourcePreset.name}’s current ones. The name is kept.`}
+              onClick={onRestore}
             >
-              <Button size="sm" disabled={busy} onClick={onRestore}>
-                Restore from {sourcePreset.name}
-              </Button>
-            </Tooltip>
+              Restore from {sourcePreset.name}
+            </Button>
           )}
           {dirty && (
             <>
@@ -175,6 +209,7 @@ function HarnessPresetPanel({
                 variant="primary"
                 size="sm"
                 disabled={busy || invalid}
+                tooltip="Changes later answers in every conversation that uses this profile."
                 onClick={onSave}
               >
                 Save profile
@@ -185,16 +220,6 @@ function HarnessPresetPanel({
             </>
           )}
         </div>
-        {dirty && (
-          <p className="text-ui-meta text-ink-muted">
-            Save or discard your changes to use or duplicate this profile.
-          </p>
-        )}
-        {readOnly && (
-          <p className="text-ui-meta text-ink-muted">
-            Duplicate a built-in profile to customize it.
-          </p>
-        )}
       </header>
 
       <Tabs
@@ -220,26 +245,16 @@ function HarnessPresetPanel({
             inUse={inUse}
           />
         ) : (
-          <>
-            <p className="mb-3 rounded border border-line p-3 text-xs text-ink-muted">
-              The assistant’s enabled tools follow this conversation’s access
-              settings:{" "}
-              {effective.mode === "inspect" ? "read only" : "edits allowed"},
-              command network {effective.commandNetwork ? "allowed" : "blocked"}
-              . Use Access &amp; inheritance to change those permissions. The
-              choices below control additional project capabilities.
-            </p>
-            <HarnessModulesEditor
-              catalog={catalog.modules}
-              selected={draft.modules}
-              readOnly={readOnly}
-              availability={effective.moduleAvailability}
-              busy={busy}
-              onChange={(modules) => onDraft({ modules })}
-              onSwitchToEdit={onSwitchToEdit}
-              conversationMode={effective.mode}
-            />
-          </>
+          <HarnessModulesEditor
+            catalog={catalog.modules}
+            selected={draft.modules}
+            readOnly={readOnly}
+            availability={effective.moduleAvailability}
+            busy={busy}
+            onChange={(modules) => onDraft({ modules })}
+            onSwitchToEdit={onSwitchToEdit}
+            conversationMode={effective.mode}
+          />
         )}
       </Tabs>
     </div>

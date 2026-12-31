@@ -16,7 +16,7 @@ describe("findUnknownPlaceholders", () => {
     expect(hits[0]).toMatchObject({ match: "{bogus_token}", line: 1 });
   });
 
-  it("ignores LaTeX-style braces that don't look like placeholders", () => {
+  it("ignores LaTeX-style braces that don’t look like placeholders", () => {
     const hits = findUnknownPlaceholders(
       "\\frac{1}{2} and {  spaced  } are fine",
       { kind: "merge" },

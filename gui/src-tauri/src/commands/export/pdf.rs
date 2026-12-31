@@ -89,9 +89,7 @@ fn read_pdf(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 fn render(html: &str, executable: &Path) -> Result<Vec<u8>, String> {
-    let stage = tempfile::Builder::new()
-        .prefix("pipeline-pdf-")
-        .tempdir()
+    let stage = crate::private_temp::dir("pipeline-pdf-")
         .map_err(|error| format!("Could not prepare PDF export: {error}"))?;
     let input = stage.path().join("report.html");
     let output = stage.path().join("report.pdf");

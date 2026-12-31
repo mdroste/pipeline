@@ -50,7 +50,7 @@ it("gives Escape to the most recently opened dialog", () => {
   first.unmount();
 });
 
-it("leaves the window's own buttons working while the page behind is inert", () => {
+it("leaves the window’s own buttons working while the page behind is inert", () => {
   const page = (open: boolean) => (
     <div>
       <WindowControls />

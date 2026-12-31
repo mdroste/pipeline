@@ -282,14 +282,14 @@ describe("theory", () => {
 });
 
 describe("slides", () => {
-  it("holds each deck's files against the paper's", () => {
+  it("holds each deck’s files against the paper’s", () => {
     const [report] = deckReports(map);
     expect(report.rows.map((row) => [row.tone, row.text])).toEqual([
       ["ok", "Shows Table 2, as the paper does"],
       ["attention", "Shows Figure 2, which is behind its script"],
       [
         "attention",
-        "Shows output/figures/leave_one_out_v2.pdf; the paper's Figure 4 uses output/figures/leave_one_out.pdf",
+        "Shows output/figures/leave_one_out_v2.pdf, but the paper’s Figure 4 uses output/figures/leave_one_out.pdf",
       ],
       ["error", "Shows figures/photo_branch.jpg, which is not in the folder"],
     ]);
@@ -329,7 +329,9 @@ describe("slides", () => {
         `${base}_old.png`,
         `${base}-2026-12-01.pdf`,
         `${base} final copy.pdf`,
-      ].map((path) => `Shows ${path}; the paper's Figure 4 uses ${base}.pdf`),
+      ].map(
+        (path) => `Shows ${path}, but the paper’s Figure 4 uses ${base}.pdf`,
+      ),
     ]);
   });
 });
@@ -595,7 +597,7 @@ describe("ask", () => {
   it("offers the question, suggestions, places and recipes", () => {
     const found = suggestions({ map });
     expect(found.map((item) => item.title)).toEqual([
-      "Update the text for Table 3's new estimate",
+      "Update the text for Table 3’s new estimate",
       "Fix the undefined reference in B Additional results",
       "Explain what changed behind Figure 2",
     ]);
@@ -609,7 +611,7 @@ describe("ask", () => {
       "Suggested",
       "Suggested",
       "Suggested",
-      "Recipes",
+      "Guided tasks",
     ]);
     const typed = askEntries({
       text: "Table 3",

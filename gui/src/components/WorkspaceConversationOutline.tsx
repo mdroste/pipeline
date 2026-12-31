@@ -1,22 +1,22 @@
+// The open conversation's messages as a list to search and jump from. The
+// side pane it opens in has the title and the close button.
 import { useMemo, useState } from "react";
-import SidebarPanel, { SidebarHeader } from "./SidebarPanel";
-import WorkspaceIcon from "./WorkspaceIcon";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
-import IconButton from "../ui/IconButton";
 import Select from "../ui/Select";
-import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
+import TextField from "../ui/TextField";
 
 export interface ConversationEntry {
   id: string;
   text: string;
+  /** Who wrote it, as the transcript names them. */
   role: string;
 }
 const PAGE_SIZE = 100;
 const MESSAGE_TYPES = [
-  { value: "all", label: "Prompts and responses" },
-  { value: "You", label: "Prompts only" },
-  { value: "assistant", label: "Responses only" },
+  { value: "all", label: "All messages" },
+  { value: "You", label: "Yours" },
+  { value: "assistant", label: "Answers" },
 ];
 
 export default function WorkspaceConversationOutline({
@@ -24,8 +24,6 @@ export default function WorkspaceConversationOutline({
   selectedId,
   onJump,
   onClose,
-  embedded = false,
-  hideHeader = false,
   onOlder,
   loadingOlder = false,
 }: {
@@ -33,49 +31,34 @@ export default function WorkspaceConversationOutline({
   selectedId: string | null;
   onJump: (id: string) => void;
   onClose: () => void;
-  embedded?: boolean;
-  hideHeader?: boolean;
   onOlder?: () => void;
   loadingOlder?: boolean;
 }) {
-  const [width, setWidth] = usePersistentPanelWidth(
-    "pipeline.workspace.outlineWidth",
-    288,
-    240,
-    440,
-  );
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("all");
   const [page, setPage] = useState(0);
   const matches = useMemo(
     () =>
-      entries
-        .map((entry, index) => ({ ...entry, number: index + 1 }))
-        .filter(
-          (entry) =>
-            (role === "all" ||
-              (role === "assistant"
-                ? entry.role !== "You"
-                : entry.role === role)) &&
-            entry.text
-              .toLocaleLowerCase()
-              .includes(query.trim().toLocaleLowerCase()),
-        ),
+      entries.filter(
+        (entry) =>
+          (role === "all" ||
+            (role === "assistant"
+              ? entry.role !== "You"
+              : entry.role === role)) &&
+          entry.text
+            .toLocaleLowerCase()
+            .includes(query.trim().toLocaleLowerCase()),
+      ),
     [entries, query, role],
   );
   const lastPage = Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1);
   const currentPage = Math.min(page, lastPage);
+  const found =
+    query.trim() && matches.length ? `${matches.length} found` : null;
   return (
-    <SidebarPanel
-      fill={embedded}
+    <aside
       aria-label="Conversation outline"
-      side="right"
-      width={width}
-      defaultWidth={288}
-      min={240}
-      max={440}
-      onResize={setWidth}
-      resizeLabel="Resize conversation outline"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
@@ -83,32 +66,18 @@ export default function WorkspaceConversationOutline({
         }
       }}
     >
-      {!hideHeader && (
-        <SidebarHeader
-          title="Outline"
-          actions={
-            <IconButton
-              label="Close conversation outline"
-              size="sm"
-              onClick={onClose}
-            >
-              <WorkspaceIcon name="close" />
-            </IconButton>
-          }
-        />
-      )}
       <div className="space-y-2 px-5 py-4">
-        <input
+        <TextField
           autoFocus
           type="search"
-          aria-label="Search prompts and responses"
-          placeholder="Find a prompt or response…"
+          label="Search messages"
+          hideLabel
+          placeholder="Search messages…"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
             setPage(0);
           }}
-          className="ui-input w-full"
         />
         <Select
           label="Outline message type"
@@ -120,10 +89,11 @@ export default function WorkspaceConversationOutline({
           className="w-full"
           options={MESSAGE_TYPES}
         />
-        <p role="status" className="text-ui-meta text-ink-muted">
-          {matches.length} {matches.length === 1 ? "message" : "messages"}
-          {query ? " found" : ""}
-          {onOlder ? " in loaded history" : ""}
+        <p
+          role="status"
+          className={found ? "text-ui-meta text-ink-muted" : "sr-only"}
+        >
+          {found}
         </p>
         {onOlder && (
           <Button size="sm" disabled={loadingOlder} onClick={onOlder}>
@@ -134,7 +104,7 @@ export default function WorkspaceConversationOutline({
         )}
       </div>
       <nav
-        aria-label="Prompts and responses"
+        aria-label="Messages"
         className="min-h-0 flex-1 overflow-auto px-3 pb-4"
       >
         {matches
@@ -146,12 +116,12 @@ export default function WorkspaceConversationOutline({
               aria-current={selectedId === entry.id ? "location" : undefined}
               title={entry.text.slice(0, 400)}
               onClick={() => onJump(entry.id)}
-              className={`mb-1 block w-full rounded-lg px-2 py-3 text-left transition-colors hover:bg-sunken ${selectedId === entry.id ? "bg-sunken" : ""}`}
+              className="ui-row block w-full px-2 py-3 text-left"
             >
-              <span className="mb-1 block ui-section-label">
-                {entry.number} · {entry.role === "You" ? "Prompt" : "Response"}
+              <span className="mb-0.5 block text-ui-meta text-ink-muted">
+                {entry.role}
               </span>
-              <span className="line-clamp-2 break-words text-xs">
+              <span className="line-clamp-2 break-words text-ui-meta">
                 {entry.text.replace(/\s+/g, " ").slice(0, 220)}
               </span>
             </button>
@@ -161,9 +131,7 @@ export default function WorkspaceConversationOutline({
             {query || role !== "all" ? (
               <EmptyState
                 compact
-                title={
-                  onOlder ? "No matches in loaded history." : "No matches."
-                }
+                title="No matches."
                 action={
                   <Button
                     size="sm"
@@ -191,7 +159,7 @@ export default function WorkspaceConversationOutline({
         )}
       </nav>
       {lastPage > 0 && (
-        <div className="flex items-center justify-between border-t p-3 text-xs">
+        <div className="flex items-center justify-between border-t p-3 text-ui-meta">
           <Button
             size="sm"
             disabled={currentPage === 0}
@@ -211,6 +179,6 @@ export default function WorkspaceConversationOutline({
           </Button>
         </div>
       )}
-    </SidebarPanel>
+    </aside>
   );
 }

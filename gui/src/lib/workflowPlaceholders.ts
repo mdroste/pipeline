@@ -101,7 +101,7 @@ export function placeholdersFor(ctx: PromptContext): PlaceholderEntry[] {
     }
     case "parallel_template":
       return [
-        { token: "{step_prompt}", description: "The individual step's prompt" },
+        { token: "{step_prompt}", description: "The individual step’s prompt" },
         ...PARALLEL_PLACEHOLDERS,
       ];
     case "merge":

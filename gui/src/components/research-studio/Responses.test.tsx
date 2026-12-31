@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { unsavedText } from "../../lib/unsavedText";
 import Responses from "./Responses";
 import type { ProjectHome } from "../../lib/projectClient";
 
@@ -17,6 +18,10 @@ const mocks = vi.hoisted(() => ({
   exportResponses: vi.fn(),
   report: vi.fn(),
   focusReview: vi.fn(),
+  project: vi.fn(),
+}));
+vi.mock("../../lib/projectClient", () => ({
+  projectClient: { mutate: mocks.project },
 }));
 vi.mock("../../lib/studioClient", async (original) => ({
   ...(await original<typeof import("../../lib/studioClient")>()),
@@ -210,6 +215,64 @@ it("moves between comments without asking when nothing has changed or it was sav
   expect(mocks.confirm).not.toHaveBeenCalled();
 });
 
+it("reports a reply as unsaved until it is saved or typed back", async () => {
+  mocks.mutate.mockResolvedValue({
+    ...response("r1", "1", "We thank the referee"),
+    revision: 2,
+  });
+  const page = render(view());
+  const draft = await screen.findByLabelText("Draft response");
+  const type = (value: string) =>
+    fireEvent.change(draft, { target: { value } });
+  expect(unsavedText()).toEqual([]);
+
+  type("We thank the referee");
+  expect(unsavedText()).toEqual(["referee response"]);
+  type("First draft");
+  expect(unsavedText()).toEqual([]);
+
+  type("We thank the referee");
+  fireEvent.click(screen.getByRole("button", { name: "Save response" }));
+  await screen.findByText("Saved");
+  expect(unsavedText()).toEqual([]);
+
+  type("Discarded with the page");
+  page.unmount();
+  expect(unsavedText()).toEqual([]);
+});
+
+it("links the task it already made when the first link was refused", async () => {
+  const task = { id: "t1" };
+  const linked = response("r1", "1", "First draft");
+  linked.revision = 2;
+  Object.assign(linked.body.decision, { taskId: "t1" });
+  mocks.project.mockResolvedValue(task);
+  mocks.mutate
+    .mockRejectedValueOnce(new Error("This response changed elsewhere."))
+    .mockResolvedValueOnce(linked);
+  render(view());
+  const make = await screen.findByRole("button", {
+    name: "Create action item",
+    hidden: true,
+  });
+  fireEvent.click(make);
+  await screen.findByText("This response changed elsewhere.");
+  fireEvent.click(make);
+  await screen.findByRole("button", {
+    name: "Open action item",
+    hidden: true,
+  });
+  expect(mocks.project).toHaveBeenCalledOnce();
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  expect(mocks.mutate).toHaveBeenLastCalledWith(
+    "ws",
+    expect.objectContaining({
+      action: "saveResponse",
+      response: expect.objectContaining({ taskId: "t1" }),
+    }),
+  );
+});
+
 it("offers Focused re-review without the findings import being ticked", async () => {
   render(view(vi.fn()));
   await screen.findByRole("button", { name: /^1\./ });
@@ -350,7 +413,7 @@ describe("the response letter", () => {
   });
 });
 
-it("brings a comment's form into view", async () => {
+it("brings a comment’s form into view", async () => {
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
   render(view());
@@ -380,13 +443,9 @@ it("says when a report has more paragraphs than one import holds", async () => {
     />,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
-  fireEvent.click(
-    await screen.findByRole("combobox", { name: "Report revision" }),
-  );
+  fireEvent.click(await screen.findByRole("combobox", { name: "Report" }));
   fireEvent.click(screen.getByRole("option", { name: "Report" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview paragraph split" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Split into comments" }));
   expect(
     await screen.findByText(/This report has 3 paragraphs/),
   ).toBeInTheDocument();
@@ -470,9 +529,9 @@ it("keeps corrected numbering when the sheet closes and invalidates a preview on
     />,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
-  fireEvent.click(screen.getByRole("combobox", { name: "Report revision" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Report" }));
   fireEvent.click(screen.getByRole("option", { name: "A" }));
-  fireEvent.click(screen.getByText("Preview paragraph split"));
+  fireEvent.click(screen.getByText("Split into comments"));
   const second = await screen.findByDisplayValue("2");
   fireEvent.change(second, { target: { value: "1" } });
   expect(screen.getByText("Import selected comments (2)")).toBeDisabled();
@@ -480,7 +539,7 @@ it("keeps corrected numbering when the sheet closes and invalidates a preview on
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: "Import…" }));
   expect(screen.getByDisplayValue("2a")).toBeVisible();
-  fireEvent.click(screen.getByRole("combobox", { name: "Report revision" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Report" }));
   fireEvent.click(screen.getByRole("option", { name: "B" }));
   expect(screen.queryByText(/Import selected comments/)).toBeNull();
   expect(mocks.mutate).not.toHaveBeenCalled();

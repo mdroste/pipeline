@@ -93,7 +93,7 @@ export function deckReports(map: ProjectMap): DeckReport[] {
               ...place,
               exhibit: sibling[1],
               tone: "attention",
-              text: `Shows ${file.path}; the paper's ${exhibitName(sibling[1])} uses ${sibling[0]}`,
+              text: `Shows ${file.path}, but the paper’s ${exhibitName(sibling[1])} uses ${sibling[0]}`,
             }
           : {
               ...place,

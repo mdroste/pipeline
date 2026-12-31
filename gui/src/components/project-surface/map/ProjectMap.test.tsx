@@ -40,12 +40,12 @@ beforeEach(() => {
   });
 });
 
-it("shows the paper's status, each part a way in", () => {
+it("shows the paper’s status, each part a way in", () => {
   const onAction = vi.fn();
   render(<OverviewStatus map={sample.map} onAction={onAction} />);
   const status = screen.getByLabelText("Paper status");
   expect(status).toHaveTextContent(
-    "main.tex · built 2 hours ago · 41 pages · 11,840 words",
+    "main.tex · built 2 hr ago · 41 pages · 11,840 words",
   );
   fireEvent.click(
     within(status).getByRole("button", { name: "1 undefined reference" }),
@@ -59,12 +59,10 @@ it("summarizes the tables and figures that need a look and opens the full list",
   const onAction = vi.fn();
   render(<OverviewExhibits map={sample.map} onAction={onAction} />);
   const card = screen.getByRole("region", { name: "Tables and figures" });
-  expect(card).toHaveTextContent(
-    "11 in the paper · 3 behind · 2 not found in code",
-  );
+  expect(card).toHaveTextContent("3 behind · 2 not found in code");
   const rows = within(card)
     .getAllByRole("button")
-    .filter((row) => row.textContent !== "All tables & figures");
+    .filter((row) => row.textContent !== "All tables and figures");
   // Three rows; the exhibits behind their code are never the ones left out.
   expect(rows).toHaveLength(3);
   for (const row of rows) expect(row).toHaveTextContent(/Behind its/);
@@ -73,7 +71,7 @@ it("summarizes the tables and figures that need a look and opens the full list",
     expect.objectContaining({ tab: "exhibits", targetId: expect.any(String) }),
   );
   fireEvent.click(
-    within(card).getByRole("button", { name: "All tables & figures" }),
+    within(card).getByRole("button", { name: "All tables and figures" }),
   );
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "exhibits", targetId: undefined }),
@@ -82,13 +80,7 @@ it("summarizes the tables and figures that need a look and opens the full list",
 
 it("summarizes the checks that need a look first", () => {
   const onAction = vi.fn();
-  render(
-    <OverviewChecks
-      checks={sample.checks}
-      loading={false}
-      onAction={onAction}
-    />,
-  );
+  render(<OverviewChecks checks={sample.checks} onAction={onAction} />);
   const card = screen.getByRole("region", { name: "Checks" });
   const rows = within(card)
     .getAllByRole("button")
@@ -104,6 +96,33 @@ it("summarizes the checks that need a look first", () => {
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "checks", targetId: undefined }),
   );
+});
+
+it("shows no preview of tables, figures or checks when nothing needs a look", () => {
+  const onAction = vi.fn();
+  render(
+    <>
+      <OverviewExhibits
+        map={{
+          ...sample.map,
+          exhibits: sample.map.exhibits.filter(
+            (item) => item.state.state === "current",
+          ),
+        }}
+        onAction={onAction}
+      />
+      <OverviewChecks
+        checks={{
+          ...sample.checks,
+          checks: sample.checks.checks.filter(
+            (check) => check.status !== "attention",
+          ),
+        }}
+        onAction={onAction}
+      />
+    </>,
+  );
+  expect(screen.queryByRole("region")).toBeNull();
 });
 
 it("says how the folder was read when it holds no paper", () => {
@@ -188,7 +207,7 @@ it("lists every exhibit and filters and regroups the list", async () => {
   );
 });
 
-it("opens an exhibit's details, its sources and its numbers", async () => {
+it("opens an exhibit’s details, its sources and its numbers", async () => {
   const { props, rerender } = exhibitsPage({
     targetId: "e4",
     targetRequest: 1,
@@ -278,7 +297,6 @@ it("groups the checks and shows the evidence for each", async () => {
   expect(screen.getByRole("heading", { name: /Results/ })).toHaveTextContent(
     "2 need a look",
   );
-  expect(screen.getByText(/nothing was run/)).toBeVisible();
 
   // The check another view pointed at is already open.
   const behind = screen.getByRole("button", {

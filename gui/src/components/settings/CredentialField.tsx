@@ -1,9 +1,9 @@
 import { useContext, useState } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
-import { inputClass } from "./controls";
 import { ReviewSaveState, useSettingsOperation } from "./SaveState";
 import { confirmDialog } from "../DialogService";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
+import TextField from "../../ui/TextField";
 
 /** `value` only says whether a key is saved. A saved key reaches the renderer as
  *  an opaque marker, which must never become part of what is typed here.
@@ -13,15 +13,13 @@ export default function CredentialField({
   value,
   settingKey,
   onSave,
-  optional = false,
   keyUrl,
 }: {
-  /** Sentence case, such as "Claude API key". */
+  /** Sentence case, such as "Anthropic API key". */
   label: string;
   value: string;
   settingKey?: string;
   onSave: (value: string) => void;
-  optional?: boolean;
   /** The provider's own page for creating a key, shown as "Get an API key". */
   keyUrl?: string;
 }) {
@@ -31,7 +29,6 @@ export default function CredentialField({
   const [editing, setEditing] = useState(!value);
   const [draft, setDraft] = useState("");
   useSettingsOperation({ dirty: draft !== "" });
-  const [linkError, setLinkError] = useState("");
   const finish = (saved?: string) => {
     if (saved !== undefined) onSave(saved);
     setDraft("");
@@ -51,42 +48,18 @@ export default function CredentialField({
       finish("");
   };
   const getKey = keyUrl && (
-    <>
-      <button
-        type="button"
-        className="underline hover:text-ink"
-        onClick={() => {
-          setLinkError("");
-          void openUrl(keyUrl).catch(() =>
-            setLinkError("Couldn’t open the provider’s key page."),
-          );
-        }}
-      >
-        Get an API key <span aria-hidden="true">↗</span>
-      </button>
-      {linkError && (
-        <span role="alert" className="block text-danger">
-          {linkError}
-        </span>
-      )}
-    </>
+    <ExternalLink url={keyUrl}>Get an API key</ExternalLink>
   );
   return (
     <div className="settings-credential">
       {editing ? (
         <>
-          <label
-            className="settings-row-label"
-            htmlFor={`credential-${label.replaceAll(" ", "-")}`}
-          >
-            {label}
-          </label>
           <div className="settings-credential-entry">
-            <input
+            <TextField
               id={`credential-${label.replaceAll(" ", "-")}`}
-              aria-label={label}
+              label={label}
               type="password"
-              className={inputClass}
+              className="flex-1"
               value={draft}
               placeholder={value ? "Enter a new key" : undefined}
               autoComplete="off"
@@ -113,10 +86,7 @@ export default function CredentialField({
               </Button>
             )}
           </div>
-          <p className="settings-row-description">
-            {optional ? "Only needed if your server requires a key. " : ""}
-            Stored encrypted. {getKey}
-          </p>
+          <p className="settings-row-description">Stored encrypted. {getKey}</p>
         </>
       ) : (
         <div className="settings-credential-summary">
@@ -126,10 +96,10 @@ export default function CredentialField({
                 ? "API key change could not be saved"
                 : "Saving API key change…"
               : value
-                ? "API key saved · encrypted"
-                : optional
+                ? "API key saved"
+                : settingKey === "local_api_key"
                   ? "No API key · optional"
-                  : "No API key saved"}
+                  : "No API key"}
           </span>
           {pending && persistence.error && (
             <Button onClick={persistence.retry}>Retry key change</Button>

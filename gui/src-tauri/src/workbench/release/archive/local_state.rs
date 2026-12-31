@@ -26,11 +26,11 @@ impl LocalState {
     }
 }
 
-/// The sync identity, folder paths and outbox of this installation. A restored
-/// store opts in as a new sync device, and never resumes another computer's
-/// connection.
+/// The sync identity, folder paths and outbox of this installation, and the
+/// volumes its project folders are on. A restored store opts in as a new sync
+/// device, and never resumes another computer's connection.
 pub(super) const SYNC: LocalState = LocalState {
-    sql: "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports; DELETE FROM sync_devices;",
+    sql: "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports; DELETE FROM sync_devices; DELETE FROM folder_volumes;",
     on_export: "Failed to remove local sync settings from archive",
     on_restore: "Failed to clear imported sync connection",
 };

@@ -75,14 +75,14 @@ impl Activity {
                     .filter(|s| !s.is_empty() && s.len() <= 512)
                     .ok_or("Invalid Claude Agent call")?;
                 if part["input"]["subagent_type"] != "idea-researcher" {
-                    return Err("Claude requested an unexpected idea subagent type".into());
+                    return Err("Claude requested an unexpected type of idea assistant".into());
                 }
                 if self.calls.insert(id.into()) {
                     self.children.requested(id);
                 }
                 if self.calls.len() > usize::from(count) {
                     return Err(format!(
-                        "Claude requested more than {count} idea subagents."
+                        "Claude requested more than {count} idea assistants."
                     ));
                 }
             }
@@ -95,7 +95,7 @@ impl Activity {
                 }
                 if part["is_error"] == true {
                     return Err(format!(
-                        "Claude could not start a requested idea subagent (requested {count})."
+                        "Claude could not start a requested idea assistant (requested {count})."
                     ));
                 }
                 let result = &v["tool_use_result"];
@@ -122,7 +122,7 @@ impl Activity {
                 {
                     match v["status"].as_str() {
                         Some("completed") => self.children.complete(task),
-                        Some("failed" | "stopped") => return Err(format!("A Claude idea subagent stopped before completing its assignment (requested {count}).")),
+                        Some("failed" | "stopped") => return Err(format!("A Claude idea assistant stopped before completing its assignment (requested {count}).")),
                         _ => {}
                     }
                 }

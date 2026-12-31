@@ -10,6 +10,7 @@ import type {
 } from "../../lib/reportNavigation";
 import { prepareReport } from "../../lib/reportNavigation";
 import { applyHighlights, clearHighlights } from "../../hooks/useFindBar";
+import Button from "../../ui/Button";
 import Select from "../../ui/Select";
 
 /** What the reader of one part needs to know about the others. */
@@ -202,22 +203,20 @@ export default function PagedReport({
           {selected + 1} of {chunks.length}
         </span>
         <span className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            className="ui-page-button"
+          <Button
+            size="sm"
             disabled={selected === 0}
             onClick={() => open(selected - 1)}
           >
             Previous part
-          </button>
-          <button
-            type="button"
-            className="ui-page-button"
+          </Button>
+          <Button
+            size="sm"
             disabled={selected === chunks.length - 1}
             onClick={() => open(selected + 1)}
           >
             Next part
-          </button>
+          </Button>
         </span>
       </nav>
       <div className="min-h-0 flex-1" key={selected}>

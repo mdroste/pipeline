@@ -13,11 +13,13 @@ import {
   type OutputCandidate,
 } from "../../lib/projectRoots";
 import { documentTypes, type DocumentType } from "../../lib/documentTypes";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { plural } from "../../lib/format";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
 import Dialog from "../../ui/Dialog";
 import EmptyState from "../../ui/EmptyState";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
@@ -83,10 +85,7 @@ export default function DiscoverOutputs({
       })
       .catch((e) => {
         if (!controller.signal.aborted)
-          setError(
-            "Couldn't look through the project folder. " +
-              workbenchErrorMessage(e),
-          );
+          setError(couldnt("look through the project folder", e));
       });
     return () => controller.abort();
   }, [workspaceId, connected, attempt]);
@@ -123,7 +122,7 @@ export default function DiscoverOutputs({
     setBusy(false);
     if (Object.keys(failures).length)
       setError(
-        "Couldn't add some outputs. They are still selected, so you can retry.",
+        "Couldn’t add some outputs. They are still selected, so you can retry.",
       );
     else await finish(choices[0]?.path);
   };
@@ -133,8 +132,8 @@ export default function DiscoverOutputs({
       const rule = locks.protection(path);
       return rule.direct || rule.folder;
     }).length;
-    if (protectedCount === paths.length) return "Locked for assistants";
-    return protectedCount ? "1 of 2 files locked" : "File locks…";
+    if (protectedCount === paths.length) return "Locked";
+    return protectedCount ? "1 of 2 files locked" : "Assistant locks…";
   }
   const renderRow = (r: OutputCandidate) => (
     <div key={r.path} className="border-b border-line py-2 last:border-0">
@@ -188,7 +187,7 @@ export default function DiscoverOutputs({
           variant="link"
           size="sm"
           className="shrink-0"
-          aria-label={"Assistant file locks for " + r.path}
+          aria-label={"Assistant locks for " + r.path}
           disabled={busy}
           onClick={() => setLockTarget(discoveredLockFiles(r))}
         >
@@ -197,7 +196,7 @@ export default function DiscoverOutputs({
       </div>
       {errors[r.path] && (
         <Notice tone="error" className="mt-2">
-          Couldn't add this output. {errors[r.path]}
+          Couldn’t add this output. {errors[r.path]}
         </Notice>
       )}
     </div>
@@ -225,13 +224,7 @@ export default function DiscoverOutputs({
         open
         size="lg"
         title="Discover outputs"
-        description={
-          <>
-            {scan && <span className="mb-1 block break-all">{scan.root}</span>}
-            Choose the papers and presentations to add to Documents. You can
-            change their titles and types here.
-          </>
-        }
+        description={scan && <span className="break-all">{scan.root}</span>}
         onClose={() => void finish()}
         dismissible={!busy}
         toolbar={notices || undefined}
@@ -252,7 +245,7 @@ export default function DiscoverOutputs({
                     setBulkOpen(true);
                   }}
                 >
-                  Lock multiple outputs…
+                  Lock several documents…
                 </Button>
               )
             )}
@@ -277,7 +270,7 @@ export default function DiscoverOutputs({
                 )
                   ? "Save"
                   : "Add"}{" "}
-                {selected.size} {selected.size === 1 ? "output" : "outputs"}
+                {plural(selected.size, "output")}
               </Button>
             )}
           </>
@@ -313,46 +306,37 @@ export default function DiscoverOutputs({
           )}
           {suggested.map(renderRow)}
           {optional.length > 0 && (
-            <details
-              className="mt-2"
+            <Fold
+              title={`Other possible outputs (${optional.length})`}
               open={moreOpen}
-              onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+              onToggle={setMoreOpen}
             >
-              <summary className="cursor-pointer text-ui-label">
-                Other possible outputs ({optional.length})
-              </summary>
-              {moreOpen && optional.slice(0, moreLimit).map(renderRow)}
+              {moreOpen && (
+                <div>{optional.slice(0, moreLimit).map(renderRow)}</div>
+              )}
               {moreOpen && optional.length > moreLimit && (
                 <Button onClick={() => setMoreLimit((n) => n + 50)}>
-                  Show more files
+                  Show more
                 </Button>
               )}
-            </details>
+            </Fold>
           )}
           {known.length > 0 && (
-            <details
-              className="mt-2"
-              onToggle={(e) => setKnownOpen(e.currentTarget.open)}
+            <Fold
+              title={`Already in Documents (${known.length})`}
+              open={knownOpen}
+              onToggle={setKnownOpen}
             >
-              <summary className="cursor-pointer text-ui-label">
-                Already in Documents ({known.length})
-              </summary>
-              {knownOpen && known.map(renderRow)}
-            </details>
+              {knownOpen && <div>{known.map(renderRow)}</div>}
+            </Fold>
           )}
           {scan && !scan.rows.length && (
             <EmptyState title="No papers or slide decks found in this folder." />
           )}
           {scan?.partial && (
             <p className="mt-2 text-ui-meta text-ink-muted">
-              Some files couldn't be read or were too large to check. You can
+              Some files couldn’t be read or were too large to check. You can
               add a file directly from Documents.
-            </p>
-          )}
-          {connected && (
-            <p className="mt-3 text-ui-meta text-ink-muted">
-              Skip this step with Continue to project. Choose Discover outputs
-              in Documents later.
             </p>
           )}
         </div>
@@ -366,10 +350,7 @@ export default function DiscoverOutputs({
           onLocked={(count) => {
             setBulkOpen(false);
             setLockNotice(
-              count +
-                " " +
-                (count === 1 ? "output protected" : "outputs protected") +
-                " from assistant edits.",
+              plural(count, "document") + " locked for assistants.",
             );
           }}
         />

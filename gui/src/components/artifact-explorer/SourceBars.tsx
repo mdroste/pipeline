@@ -1,19 +1,31 @@
-// Bars above a source opened from a finding: the way back to the finding and
-// the quoted passage the reader should look for.
-import type { SourceReturn } from "../../lib/artifactTypes";
+// What every source toolbar shares: the way back, the title of what is open,
+// and, under the toolbar, the quoted passage the reader should look for.
+import type { ReactNode } from "react";
+import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import "../report-viewer/quoteHighlight.css";
 
-export function ReturnToFinding({ returnTo }: { returnTo: SourceReturn }) {
+export function BackButton({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
   return (
-    <button
-      type="button"
-      onClick={returnTo.onReturn}
-      className="inline-flex items-center gap-1 font-medium text-ink"
-    >
-      <Icon name="chevron-left" className="h-3.5 w-3.5" />
-      {returnTo.label}
-    </button>
+    <Button variant="quiet" size="sm" className="max-w-full" onClick={onClick}>
+      <Icon name="chevron-left" />
+      <span className="min-w-0 truncate">{label}</span>
+    </Button>
+  );
+}
+
+/** Takes the room the buttons beside it leave, and shortens rather than wraps. */
+export function SourceTitle({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="min-w-24 flex-1 truncate text-ui-body font-semibold text-ink">
+      {children}
+    </h2>
   );
 }
 

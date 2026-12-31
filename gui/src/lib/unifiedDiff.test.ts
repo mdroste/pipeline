@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { conflictRows, newFileRows, parseUnifiedDiff } from "./unifiedDiff";
 
 describe("parseUnifiedDiff", () => {
-  it("numbers both sides and drops Git's file header", () => {
+  it("numbers both sides and drops Git’s file header", () => {
     const rows = parseUnifiedDiff(
       [
         "diff --git a/paper.tex b/paper.tex",

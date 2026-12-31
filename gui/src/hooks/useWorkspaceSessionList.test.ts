@@ -41,7 +41,7 @@ it("reports a failed conversation list instead of rejecting", async () => {
   await expect(load("project")).resolves.toBeUndefined();
 
   expect(onError).toHaveBeenCalledWith(
-    "Could not load the conversation list: Failed to list sessions",
+    "Couldn’t load the conversation list. Failed to list sessions",
   );
   expect(setSessions).not.toHaveBeenCalled();
   expect(setSessionId).not.toHaveBeenCalled();

@@ -1,11 +1,9 @@
 // The Report tab: the reader, or a plain statement of why there is no report
 // to read. Hidden preamble and a partly loaded report are one thin notice at
 // the top of the reading column rather than another band above it.
-import type { ReactNode } from "react";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import Notice from "../../ui/Notice";
-import ReportIssueLink from "../ReportIssueLink";
 import type { OutputView } from "./types";
 
 export function ReadingNotice({
@@ -61,7 +59,7 @@ export function ReadingNotice({
     >
       {fullError ? (
         <div>
-          Couldn't load the full report. {fullError} Use Load full report to
+          Couldn’t load the full report. {fullError} Use Load full report to
           retry.
         </div>
       ) : truncated ? (
@@ -83,33 +81,25 @@ export function MissingReport({
   title,
   description,
   onSources,
-  alert = false,
 }: {
   title: string;
   description: string;
-  onSources?: () => void;
-  alert?: boolean;
+  onSources: () => void;
 }) {
-  const content: ReactNode = (
-    <EmptyState
-      title={title}
-      description={description}
-      action={
-        onSources && (
-          <Button size="sm" onClick={onSources}>
-            Open saved outputs
-          </Button>
-        )
-      }
-    />
-  );
   return (
     <div
-      role={alert ? "alert" : undefined}
+      role="alert"
       className="flex h-full flex-col items-center justify-center p-8"
     >
-      {content}
-      {alert && <ReportIssueLink />}
+      <EmptyState
+        title={title}
+        description={description}
+        action={
+          <Button size="sm" onClick={onSources}>
+            Open Sources
+          </Button>
+        }
+      />
     </div>
   );
 }

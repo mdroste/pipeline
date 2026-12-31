@@ -1,6 +1,6 @@
-import { open as openExternal } from "@tauri-apps/plugin-shell";
 import type { ConnectorId, DatasetVersion } from "../../lib/deskClient";
-import { linkButton, muted } from "../../ui/classes";
+import ExternalLink from "../../ui/ExternalLink";
+import Notice from "../../ui/Notice";
 
 const FRED_TERMS_URL = "https://fred.stlouisfed.org/docs/api/terms_of_use.html";
 
@@ -29,7 +29,7 @@ const CONNECTOR_NOTICES: Record<
   world_bank: {
     source: "World Bank",
     text: [
-      "World Bank data are licensed under Creative Commons Attribution 4.0 (CC BY 4.0) unless an indicator's terms say otherwise. Credit the World Bank and the indicator's source when you use them.",
+      "World Bank data are licensed under Creative Commons Attribution 4.0 (CC BY 4.0) unless an indicator’s terms say otherwise. Credit the World Bank and the indicator’s source when you use them.",
     ],
     link: "World Bank data licences",
     url: "https://datacatalog.worldbank.org/public-licenses",
@@ -57,27 +57,12 @@ export default function ConnectorNotice({
       ? recorded
       : null;
   return (
-    <div
-      role="note"
-      aria-label={`${notice.source} notice`}
-      className="space-y-1 rounded-md border border-line p-3"
-    >
+    <Notice role="note" aria-label={`${notice.source} notice`}>
       {notice.text.map((t) => (
-        <p key={t} className={muted}>
-          {t}
-        </p>
+        <p key={t}>{t}</p>
       ))}
-      {extra && <p className={muted}>{extra}</p>}
-      <a
-        className={linkButton}
-        href={notice.url}
-        onClick={(e) => {
-          e.preventDefault();
-          void openExternal(notice.url).catch(() => undefined);
-        }}
-      >
-        {notice.link}
-      </a>
-    </div>
+      {extra && <p>{extra}</p>}
+      <ExternalLink url={notice.url}>{notice.link}</ExternalLink>
+    </Notice>
   );
 }

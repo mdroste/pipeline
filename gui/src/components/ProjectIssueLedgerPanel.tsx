@@ -17,31 +17,37 @@ import type {
 } from "../lib/reviewCollectionTypes";
 import type { RunSummary } from "../lib/reviewTypes";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
+import { COLLECTION_STATE_LABELS } from "../lib/findingState";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import {
   Button,
   ContextMenu,
   EmptyState,
+  Fold,
   Notice,
+  SectionHeading,
+  Select,
   Skeleton,
+  TextField,
   useContextMenu,
 } from "../ui";
 import FindingMenuItems, { type FindingMenuActions } from "./FindingMenuItems";
-import ReportIssueLink from "./ReportIssueLink";
-import FindingFilter from "./FindingFilter";
 import { filterIssues } from "./issue-ledger/filterIssues";
-import { IssueCard } from "./issue-ledger/IssueCard";
+import { IssueRow } from "./issue-ledger/IssueRow";
 import {
   evidenceTarget,
   exportEvidence,
   exportLedger,
   issueMarkdown,
-  LIFECYCLE,
   occurrenceLabel,
   sourceLabel,
-  STATUS_LABELS,
+  STATUS_CHOICES,
 } from "./issue-ledger/presentation";
+import { plural } from "../lib/format";
 import { severityRank } from "../lib/issues";
+import { severityLabel } from "../lib/reportPresentation";
+
+const STATUSES = ["open", "regressed", "addressed", "dismissed"] as const;
 
 interface Props {
   onNotesChange?: (state: "clean" | "dirty" | "saving") => void;
@@ -91,7 +97,7 @@ export default function ProjectIssueLedgerPanel({
   const ledgerRef = useRef<ProjectIssueLedger | null>(null);
   // Only the latest refresh may install its ledger or report its outcome.
   const refreshRef = useRef(0);
-  // Bumped when the collection or its reports change, so lifecycle, note
+  // Bumped when the collection or its reports change, so status, note
   // and merge responses for the previous scope are discarded.
   const scopeRef = useRef(0);
 
@@ -142,7 +148,7 @@ export default function ProjectIssueLedgerPanel({
     } catch (caught) {
       if (isCurrent())
         setError({
-          lead: "Couldn't load the findings.",
+          lead: "Couldn’t load the findings.",
           detail: workbenchErrorMessage(caught),
           load: true,
         });
@@ -261,7 +267,7 @@ export default function ProjectIssueLedgerPanel({
     } catch (caught) {
       if (scope === scopeRef.current)
         setError({
-          lead: "Couldn't save the finding.",
+          lead: "Couldn’t save the finding.",
           detail: workbenchErrorMessage(caught),
         });
     } finally {
@@ -279,7 +285,7 @@ export default function ProjectIssueLedgerPanel({
       [issue, target].some(({ id, note }) => (noteDrafts[id] ?? note) !== note)
     ) {
       setError({
-        lead: "Couldn't combine the findings.",
+        lead: "Couldn’t combine the findings.",
         detail: "Save the notes on both findings first.",
       });
       return;
@@ -288,10 +294,10 @@ export default function ProjectIssueLedgerPanel({
     setCombining(true);
     try {
       const confirmed = await confirmDialog(
-        `“${issue.title}” will be removed and its report observations moved to “${target?.title ?? "the chosen finding"}”. This can't be undone.`,
+        `“${issue.title}” will be removed, and where it was reported moves to “${target?.title ?? "the chosen finding"}”. This can’t be undone.`,
         {
           title: "Combine these findings?",
-          confirmLabel: "Combine",
+          confirmLabel: "Combine findings",
           destructive: true,
         },
       );
@@ -319,7 +325,7 @@ export default function ProjectIssueLedgerPanel({
     } catch (caught) {
       if (scope === scopeRef.current)
         setError({
-          lead: "Couldn't combine the findings.",
+          lead: "Couldn’t combine the findings.",
           detail: workbenchErrorMessage(caught),
         });
     } finally {
@@ -345,16 +351,16 @@ export default function ProjectIssueLedgerPanel({
       });
     } catch (caught) {
       setError({
-        lead: "Couldn't export the findings.",
+        lead: "Couldn’t export the findings.",
         detail: workbenchErrorMessage(caught),
       });
     }
   };
 
-  // One menu for every card; each item mirrors a control on the card.
+  // One menu for every row; each item mirrors a control in the open row.
   const issueMenu = useContextMenu<ProjectIssue>();
-  /** Opens the card and moves to one of its fields, once the menu has
-   *  handed focus back to the card. */
+  /** Opens the row and moves to one of its fields, once the menu has
+   *  handed focus back to the row. */
   const openField = (issue: ProjectIssue, id: string) => {
     setExpanded((current) => new Set([...current, issue.id]));
     requestAnimationFrame(() => document.getElementById(id)?.focus());
@@ -362,7 +368,9 @@ export default function ProjectIssueLedgerPanel({
   const issueActions = (issue: ProjectIssue): FindingMenuActions => {
     const latest = issue.occurrences[issue.occurrences.length - 1];
     const run = latest ? runsById.get(latest.run_id) : undefined;
-    const cited = latest?.evidence.find((evidence) => evidenceTarget(evidence));
+    const citedIndex =
+      latest?.evidence.findIndex((evidence) => evidenceTarget(evidence)) ?? -1;
+    const cited = latest?.evidence[citedIndex];
     const decisionValue = issue.decision_updated ? issue.status : "automatic";
     const note = noteDrafts[issue.id] ?? issue.note;
     return {
@@ -373,12 +381,12 @@ export default function ProjectIssueLedgerPanel({
       viewEvidence:
         latest && cited
           ? {
-              description: sourceLabel(cited),
+              description: sourceLabel(cited, citedIndex),
               run: () => onOpenRun(latest.run_id, evidenceTarget(cited)),
             }
           : undefined,
-      decisionsLabel: "Lifecycle",
-      decisions: LIFECYCLE.map(([value, label]) => ({
+      decisionsLabel: "Decision",
+      decisions: STATUS_CHOICES.map(([value, label]) => ({
         label,
         checked: decisionValue === value,
         run: () => {
@@ -402,7 +410,7 @@ export default function ProjectIssueLedgerPanel({
     };
   };
 
-  // Stable callbacks for the memoized cards. Lifecycle and merge read the
+  // Stable callbacks for the memoized rows. Status and merge read the
   // latest render's state through a ref, as a handler made during that
   // render would.
   const toggleExpanded = useCallback(
@@ -457,29 +465,25 @@ export default function ProjectIssueLedgerPanel({
 
   return (
     <section className="finding-ledger">
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-[1_1_14rem]">
-          <h2 className="text-sm font-semibold text-ink">
-            Findings across reviews
-          </h2>
-          <p className="mt-1 max-w-3xl text-xs leading-5 text-ink-muted">
-            Pipeline links matching findings across reports. Findings stay open
-            until you mark them addressed.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button size="sm" disabled={loading} onClick={() => void refresh()}>
-            {loading ? "Refreshing…" : "Refresh"}
-          </Button>
-          <Button
-            size="sm"
-            disabled={!ledger || visibleIssues.length === 0}
-            onClick={() => void exportVisible()}
-          >
-            Export visible
-          </Button>
-        </div>
-      </div>
+      <SectionHeading
+        level={2}
+        action={
+          <div className="flex gap-2">
+            <Button size="sm" disabled={loading} onClick={() => void refresh()}>
+              {loading ? "Refreshing…" : "Refresh"}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!ledger || visibleIssues.length === 0}
+              onClick={() => void exportVisible()}
+            >
+              Export visible
+            </Button>
+          </div>
+        }
+      >
+        Findings across reviews
+      </SectionHeading>
 
       {error && (
         <Notice
@@ -496,83 +500,65 @@ export default function ProjectIssueLedgerPanel({
           }
         >
           {error.detail}
-          {!error.detail.includes("changed elsewhere") && <ReportIssueLink />}
         </Notice>
       )}
       {ledger && ledger.warnings.length > 0 && (
         <Notice tone="warning" className="mt-4">
-          <details>
-            <summary className="cursor-pointer">
-              {ledger.warnings.length === 1
-                ? "1 report was not fully included."
-                : `${ledger.warnings.length} reports were not fully included.`}
-            </summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5">
+          <Fold
+            variant="row"
+            title={`${plural(ledger.warnings.length, "report")} ${
+              ledger.warnings.length === 1 ? "was" : "were"
+            } not fully included.`}
+          >
+            <ul className="list-disc space-y-1 pl-5">
               {ledger.warnings.map((warning, index) => (
                 <li key={`${index}-${warning}`}>{warning}</li>
               ))}
             </ul>
-          </details>
+          </Fold>
         </Notice>
       )}
 
-      <div className="finding-counts mt-5 grid gap-2">
-        {(["open", "regressed", "addressed", "dismissed"] as const).map(
-          (status) => (
-            <Button
-              key={status}
-              align="start"
-              aria-pressed={statusFilter === status}
-              onClick={() =>
-                setStatusFilter(statusFilter === status ? "all" : status)
-              }
-              className={`flex-col items-start gap-0 rounded-xl py-2.5 transition-colors ${statusFilter === status ? "border-selection-indicator ring-1 ring-selection-indicator" : "border-line"}`}
-            >
-              <span className="block text-ui-meta font-medium text-ink-muted">
-                {STATUS_LABELS[status]}
-              </span>
-              <span className="mt-1 block text-xl font-semibold text-ink">
-                {counts[status]}
-              </span>
-            </Button>
-          ),
-        )}
-      </div>
-
-      <div className="finding-filters mt-4 grid items-end gap-2">
-        <input
-          aria-label="Search collection findings"
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <TextField
+          type="search"
+          label="Search collection findings"
+          hideLabel
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search titles, locations, notes, or report text…"
-          className="ui-input min-w-0"
+          className="min-w-0 flex-[1_1_14rem]"
         />
-        <FindingFilter
-          label="Status"
+        <Select
+          label="Filter by status"
+          className="max-w-48"
           value={statusFilter}
           onChange={setStatusFilter}
           options={[
             { value: "all", label: "All statuses" },
-            { value: "open", label: "Open" },
-            { value: "regressed", label: "Regressed" },
-            { value: "addressed", label: "Addressed" },
-            { value: "dismissed", label: "Dismissed" },
+            ...STATUSES.map((value) => ({
+              value,
+              label: COLLECTION_STATE_LABELS[value],
+              badge: String(counts[value]),
+            })),
           ]}
         />
-        <FindingFilter
-          label="Severity"
+        <Select
+          label="Filter by severity"
+          className="max-w-48"
           value={severityFilter}
           onChange={setSeverityFilter}
           options={[
             { value: "all", label: "All severities" },
             ...severities.map((severity) => ({
               value: severity,
-              label: severity,
+              label: severityLabel(severity),
             })),
           ]}
         />
-        <FindingFilter
-          label="Workflow"
+        <Select
+          label="Filter by workflow"
+          className="max-w-48"
           value={workflowFilter}
           onChange={setWorkflowFilter}
           options={[
@@ -580,8 +566,9 @@ export default function ProjectIssueLedgerPanel({
             ...workflows.map(([id, name]) => ({ value: id, label: name })),
           ]}
         />
-        <FindingFilter
-          label="Report"
+        <Select
+          label="Filter by report"
+          className="max-w-48"
           value={runFilter}
           onChange={setRunFilter}
           options={[
@@ -590,16 +577,18 @@ export default function ProjectIssueLedgerPanel({
               const run = runsById.get(runId);
               return {
                 value: runId,
-                label: run?.title || run?.input_name || runId,
+                label: run?.title || run?.input_name || "Missing report",
               };
             }),
           ]}
         />
       </div>
 
-      <div className="mt-4 space-y-3">
+      <div
+        className={`finding-list mt-3 ${visibleIssues.length ? "border-t border-line" : ""}`}
+      >
         {visibleIssues.map((issue) => (
-          <IssueCard
+          <IssueRow
             key={issue.id}
             issue={issue}
             isExpanded={expanded.has(issue.id)}

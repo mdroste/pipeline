@@ -10,7 +10,6 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { projectDate } from "../lib/projectIndex";
 import type { WorkbenchSession } from "../lib/workbench/sessionTypes";
 import {
   AutomationFilesDialog,
@@ -20,10 +19,11 @@ import {
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import Badge from "../ui/Badge";
 import EmptyState from "../ui/EmptyState";
+import ListRow from "../ui/ListRow";
 import Notice from "../ui/Notice";
 import Spinner from "../ui/Spinner";
 import Button from "../ui/Button";
-import "./WorkspaceChatList.css";
+import TextField from "../ui/TextField";
 
 export const ProjectChatsContext = createContext<ReactNode>(null);
 export function ProjectChatsOutlet({ fallback }: { fallback: ReactNode }) {
@@ -93,16 +93,17 @@ export default function WorkspaceChatList({
     ? index.conversations.map(({ session }) => byId.get(session.id) ?? session)
     : sessions.filter((s) => Boolean(s.archivedAt) === showArchived);
   return (
-    <section aria-label="Conversations" className="workspace-chat-page">
+    <section aria-label="Conversations" className="space-y-3">
       <div
         className="flex flex-wrap items-center gap-2"
         role="group"
         aria-label="Conversation controls"
       >
-        <input
+        <TextField
           type="search"
-          className="ui-input min-w-0 flex-1"
-          aria-label="Search conversations"
+          label="Search conversations"
+          hideLabel
+          className="min-w-0 flex-1"
           placeholder="Search conversations…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -126,55 +127,55 @@ export default function WorkspaceChatList({
         )}
       </div>
       {listed.length > 0 && (
-        <ul className="workspace-chat-list">
+        <ul className="ui-list">
           {listed.map((session) => {
             const loaded = byId.get(session.id);
             const current = session.id === sessionId;
+            const waiting = running.get(session.id);
             return (
               <li
                 key={session.id}
-                className="workspace-chat-row"
                 onContextMenu={
                   conversationActions && loaded && !disabled
                     ? rowMenu.onContextMenu(loaded)
                     : undefined
                 }
               >
-                <button
-                  type="button"
-                  className="workspace-chat-open"
+                <ListRow
+                  level={3}
+                  title={session.title}
+                  meta={[
+                    current ? "Open now" : null,
+                    loaded?.draft?.trim() ? "Unsent draft" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  line={
+                    waiting !== undefined && (
+                      <Badge
+                        showLabel
+                        kind={waiting ? "attention" : "running"}
+                        label={
+                          waiting ? "Waiting for your approval" : "Responding"
+                        }
+                      />
+                    )
+                  }
+                  time={session.updatedAt}
                   disabled={disabled}
                   aria-current={current ? "true" : undefined}
                   onClick={() => onSelectSession(session.id)}
-                >
-                  <span className="workspace-chat-title">{session.title}</span>
-                  <span className="workspace-chat-meta">
-                    {[
-                      projectDate(session.updatedAt),
-                      current ? "Open now" : null,
-                      loaded?.draft?.trim() ? "Unsent draft" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </button>
-                {running.get(session.id) !== undefined && (
-                  <Badge
-                    kind={running.get(session.id) ? "attention" : "running"}
-                    label={
-                      running.get(session.id)
-                        ? "Needs your approval"
-                        : "Responding"
-                    }
-                  />
-                )}
-                {conversationActions && loaded && (
-                  <ConversationMenu
-                    session={loaded}
-                    disabled={disabled}
-                    {...conversationActions(loaded)}
-                  />
-                )}
+                  actions={
+                    conversationActions &&
+                    loaded && (
+                      <ConversationMenu
+                        session={loaded}
+                        disabled={disabled}
+                        {...conversationActions(loaded)}
+                      />
+                    )
+                  }
+                />
               </li>
             );
           })}
@@ -229,7 +230,7 @@ export default function WorkspaceChatList({
           disabled={disabled}
           onClick={searching ? index.loadMore : onLoadOlderSessions}
         >
-          {searching ? "More matches" : "Show older conversations"}
+          {searching ? "Show more" : "Show older conversations"}
         </Button>
       )}
       {searching && index.moreError && (

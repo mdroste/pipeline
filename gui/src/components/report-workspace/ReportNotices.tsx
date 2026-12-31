@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 
 const noticeExpansion = new Map<string, boolean>();
 
@@ -18,41 +19,32 @@ export default function ReportNotices({
     () => noticeExpansion.get(reportKey) ?? critical,
   );
   if (!notes.length) return null;
+  const heading = critical ? "Limitations" : "Caveats";
   return (
     <section
-      aria-label="Report notices"
-      className="shrink-0 border-b border-line bg-sunken px-6 py-3 text-ui-meta text-ink"
+      aria-label={heading}
+      className="shrink-0 border-b border-line bg-sunken px-[var(--ui-page-gutter)] text-ui-meta text-ink"
     >
-      {notes.length > 0 && (
-        <details
-          open={expanded}
-          onToggle={(event) => {
-            const open = event.currentTarget.open;
-            setExpanded(open);
-            noticeExpansion.set(reportKey, open);
-          }}
-        >
-          <summary className="cursor-pointer font-medium">
-            {critical ? "Report limitations" : "Report notes"} · {notes.length}{" "}
-            {notes.length === 1 ? "notice" : "notices"}
-          </summary>
-          <ul className="mt-2 max-h-48 list-disc space-y-2 overflow-auto whitespace-pre-wrap break-words pl-4">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-          {onSources && (
-            <Button
-              size="sm"
-              variant="link"
-              className="mt-2"
-              onClick={onSources}
-            >
-              Open saved outputs
-            </Button>
-          )}
-        </details>
-      )}
+      <Fold
+        variant="row"
+        title={heading}
+        open={expanded}
+        onToggle={(open) => {
+          setExpanded(open);
+          noticeExpansion.set(reportKey, open);
+        }}
+      >
+        <ul className="max-h-48 list-disc space-y-2 overflow-auto whitespace-pre-wrap break-words pl-4">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+        {onSources && (
+          <Button size="sm" variant="link" className="mt-2" onClick={onSources}>
+            Open Sources
+          </Button>
+        )}
+      </Fold>
     </section>
   );
 }

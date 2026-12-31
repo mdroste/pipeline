@@ -1,4 +1,5 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { useState, type MouseEventHandler } from "react";
 import type {
@@ -94,9 +95,10 @@ export function OverviewRowView({
           </p>
         )}
       </div>
-      <button
-        type="button"
-        className="project-home-link"
+      <Button
+        size="sm"
+        variant="link"
+        className="-my-1 max-w-48 justify-self-end text-right"
         data-project-tour={
           row.action.kind === "run" ? "open-report" : undefined
         }
@@ -104,7 +106,7 @@ export function OverviewRowView({
         onClick={() => onAction(row.action)}
       >
         {busy && row.action.kind === "fetch" ? "Checking…" : row.action.label}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -161,22 +163,20 @@ export default function OverviewRows({
             {block.rows.length}
           </span>
           <IconButton
-            type="button"
-
+            size="sm"
             label={`Previous ${block.title.toLowerCase()}`}
             disabled={page === 0}
             onClick={() => setIndex(page - 1)}
           >
-            <Icon name="arrow-left" className="h-4 w-4" />
+            <Icon name="arrow-left" />
           </IconButton>
           <IconButton
-            type="button"
-
+            size="sm"
             label={`Next ${block.title.toLowerCase()}`}
             disabled={page + 1 === pages}
             onClick={() => setIndex(page + 1)}
           >
-            <Icon name="arrow" className="h-4 w-4" />
+            <Icon name="arrow" />
           </IconButton>
         </nav>
       )}

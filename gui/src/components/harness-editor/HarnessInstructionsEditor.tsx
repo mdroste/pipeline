@@ -7,9 +7,12 @@ import { basePromptOwner } from "./harnessCopy";
 // collapsed preview of the assembled developer instructions when the preset
 // is the one in use. Mirrors PromptEditor's chip + lint layout.
 
-import { memo, useId, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import Button from "../../ui/Button";
+import Field from "../../ui/Field";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
 import Tooltip from "../../ui/Tooltip";
@@ -60,7 +63,6 @@ function HarnessInstructionsEditor({
   const baseLint =
     baseInstructions === null ? [] : lintHarnessInstructions(baseInstructions);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const baseLabelId = useId();
   const lint = useMemo(() => lintHarnessInstructions(value), [value]);
   const bytes = useMemo(() => byteLength(value), [value]);
 
@@ -84,39 +86,39 @@ function HarnessInstructionsEditor({
 
   return (
     <div className="space-y-3 text-ink">
-      <div>
-        <p id={baseLabelId} className="ui-field-label">
-          Base prompt
-        </p>
-        <Select
-          labelledBy={baseLabelId}
-          className="mt-1 w-full"
-          value={baseInstructions === null ? "default" : "replace"}
-          disabled={readOnly || busy}
-          options={[
-            { value: "default", label: `Use ${provider} default` },
-            { value: "replace", label: "Replace base prompt" },
-          ]}
-          onChange={(mode) => {
-            if ((mode === "default") !== (baseInstructions === null))
-              onBaseChange(mode === "default" ? null : "");
-          }}
-        />
-      </div>
+      <Field label="Base prompt">
+        {(field) => (
+          <Select
+            id={field.id}
+            labelledBy={field.labelId}
+            className="w-full"
+            value={baseInstructions === null ? "default" : "replace"}
+            disabled={readOnly || busy}
+            options={[
+              { value: "default", label: `Use ${provider} default` },
+              { value: "replace", label: "Replace base prompt" },
+            ]}
+            onChange={(mode) => {
+              if ((mode === "default") !== (baseInstructions === null))
+                onBaseChange(mode === "default" ? null : "");
+            }}
+          />
+        )}
+      </Field>
       {baseInstructions !== null && (
         <>
-          <p className="text-xs text-ink-muted">
+          <p className="text-ui-meta text-ink-muted">
             This text replaces{" "}
             {owner
               ? `${owner}’s built-in base prompt`
               : "Pipeline’s one-line base prompt"}
-            . Pipeline’s supplemental instructions and the runtime’s tools and
-            permissions still apply.
+            . Pipeline’s added instructions, the tools, and the permissions
+            still apply.
           </p>
           {readOnly ? (
             <pre
               aria-label="Replacement base prompt"
-              className="max-h-80 overflow-auto whitespace-pre-wrap rounded border border-line bg-sunken p-3 text-xs leading-relaxed"
+              className="max-h-80 overflow-auto whitespace-pre-wrap rounded-ui-xs border border-line bg-sunken p-3 text-ui-meta leading-relaxed"
             >
               {baseInstructions}
             </pre>
@@ -144,22 +146,26 @@ function HarnessInstructionsEditor({
             </p>
           )}
           {baseLint.map((hit) => (
-            <p key={hit.message} className="text-xs text-warning">
+            <Notice
+              key={hit.message}
+              tone={hit.level === "error" ? "error" : "warning"}
+            >
               {hit.message}
-            </p>
+            </Notice>
           ))}
         </>
       )}
-      <details
+      <Fold
+        title={
+          runtime === "codex"
+            ? "Built-in prompt templates"
+            : `${provider} default prompt`
+        }
         open={viewNative}
-        onToggle={(event) => setViewNative(event.currentTarget.open)}
-        className="rounded-lg border border-line text-xs"
+        onToggle={setViewNative}
       >
-        <summary className="cursor-pointer px-3 py-2 font-semibold">
-          View {provider} default prompt
-        </summary>
         {viewNative && (
-          <div className="border-t border-line p-3">
+          <div className="text-ui-label">
             {isApiProvider(runtime) ? (
               <p>
                 API and local models have no base prompt of their own. Unless a
@@ -182,11 +188,8 @@ function HarnessInstructionsEditor({
             )}
           </div>
         )}
-      </details>
-      <h3 className="text-xs font-semibold">Additional instructions</h3>
-      <p className="text-xs text-ink-muted">
-        Add instructions for every message that uses this profile.
-      </p>
+      </Fold>
+      <SectionHeading level={3}>Additional instructions</SectionHeading>
       {!readOnly && blocks.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-ui-meta">
           <span className="mr-1 text-ink-muted">Insert built-in block:</span>
@@ -206,19 +209,21 @@ function HarnessInstructionsEditor({
       {readOnly ? (
         <pre
           aria-label="Additional instructions"
-          className="min-h-[8rem] flex-1 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-sunken p-4 text-xs leading-relaxed text-ink"
+          className="min-h-[8rem] flex-1 overflow-auto whitespace-pre-wrap rounded-ui-md border border-line bg-sunken p-4 text-ui-meta leading-relaxed text-ink"
         >
-          {value.trim() || "This profile adds no supplemental instructions."}
+          {value.trim() || "No instructions yet."}
         </pre>
       ) : (
-        <textarea
+        <TextField
+          multiline
           ref={textareaRef}
-          aria-label="Additional instructions"
+          label="Additional instructions"
+          hideLabel
           value={value}
           disabled={busy}
           onChange={(event) => onChange(event.target.value)}
           spellCheck
-          className="ui-input min-h-[8rem] w-full flex-1 resize-none p-4 leading-relaxed"
+          inputClassName="min-h-64 leading-relaxed"
         />
       )}
       <div className="mt-1 text-ui-meta text-ink-muted">
@@ -235,35 +240,29 @@ function HarnessInstructionsEditor({
           ))}
         </ul>
       )}
-      <details className="mt-3 rounded-lg border border-line">
-        <summary className="cursor-pointer px-3 py-2 text-ui-label font-semibold">
-          Pipeline instructions for this conversation
-        </summary>
-        <div className="space-y-2 border-t border-line p-3">
+      <Fold title="Pipeline instructions for this conversation">
+        <div className="space-y-3">
           {(inUse && effective
             ? instructionSections(effective)
             : (promptLayers ?? [])
           ).map((section) => (
-            <section
-              key={section.id}
-              className="rounded border border-line bg-surface"
-            >
-              <h4 className="ui-section-label border-b border-line px-2 py-1">
+            <section key={section.id}>
+              <SectionHeading level={4} look="label">
                 {section.label}
-              </h4>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap p-2 text-ui-meta text-ink">
+              </SectionHeading>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-ui-meta text-ink">
                 {section.text}
               </pre>
             </section>
           ))}
           {!inUse && (
-            <p className="text-xs text-ink-muted">
-              Use this profile in the conversation to preview its supplemental
-              instructions with the recipe and context.
+            <p className="text-ui-meta text-ink-muted">
+              Use this profile in the conversation to preview its added
+              instructions with the guided task and sources.
             </p>
           )}
         </div>
-      </details>
+      </Fold>
     </div>
   );
 }

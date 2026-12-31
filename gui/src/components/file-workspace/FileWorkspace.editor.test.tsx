@@ -58,7 +58,7 @@ async function loadOnce() {
       initial={{ path: "run.log" }}
     />,
   );
-  const button = await screen.findByRole("button", { name: "Load more" });
+  const button = await screen.findByRole("button", { name: "Show more" });
   const view = EditorView.findFromDOM(
     screen.getByRole("textbox", { name: "Source editor: run.log" }),
   )!;
@@ -88,7 +88,7 @@ it("fetches a range once however quickly Load more is pressed", async () => {
       initial={{ path: "run.log" }}
     />,
   );
-  const button = await screen.findByRole("button", { name: "Load more" });
+  const button = await screen.findByRole("button", { name: "Show more" });
   fireEvent.click(button);
   fireEvent.click(button);
   await settle();
@@ -129,17 +129,17 @@ it("continues from the bytes it has read, not the length of decoded text", async
       initial={{ path: "run.log" }}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
   await settle();
   expect(ranges).toEqual(["bytes=2-5"]);
   const view = EditorView.findFromDOM(
     screen.getByRole("textbox", { name: "Source editor: run.log" }),
   )!;
   expect(view.state.sliceDoc()).toBe("\ufffd \ufffd AB");
-  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
-it("keeps no draft of a file that can't be edited", async () => {
+it("keeps no draft of a file that can’t be edited", async () => {
   const { view } = await loadOnce();
   act(() => view.dispatch({ changes: { from: 0, insert: "x" } }));
   await settle();
@@ -193,9 +193,8 @@ it("follows a draft equation from the second pane and returns to the original se
     right.dispatch({ selection: { anchor: anchor + 2, head: anchor } }),
   );
   right.scrollDOM.scrollTop = 24;
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "Preview reference" })[1],
-  );
+  fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[1]);
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Preview reference/ }));
   const target = await screen.findByRole("button", {
     name: /main.tex:3 · Unsaved draft/,
   });
@@ -213,7 +212,7 @@ it("follows a draft equation from the second pane and returns to the original se
   expect(dest.state.sliceDoc(selection.from, selection.to)).toBe("eq:euler");
   fireEvent.keyDown(editors[1], { key: "F12", shiftKey: true });
   expect(await screen.findByText("eq:euler · 1 use found")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.keyDown(editors[1], { key: "ArrowLeft", altKey: true });
   const returned = EditorView.findFromDOM(
     await screen.findByRole("textbox", { name: "Source editor: appendix.tex" }),
   )!;

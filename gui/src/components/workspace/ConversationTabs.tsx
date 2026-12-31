@@ -8,6 +8,7 @@ import useTabReorder from "../file-workspace/useTabReorder";
 import type { ConversationTab } from "../../hooks/workspace/useConversationTabs";
 import { useDeskDock } from "../deskDock";
 import { Icon } from "../../ui/icons";
+import WorkStatus from "../../ui/WorkStatus";
 import {
   ContextMenu,
   MenuGroups,
@@ -179,7 +180,7 @@ export default function ConversationTabs({
               }}
             >
               {(selected ? working : running?.has(tab.id)) && (
-                <span className="workspace-tab-working" aria-hidden="true" />
+                <WorkStatus size="tab" state="running" label="" />
               )}
               <span className="file-tab-label">{tab.title}</span>
               {(selected ? working : running?.has(tab.id)) && (
@@ -195,7 +196,7 @@ export default function ConversationTabs({
               disabled={disabled}
               onClick={() => onClose(tab.id)}
             >
-              <Icon name="close" className="h-3.5 w-3.5" />
+              <Icon size="sm" name="close" />
             </button>
           </div>
         );

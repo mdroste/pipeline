@@ -328,7 +328,7 @@ const depsReport = {
     { name: "pdftoppm", found: true, version: "bundled", path: "/Applications/Pipeline.app/Contents/Resources/poppler/pdftoppm", required: true, hint: "" },
     { name: "pdftotext", found: true, version: "bundled", path: "/Applications/Pipeline.app/Contents/Resources/poppler/pdftotext", required: true, hint: "" },
     depsAttention
-      ? { name: "PaddleOCR-VL Full Parser", found: false, version: "", path: "", required: true, hint: "Install from Settings → PDF extraction, or run `pipeline-cli engines install paddle` from a source build." }
+      ? { name: "PaddleOCR-VL Full Parser", found: false, version: "", path: "", required: true, hint: "Install from Settings → Reviews → PDF reading, or run `pipeline-cli engines install paddle` from a source build." }
       : { name: "PaddleOCR-VL Full Parser", found: true, version: "managed 2026.09.2", path: "/Users/mike/Library/Application Support/com.pipeline.app/engines/paddle/run.py", required: true, hint: "Managed PaddleOCR layout client, recognition runtime, and models are installed." },
     { name: "PDF extractor configuration", found: true, version: "paddleocr-vl-full", path: "", required: true, hint: "The selected PDF extraction method is supported." },
     { name: "Local LLM server", found: false, version: "", path: "", required: false, hint: "" },

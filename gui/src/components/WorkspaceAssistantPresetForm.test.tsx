@@ -53,7 +53,7 @@ it("keeps Your writing on in a copy of the Writing profile", () => {
   expect(screen.getByRole("checkbox", { name: "Your writing" })).toBeChecked();
   expect(screen.queryByText(/Evidence/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Save as new profile" }));
-  expect(onSave).toHaveBeenCalledWith("Writing — custom", "Draft.", [
+  expect(onSave).toHaveBeenCalledWith("Writing (custom)", "Draft.", [
     "paper_context",
     "own_writing",
   ]);

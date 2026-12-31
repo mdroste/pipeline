@@ -179,7 +179,7 @@ it("reports a busy conversation at once and keeps the message for a later send",
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   expect(result.current.conversation.error).toBe(
-    "Message not sent: a response is still running in this conversation. Send it when that response finishes.",
+    "Message not sent: an answer is still running in this conversation. Send it when that answer finishes.",
   );
   expect(openDraft(result.current)).toBe("A question for B");
   expect(result.current.conversation.pendingUser).toBeNull();
@@ -415,7 +415,7 @@ it("leaves the composer alone for a follow-up or automation preparing in this co
   followUp.unmount();
 });
 
-it("keeps another conversation's draft when a message box left meanwhile finishes an edit", async () => {
+it("keeps another conversation’s draft when a message box left meanwhile finishes an edit", async () => {
   const { result, unmount } = await open("A");
   act(() => result.current.persistence.editDraft("Queue this"));
   const left = result.current.persistence.editDraft;
@@ -578,7 +578,7 @@ it("shows one copy of the prompt and the whole reply on returning to a running c
   hook.unmount();
 });
 
-it("keeps the prompt on screen until the transcript holds this turn's copy", async () => {
+it("keeps the prompt on screen until the transcript holds this turn’s copy", async () => {
   const hook = await sendInA();
   await act(async () => {
     await hook.result.current.navigation.selectSession("B");
@@ -624,7 +624,7 @@ it("does not repeat a finished message of a running turn in the live reply", asy
   hook.unmount();
 });
 
-it("forgets a finished turn's text, so a stale reply never returns", async () => {
+it("forgets a finished turn’s text, so a stale reply never returns", async () => {
   const hook = await sendInA();
   await emit(delta("Finished reply"));
   await act(async () => {
@@ -734,7 +734,7 @@ describe("the saved route", () => {
   });
 });
 
-it("still leaves a conversation after a model save fails, keeping Send's barrier", async () => {
+it("still leaves a conversation after a model save fails, keeping Send’s barrier", async () => {
   const { result, unmount } = await open("A");
   mocks.updateSession.mockRejectedValueOnce(new Error("revision conflict"));
   act(() => {
@@ -744,7 +744,7 @@ it("still leaves a conversation after a model save fails, keeping Send's barrier
   });
   await waitFor(() =>
     expect(result.current.conversation.error).toContain(
-      "Couldn't save the model selection",
+      "Couldn’t save the model selection",
     ),
   );
   expect(result.current.conversation.model).toBe("");
@@ -875,12 +875,12 @@ describe("entering a conversation by route", () => {
   });
 });
 
-describe("a conversation's load errors", () => {
+describe("a conversation’s load errors", () => {
   it("keeps a failed refresh on screen once the saved transcript appears", async () => {
     mocks.reconcileSession.mockRejectedValue(new Error("offline"));
     const { result, unmount } = await open("A");
     expect(result.current.conversation.error).toContain(
-      "Could not refresh the conversation",
+      "Couldn’t refresh the conversation",
     );
     unmount();
   });
@@ -889,7 +889,7 @@ describe("a conversation's load errors", () => {
     mocks.listSessions.mockRejectedValue(new Error("offline"));
     const { result, unmount } = await open("A");
     expect(result.current.conversation.error).toContain(
-      "Could not load the conversation list",
+      "Couldn’t load the conversation list",
     );
     unmount();
   });
@@ -960,7 +960,7 @@ describe("a send reopened near the end of its setup", () => {
     unmount();
   });
 
-  it("stays locked when the unsent message can't be read back", async () => {
+  it("stays locked when the unsent message can’t be read back", async () => {
     saved.A = conversation("A", "Question");
     mocks.activeTurns.mockResolvedValue([unacknowledged()]);
     const { result, unmount } = await open("A");

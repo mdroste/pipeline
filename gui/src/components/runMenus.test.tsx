@@ -38,7 +38,7 @@ function list(runs: ReturnType<typeof queuedRun>[]) {
   return handlers;
 }
 
-it("gives a running review the rail's actions on right-click", () => {
+it("gives a running review the rail’s actions on right-click", () => {
   const { onCancel, onOpen } = list([queuedRun("draft", "running")]);
   const row = screen.getByRole("button", { name: /^draft\.pdf/ });
   expect(fireEvent.contextMenu(row)).toBe(false);
@@ -85,12 +85,12 @@ it("lets a finished review be dismissed and its review ID copied", async () => {
     "Open report",
     "Copy input path",
     "Copy review ID",
-    "Dismiss from list",
+    "Dismiss",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Copy review ID" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("run_42"));
   fireEvent.contextMenu(screen.getByRole("button", { name: /^final\.pdf/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Dismiss from list" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Dismiss" }));
   expect(onDismiss).toHaveBeenCalledWith("final");
 });
 
@@ -107,7 +107,6 @@ it("restores or deletes a report in Trash from its right-click menu", () => {
     <ReviewHistoryTrash
       runs={[run]}
       loading={false}
-      refresh={async () => undefined}
       restore={restore}
       remove={remove}
     />,

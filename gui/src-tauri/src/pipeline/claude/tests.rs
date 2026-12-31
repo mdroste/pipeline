@@ -431,6 +431,53 @@ fn cli_paths_normalize_mac_windows_and_permission_rules() {
         absolute_rule_path("C:/Users/Mike/Paper"),
         "//C:/Users/Mike/Paper"
     );
+    assert_eq!(
+        edit_rules("/Users/Mike/Paper"),
+        ["Edit(//Users/Mike/Paper/**)"]
+    );
+    assert_eq!(
+        edit_rules("C:/Users/Mike/Paper"),
+        [
+            "Edit(//C:/Users/Mike/Paper/**)",
+            "Edit(//c/Users/Mike/Paper/**)"
+        ]
+    );
+    assert_eq!(edit_rules("D:/"), ["Edit(//D:/**)", "Edit(//d/**)"]);
+    assert_eq!(edit_rules("//server/share"), ["Edit(//server/share/**)"]);
+}
+
+#[test]
+fn a_windows_write_step_names_its_folders_in_both_forms() {
+    let workspace = plan_cli_workspace(
+        Some("C:/Users/ann/Paper"),
+        &["C:/Users/ann/Paper", "D:/runs/r1/shared"],
+        None,
+        Some("C:/runs/r1/by-step/s1"),
+    )
+    .unwrap();
+    let args = plan_args(
+        &["Read", "Write"],
+        None,
+        &workspace,
+        Some("C:/runs/r1/by-step/s1"),
+    );
+    let allowed = flag(&args, "--allowedTools").unwrap();
+    let denied = flag(&args, "--disallowedTools").unwrap();
+    for rule in [
+        "Edit(//C:/runs/r1/by-step/s1/**)",
+        "Edit(//c/runs/r1/by-step/s1/**)",
+    ] {
+        assert!(allowed.contains(rule), "{allowed}");
+        assert!(!denied.contains(rule), "{denied}");
+    }
+    for rule in [
+        "Edit(//C:/Users/ann/Paper/**)",
+        "Edit(//c/Users/ann/Paper/**)",
+        "Edit(//D:/runs/r1/shared/**)",
+        "Edit(//d/runs/r1/shared/**)",
+    ] {
+        assert!(denied.contains(rule), "{denied}");
+    }
 }
 
 #[test]
@@ -741,6 +788,7 @@ fn credential_folders_cannot_be_review_roots() {
         "/Users/x/Paper",
         "/Users/x/.pipeline/runs/r1/by-step/s1",
         "/Users/x/.pipeline/workbench/handoffs/h1",
+        "/Users/x/.pipeline/cache/tmp/session-a1/pipeline_step_context_b2",
         "/Users/x/.sshkeys-notes",
     ] {
         argv::refuse_secret_roots(&plan(allowed), None, home).unwrap();

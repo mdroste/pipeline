@@ -63,7 +63,7 @@ describe("highlightQuote", () => {
     expect(element.innerHTML).toBe("<p>Nothing relevant here.</p>");
   });
 
-  it("skips KaTeX's hidden source and restores the text when cleared", () => {
+  it("skips KaTeX’s hidden source and restores the text when cleared", () => {
     const element = container(
       '<p>The value <span class="katex"><span class="katex-mathml">beta</span><span class="katex-html">β</span></span> beta is large.</p>',
     );

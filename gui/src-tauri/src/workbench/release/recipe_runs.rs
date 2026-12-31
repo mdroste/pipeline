@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+/// Recorded with a completed recipe, newest first.
+const MAX_RECORDED_RUNS: u32 = 1_000;
+/// Output manifests kept with those runs. With the runs' IDs, this stays under
+/// the 1 MiB that each completion field may hold.
+const MAX_RECORDED_MANIFESTS: usize = 768 * 1024;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct InputCheck {
@@ -61,14 +67,15 @@ fn check_required_inputs(
                     Some(id) => connection.query_row("SELECT EXISTS(SELECT 1 FROM execution_profiles WHERE workspace_id=?1 AND test_status='passed')", [id], |row| row.get::<_, bool>(0)).map_err(|error| WorkbenchError::storage("Failed to check recipe execution profiles", error))?,
                     None => false,
                 },
-                "Test at least one execution profile successfully",
+                "Run a saved command’s test successfully",
             ),
             "primary_source" => (
                 match workspace_id {
-                    Some(id) => connection.query_row("SELECT EXISTS(SELECT 1 FROM sources s JOIN source_versions v ON v.source_id=s.id WHERE s.workspace_id=?1 AND v.access_state IN ('partial','full'))", [id], |row| row.get::<_, bool>(0)).map_err(|error| WorkbenchError::storage("Failed to check recipe source access", error))?,
+                    // Projects from before documents replaced sources can still hold a source.
+                    Some(id) => connection.query_row("SELECT EXISTS(SELECT 1 FROM papers WHERE workspace_id=?1 AND id IS NOT ?2 AND current_revision_id IS NOT NULL AND archived=0) OR EXISTS(SELECT 1 FROM sources s JOIN source_versions v ON v.source_id=s.id WHERE s.workspace_id=?1 AND v.access_state IN ('partial','full'))", params![id, paper_id], |row| row.get::<_, bool>(0)).map_err(|error| WorkbenchError::storage("Failed to check recipe source access", error))?,
                     None => false,
                 },
-                "Import at least one accessible source; confirm primary-source status in the completion card",
+                "In Documents, choose Add document to add at least one source besides this conversation's own paper",
             ),
             _ => (false, "This custom required input has no automatic detector"),
         };
@@ -129,7 +136,7 @@ pub fn start_recipe(store: &Store, request: StartRecipeRequest) -> WorkbenchResu
     if let Some(existing) = connection.query_row("SELECT id, workspace_id, session_id, recipe_snapshot_json, status, artifacts_json, checks_json, unresolved_issues_json, missing_evidence_json, started_at, completed_at FROM recipe_runs WHERE operation_id=?1", [&request.operation_id], recipe_run_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to check recipe idempotency", error))? {
         if existing.session_id != request.session_id || existing.recipe.id != request.recipe_id {
             return Err(WorkbenchError::invalid(
-                "Recipe operation id was already used for different inputs",
+                "Guided task operation id was already used for different inputs",
             ));
         }
         return Ok(existing);
@@ -143,7 +150,9 @@ pub fn start_recipe(store: &Store, request: StartRecipeRequest) -> WorkbenchResu
         .optional()
         .map_err(|error| WorkbenchError::storage("Failed to resolve recipe session", error))?
         .flatten()
-        .ok_or_else(|| WorkbenchError::invalid("Recipes require a conversation in a Workspace"))?;
+        .ok_or_else(|| {
+            WorkbenchError::invalid("Guided tasks require a conversation in a Workspace")
+        })?;
     let recipe = find_recipe(store, Some(&workspace_id), &request.recipe_id)?;
     let checks = check_recipe_inputs(store, &request.session_id, &request.recipe_id)?;
     let missing = checks
@@ -164,14 +173,46 @@ pub fn start_recipe(store: &Store, request: StartRecipeRequest) -> WorkbenchResu
 }
 
 fn get_recipe_run(store: &Store, id: &str) -> WorkbenchResult<RecipeRun> {
-    store.connection()?.query_row("SELECT id, workspace_id, session_id, recipe_snapshot_json, status, artifacts_json, checks_json, unresolved_issues_json, missing_evidence_json, started_at, completed_at FROM recipe_runs WHERE id=?1", [id], recipe_run_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read recipe run", error))?.ok_or_else(|| WorkbenchError::invalid("Recipe run was not found"))
+    store.connection()?.query_row("SELECT id, workspace_id, session_id, recipe_snapshot_json, status, artifacts_json, checks_json, unresolved_issues_json, missing_evidence_json, started_at, completed_at FROM recipe_runs WHERE id=?1", [id], recipe_run_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read recipe run", error))?.ok_or_else(|| WorkbenchError::invalid("Guided task run was not found"))
+}
+
+/// The runs this conversation has completed since the recipe started. One whose
+/// manifest no longer fits is recorded by ID, which still leads to the run.
+fn completed_runs(
+    connection: &rusqlite::Connection,
+    run: &RecipeRun,
+) -> WorkbenchResult<Vec<Value>> {
+    let failed = |error| WorkbenchError::storage("Failed to read the recipe's runs", error);
+    let mut statement = connection
+        .prepare("SELECT id, output_manifest_json FROM research_executions WHERE workspace_id=?1 AND session_id=?2 AND outcome='completed' AND created_at>=?3 ORDER BY created_at DESC, id LIMIT ?4")
+        .map_err(failed)?;
+    let mut rows = statement
+        .query(params![
+            run.workspace_id,
+            run.session_id,
+            run.started_at,
+            MAX_RECORDED_RUNS
+        ])
+        .map_err(failed)?;
+    let mut left = MAX_RECORDED_MANIFESTS;
+    let mut recorded = Vec::new();
+    while let Some(row) = rows.next().map_err(failed)? {
+        let id: String = row.get(0).map_err(failed)?;
+        let manifest: String = row.get(1).map_err(failed)?;
+        let mut kept = Value::Null;
+        if manifest.len() <= left {
+            left -= manifest.len();
+            kept = serde_json::from_str(&manifest).unwrap_or(Value::Null);
+        }
+        recorded.push(json!({"executionId": id, "outputManifest": kept}));
+    }
+    Ok(recorded)
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompleteRecipeRequest {
     pub recipe_run_id: String,
-    pub artifacts: Vec<Value>,
     pub checks: Vec<Value>,
     pub unresolved_issues: Vec<String>,
     pub missing_evidence: Vec<String>,
@@ -185,55 +226,19 @@ pub fn complete_recipe(
     let run = get_recipe_run(store, &request.recipe_run_id)?;
     if run.status != "active" {
         return Err(WorkbenchError::invalid(
-            "Recipe run is missing or already complete",
+            "Guided task run is missing or already complete",
         ));
     }
-    if request.artifacts.len() > 100
-        || request.checks.len() > 100
+    if request.checks.len() > 100
         || request.unresolved_issues.len() > 200
         || request.missing_evidence.len() > 200
     {
         return Err(WorkbenchError::invalid(
-            "Recipe completion contains too many records",
+            "Guided task completion contains too many records",
         ));
     }
     let connection = store.connection()?;
-    let mut execution_ids = HashSet::with_capacity(request.artifacts.len());
-    let mut artifacts = Vec::with_capacity(request.artifacts.len());
-    for artifact in &request.artifacts {
-        let execution_id = artifact
-            .get("executionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| WorkbenchError::invalid("Recipe artifacts require an executionId"))?;
-        validate_id("execution id", execution_id)?;
-        if !execution_ids.insert(execution_id) {
-            return Err(WorkbenchError::invalid(
-                "Recipe artifacts contain a duplicate execution",
-            ));
-        }
-        let output_manifest: String = connection
-            .query_row(
-                "SELECT output_manifest_json FROM research_executions WHERE id=?1 AND workspace_id=?2 AND session_id=?3 AND outcome='completed'",
-                params![execution_id, run.workspace_id, run.session_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to validate recipe artifact", error)
-            })?
-            .ok_or_else(|| {
-                WorkbenchError::invalid(
-                    "Recipe artifacts must be completed executions from this conversation",
-                )
-            })?;
-        let output_manifest = serde_json::from_str::<Value>(&output_manifest).map_err(|error| {
-            WorkbenchError::invalid(format!("Execution output manifest is invalid: {error}"))
-        })?;
-        artifacts.push(json!({
-            "executionId": execution_id,
-            "outputManifest": output_manifest,
-        }));
-    }
+    let artifacts = completed_runs(&connection, &run)?;
 
     let expected_checks = run
         .recipe
@@ -248,17 +253,17 @@ pub fn complete_recipe(
         let name = check
             .get("name")
             .and_then(Value::as_str)
-            .ok_or_else(|| WorkbenchError::invalid("Recipe check records require a name"))?;
+            .ok_or_else(|| WorkbenchError::invalid("Guided task check records require a name"))?;
         let status = check
             .get("status")
             .and_then(Value::as_str)
-            .ok_or_else(|| WorkbenchError::invalid("Recipe check records require a status"))?;
+            .ok_or_else(|| WorkbenchError::invalid("Guided task check records require a status"))?;
         if !expected_checks.contains(name)
             || !seen_checks.insert(name)
             || !matches!(status, "recorded" | "not_recorded")
         {
             return Err(WorkbenchError::invalid(
-                "Recipe check records must uniquely match the recipe snapshot",
+                "Guided task check records must uniquely match the recipe snapshot",
             ));
         }
         if status == "not_recorded" {
@@ -268,7 +273,7 @@ pub fn complete_recipe(
     }
     if seen_checks != expected_checks {
         return Err(WorkbenchError::invalid(
-            "Recipe completion must record every expected check",
+            "Guided task completion must record every expected check",
         ));
     }
     let paper_id: Option<String> = connection
@@ -281,7 +286,7 @@ pub fn complete_recipe(
         .map_err(|error| {
             WorkbenchError::storage("Failed to validate the recipe conversation", error)
         })?
-        .ok_or_else(|| WorkbenchError::invalid("Recipe conversation was not found"))?;
+        .ok_or_else(|| WorkbenchError::invalid("Guided task conversation was not found"))?;
     for input in check_required_inputs(
         &connection,
         Some(&run.workspace_id),
@@ -295,8 +300,9 @@ pub fn complete_recipe(
     missing_evidence.sort();
     missing_evidence.dedup();
     let unresolved_issues =
-        validate_completion_notes("Recipe unresolved issues", request.unresolved_issues)?;
-    let missing_evidence = validate_completion_notes("Recipe missing evidence", missing_evidence)?;
+        validate_completion_notes("Guided task unresolved issues", request.unresolved_issues)?;
+    let missing_evidence =
+        validate_completion_notes("Guided task missing evidence", missing_evidence)?;
     let encoded = [
         serde_json::to_string(&artifacts).map_err(|error| {
             WorkbenchError::invalid(format!("Invalid recipe artifacts: {error}"))
@@ -312,7 +318,7 @@ pub fn complete_recipe(
     ];
     if encoded.iter().any(|value| value.len() > 1024 * 1024) {
         return Err(WorkbenchError::invalid(
-            "Recipe completion fields exceed 1 MiB",
+            "Guided task completion fields exceed 1 MiB",
         ));
     }
     let status = if unresolved_issues.is_empty() && missing_evidence.is_empty() {
@@ -324,7 +330,7 @@ pub fn complete_recipe(
     let changed = connection.execute("UPDATE recipe_runs SET status=?2, artifacts_json=?3, checks_json=?4, unresolved_issues_json=?5, missing_evidence_json=?6, completed_at=?7 WHERE id=?1 AND status='active'", params![request.recipe_run_id, status, artifacts, checks, unresolved_issues, missing_evidence, now()]).map_err(|error| WorkbenchError::storage("Failed to complete recipe", error))?;
     if changed != 1 {
         return Err(WorkbenchError::invalid(
-            "Recipe run is missing or already complete",
+            "Guided task run is missing or already complete",
         ));
     }
     get_recipe_run(store, &request.recipe_run_id)
@@ -357,3 +363,6 @@ pub fn list_recipe_runs(store: &Store, session_id: &str) -> WorkbenchResult<Vec<
         .map_err(|error| WorkbenchError::storage("Failed to decode recipe runs", error))?;
     Ok(rows)
 }
+
+#[cfg(test)]
+mod tests;

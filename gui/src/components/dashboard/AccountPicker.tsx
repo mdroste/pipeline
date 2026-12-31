@@ -1,6 +1,9 @@
 /** OAuth stays native. Only the browser prompt and a temporary list of
  * choices enter the view. Cancel pending flows when leaving this editor. */
+import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
 import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
 import { useEffect, useRef, useState } from "react";
 import {
   dashboardClient,
@@ -10,7 +13,7 @@ import {
 } from "../../lib/dashboardClient";
 import { open } from "@tauri-apps/plugin-shell";
 import Select from "../../ui/Select";
-import { primary, quiet, small } from "./Rows";
+
 import type { Feed, Selection } from "./feeds";
 
 function cancel(attempt: string | null) {
@@ -62,7 +65,7 @@ export default function AccountPicker({
   }
   function browse(url: string) {
     void open(url).catch(() =>
-      setError("Couldn't open your browser. Choose Retry to try once more."),
+      setError("Couldn’t open your browser. Choose Retry to try once more."),
     );
   }
   async function start(login: Login) {
@@ -84,7 +87,7 @@ export default function AccountPicker({
         setError(
           typeof e === "string"
             ? e
-            : "Couldn't sign in. Choose Retry to try once more.",
+            : "Couldn’t sign in. Choose Retry to try once more.",
         );
     } finally {
       if (active.current === attempt) {
@@ -112,22 +115,23 @@ export default function AccountPicker({
         <>
           <div className="dash-tools">
             <strong>{catalog.account}</strong>
-            <button type="button" className={quiet} onClick={reset}>
+            <Button size="sm" variant="quiet" onClick={reset}>
               Change account
-            </button>
+            </Button>
           </div>
           <div className="dash-connect-fields">
             {catalog.resources.length > 8 && (
-              <input
+              <TextField
+                label={"Find a " + resource}
+                hideLabel
                 type="search"
-                className="ui-input"
-                aria-label={"Find a " + resource}
                 placeholder={"Find a " + resource}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             )}
             <Select
+              className="w-full"
               label={github ? "Repository" : "Calendar"}
               value={selection ? String(selection.index) : ""}
               placeholder={"Choose a " + resource}
@@ -169,31 +173,26 @@ export default function AccountPicker({
             <code className="dash-device-code">{prompt.userCode}</code>
           )}
           {prompt && (
-            <button
-              type="button"
-              className={small}
-              onClick={() => browse(prompt.url)}
-            >
+            <Button size="sm" onClick={() => browse(prompt.url)}>
               Open browser
-            </button>
+            </Button>
           )}
-          <button type="button" className={quiet} onClick={reset}>
+          <Button size="sm" variant="quiet" onClick={reset}>
             Cancel sign-in
-          </button>
+          </Button>
         </div>
       ) : (
         <>
           {!!accounts.size && (
             <div className="dash-tools">
               {Array.from(accounts, ([account, id]) => (
-                <button
-                  type="button"
+                <Button
                   key={id}
-                  className={small}
+                  size="sm"
                   onClick={() => void start({ method: "existing", id })}
                 >
                   Use {account}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -206,70 +205,65 @@ export default function AccountPicker({
           </p>
           <div className="dash-connect-fields">
             {!tokenMode && (
-              <label>
-                {github ? "GitHub App client ID" : "Google Desktop client ID"}
-                <input
-                  ref={client}
-                  autoComplete="off"
-                  className="ui-input"
-                  maxLength={256}
-                  placeholder={
-                    github ? "Client ID" : "…apps.googleusercontent.com"
-                  }
-                />
-              </label>
+              <TextField
+                label={
+                  github ? "GitHub App client ID" : "Google Desktop client ID"
+                }
+                ref={client}
+                autoComplete="off"
+                maxLength={256}
+                placeholder={
+                  github ? "Client ID" : "…apps.googleusercontent.com"
+                }
+              />
             )}
             {(!github || tokenMode) && (
-              <label>
-                {tokenMode
-                  ? "Fine-grained token"
-                  : "Desktop client secret (if provided)"}
-                <input
-                  ref={secret}
-                  className="ui-input"
-                  type="password"
-                  maxLength={tokenMode ? 8192 : 512}
-                  autoComplete="off"
-                  placeholder={tokenMode ? "github_pat_…" : "Client secret"}
-                />
-              </label>
+              <TextField
+                label={
+                  tokenMode
+                    ? "Fine-grained token"
+                    : "Desktop client secret (if provided)"
+                }
+                ref={secret}
+                type="password"
+                maxLength={tokenMode ? 8192 : 512}
+                autoComplete="off"
+                placeholder={tokenMode ? "github_pat_…" : "Client secret"}
+              />
             )}
           </div>
           <div className="dash-tools">
-            <button type="button" className={primary} onClick={signIn}>
+            <Button size="sm" variant="primary" onClick={signIn}>
               {tokenMode
                 ? "Load repositories"
                 : github
                   ? "Sign in with GitHub"
                   : "Sign in with Google"}
-            </button>
+            </Button>
             {github && (
-              <button
-                type="button"
-                className={small}
+              <Button
+                size="sm"
                 onClick={() => {
                   reset();
                   setTokenMode(!tokenMode);
                 }}
               >
                 {tokenMode ? "Use browser sign-in" : "Use a fine-grained token"}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className={quiet}
-              onClick={() =>
-                browse(
-                  tokenMode
-                    ? "https://github.com/settings/personal-access-tokens/new?name=Pipeline+Dashboard&issues=read"
-                    : github
-                      ? "https://github.com/settings/apps"
-                      : "https://console.cloud.google.com/auth/clients",
-                )
+            <ExternalLink
+              look="quiet"
+              size="sm"
+              url={
+                tokenMode
+                  ? "https://github.com/settings/personal-access-tokens/new?name=Pipeline+Dashboard&issues=read"
+                  : github
+                    ? "https://github.com/settings/apps"
+                    : "https://console.cloud.google.com/auth/clients"
               }
             >
-              {tokenMode ? "Create token ↗" : "App settings ↗"}
-            </button>
+              {tokenMode ? "Create token" : "App settings"}
+            </ExternalLink>
           </div>
         </>
       )}

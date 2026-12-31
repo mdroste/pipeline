@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 import { projectMapFixture } from "../../../e2e/projectMapFixture";
 import {
-  ago,
   cellName,
   contactSheet,
   coverageSentence,
@@ -12,12 +11,11 @@ import {
   folderRows,
   lineage,
   mapCounts,
-  outlineSummary,
   readmeTable,
   sectionRows,
   stateSentence,
   statusFacts,
-  statusPills,
+  statusWarnings,
 } from "./derive";
 import type { MapExhibit } from "./types";
 
@@ -70,14 +68,14 @@ it("counts what needs a look and says so in the status line", () => {
     markers: 2,
   });
   expect(statusFacts(map, Date.now())).toEqual([
-    "built 2 hours ago",
+    "built 2 hr ago",
     "41 pages",
     "11,840 words",
   ]);
-  expect(statusPills(map).map((pill) => [pill.label, pill.tab])).toEqual([
-    ["3 figures behind their code", "exhibits"],
-    ["1 undefined reference", "checks"],
-    ["1 number to check", "checks"],
+  // The figures behind their code are counted at the head of their own section.
+  expect(statusWarnings(map)).toEqual([
+    "1 undefined reference",
+    "1 number to check",
   ]);
 });
 
@@ -88,7 +86,7 @@ it("says nothing needs a look when nothing does", () => {
     references: [],
     numbers: [],
   };
-  expect(statusPills(quiet)).toEqual([]);
+  expect(statusWarnings(quiet)).toEqual([]);
   const unbuilt = { ...quiet, built: null };
   expect(statusFacts(unbuilt, Date.now())[0]).toBe("not built yet");
 });
@@ -117,7 +115,6 @@ it("lays the paper out by section with its exhibits and open items", () => {
     { tone: "idle", text: "2 notes left in the text" },
   ]);
   expect(rows[8].items[0].text).toBe("1 undefined reference");
-  expect(outlineSummary(map)).toBe("7 sections, 2 appendices");
   // Who changed a section since the last visit follows its open items.
   const changed = sectionRows(map, {
     s4: { who: "A. Rivera", when: "yesterday" },
@@ -131,7 +128,7 @@ it("lays the paper out by section with its exhibits and open items", () => {
   expect(changed[0].items.at(-1)?.text).toBe("You changed it");
 });
 
-it("names a section's exhibits in a few words", () => {
+it("names a section’s exhibits in a few words", () => {
   const numbered = (kind: "table" | "figure", numbers: (string | null)[]) =>
     numbers.map((number) => ({ ...exhibit("e1"), kind, number }));
   expect(
@@ -191,9 +188,7 @@ it("keeps what needs a look on a short contact sheet", () => {
     "Figure 4",
   ]);
   expect(contactSheet(map, 20)).toHaveLength(11);
-  expect(exhibitSummary(map)).toBe(
-    "11 in the paper · 3 behind · 2 not found in code",
-  );
+  expect(exhibitSummary(map)).toBe("3 behind · 2 not found in code");
 });
 
 it("explains a state and traces an exhibit back to its data", () => {
@@ -221,7 +216,7 @@ it("explains a state and traces an exhibit back to its data", () => {
       now,
     ),
   ).toMatch(
-    /^05_event_study\.R was committed today at .+, after this file; commit dates can’t show whether it was run again$/,
+    /^05_event_study\.R was committed today at .+, after this file, but commit dates can’t show whether it was run again$/,
   );
   expect(stateSentence(unknown({}, "e2"), now)).toBe(
     "Not all of the folder’s code was read, and no script that was read names this file",
@@ -263,7 +258,7 @@ it("writes the README table from the map and nothing else", () => {
   expect(readmeTable(piped)).toContain("Size \\| age");
 });
 
-it("describes the folder's layout in rows", () => {
+it("describes the folder’s layout in rows", () => {
   const rows = folderRows(map);
   expect(rows.map((row) => row.id)).toEqual([
     "paper",
@@ -287,13 +282,7 @@ it("says what was read", () => {
   ).toContain("numbers follow the order of appearance");
 });
 
-it("writes times and cells in plain words", () => {
-  const now = Date.UTC(2026, 11, 6, 12);
-  expect(ago(now - 20_000, now)).toBe("just now");
-  expect(ago(now - 5 * 60_000, now)).toBe("5 min ago");
-  expect(ago(now - 3 * 3_600_000, now)).toBe("3 hours ago");
-  expect(ago(now - 26 * 3_600_000, now)).toBe("yesterday");
-  expect(ago(now - 4 * 86_400_000, now)).toBe("4 days ago");
+it("writes cells in plain words", () => {
   expect(cellName({ row: "Exposure", column: "(2)" })).toBe(
     "Exposure, column (2)",
   );
@@ -350,15 +339,14 @@ it("speaks of a Word paper as saved and a Quarto paper as rendered", () => {
     ],
   };
   expect(statusFacts(word, now)).toEqual([
-    "last saved 3 hours ago by J. Okafor",
+    "last saved 3 hr ago by J. Okafor",
     "14 pages",
     "11,840 words",
   ]);
-  const pills = statusPills(word).map((pill) => pill.label);
-  expect(pills).toContain("1 picture older than its file");
-  expect(pills).toContain("1 broken cross-reference");
+  expect(exhibitSummary(word)).toContain("1 older than its file");
+  expect(statusWarnings(word)).toContain("1 broken cross-reference");
   expect(stateSentence(word.exhibits[0], now)).toBe(
-    "The picture in the paper is an earlier copy of wages.png; insert the file again to update it",
+    "The picture in the paper is an earlier copy of wages.png, so the file needs to be inserted again",
   );
   const items = sectionRows(word)
     .find((row) => row.section.id === top.id)!

@@ -51,7 +51,7 @@ use tokio::sync::{oneshot, watch, Mutex, OwnedRwLockReadGuard, OwnedRwLockWriteG
 
 static ACCOUNT: OnceLock<Mutex<Option<Arc<ChatgptAccount>>>> = OnceLock::new();
 const BUSY: &str = "Wait for active Conversations, Reviews, or the current sign-in to finish before changing the ChatGPT account";
-const SIGN_IN_WAITING: &str = "A ChatGPT sign-in is waiting in your browser. Finish it, or cancel it in Settings → Models → OpenAI.";
+const SIGN_IN_WAITING: &str = "A ChatGPT sign-in is waiting in your browser. Finish it, or cancel it in Settings → Models → ChatGPT.";
 pub(crate) const ACCOUNT_IN_USE: &str =
     "Another Pipeline process is using ChatGPT, such as a review started in Terminal. Try again when it finishes.";
 /// What the command line says instead. The app holds the account until it quits.
@@ -59,8 +59,8 @@ const ACCOUNT_IN_USE_BY_APP: &str = "The Pipeline app or another command is usin
 static COMMAND_LINE: AtomicBool = AtomicBool::new(false);
 const SIGN_IN: &str = "Sign in to ChatGPT in Settings to use Conversations and Reviews";
 const PLAN_OFF: &str =
-    "Pipeline can't use your ChatGPT plan yet. Turn on plan use in Settings → Models → OpenAI";
-const AUTOMATIONS_OFF: &str = "Automations can't use your ChatGPT plan yet. In Settings → Models → OpenAI, open More account actions and choose Allow automations, then retry";
+    "Pipeline can't use your ChatGPT plan yet. Turn on plan use in Settings → Models → ChatGPT";
+const AUTOMATIONS_OFF: &str = "Automations can't use your ChatGPT plan yet. In Settings → Models → ChatGPT, open More account actions and choose Allow automations, then retry";
 /// `unsupported_account_type` for a sign-in without permission to use the plan.
 const PLAN_OFF_KIND: &str = "plan_use_off";
 /// How long someone has to finish in the browser.

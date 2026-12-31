@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
 import SegmentedControl from "../../ui/SegmentedControl";
 import TextField from "../../ui/TextField";
 import LogLines from "../console/LogLines";
@@ -10,6 +11,7 @@ import {
   type LogLevelFilter,
 } from "../../lib/consolePresentation";
 import { copyToClipboard } from "../../lib/clipboard";
+import { plural } from "../../lib/format";
 import type { LogEntry } from "../../lib/reviewRuntimeTypes";
 
 /** Lines drawn at once; the newest are kept while following. */
@@ -92,7 +94,7 @@ export default function ActivityLog({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           className="w-44"
-          inputClassName="h-7 text-xs"
+          inputClassName="h-7 text-ui-meta"
         />
         <SegmentedControl
           label="Show lines"
@@ -103,10 +105,10 @@ export default function ActivityLog({
         <Button
           size="sm"
           variant="quiet"
-          aria-pressed={timestamps}
+          pressed={timestamps}
           onClick={() => setTimestamps((value) => !value)}
         >
-          Times
+          Show times
         </Button>
         <span className="ml-auto flex items-center gap-2">
           {!follow && (
@@ -146,14 +148,12 @@ export default function ActivityLog({
         }}
       >
         {visible.length === 0 ? (
-          <p className="py-6 text-sm text-ink-muted">
-            {filtered ? "No lines match." : empty}
-          </p>
+          <EmptyState compact title={filtered ? "No matches." : empty} />
         ) : (
           <>
             {start > 0 && (
-              <p className="mb-2 text-xs text-ink-muted">
-                {start} earlier {start === 1 ? "line" : "lines"} not shown.
+              <p className="mb-2 text-ui-meta text-ink-muted">
+                {plural(start, "earlier line")} not shown.
               </p>
             )}
             <LogLines

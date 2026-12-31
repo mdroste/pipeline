@@ -44,6 +44,14 @@ const config: PipelineConfig = {
   ],
 };
 
+/** A step of the one list, with its details. */
+const steps = () => within(screen.getByRole("list", { name: "Review steps" }));
+const step = (label: string) => steps().getByText(label).closest("li")!;
+const stepNames = () =>
+  steps()
+    .getAllByRole("listitem")
+    .map((item) => item.querySelector("summary")?.textContent);
+
 describe("RunPreview", () => {
   it("lists optional documents once and identifies the steps that can consult them", () => {
     const [analysis, synthesis] = config.steps;
@@ -79,14 +87,14 @@ describe("RunPreview", () => {
     expect(screen.getByText(/Every review in the batch/)).toHaveTextContent(
       /estimate excludes/,
     );
-    expect(
-      screen.getByText("Reads: Analysis results · Optional documents"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Reads: Document text, visuals · Document overview"),
-    ).toBeInTheDocument();
+    expect(step("Synthesis")).toHaveTextContent(
+      "ReadsAnalysis results · Optional documents",
+    );
+    expect(step("Analysis")).toHaveTextContent(
+      "ReadsDocument text, visuals · Document overviewTools",
+    );
   });
-  it("summarizes the run and keeps per-step access in a disclosure", async () => {
+  it("summarizes the run and keeps what each step reads inside it", async () => {
     const user = userEvent.setup();
     render(
       <RunPreview
@@ -128,14 +136,14 @@ describe("RunPreview", () => {
     expect(screen.getByText(/^Claude, Gemini, Local/)).toBeVisible();
     expect(screen.queryByText(/default provider/i)).not.toBeInTheDocument();
 
-    const details = screen.getByText("Reads: Analysis results");
+    const details = screen.getByText(
+      "Document text, visuals · Document overview",
+    );
     expect(details).not.toBeVisible();
-    await user.click(screen.getByText("Steps and what each can read"));
+    await user.click(screen.getByText("Analysis"));
     expect(details).toBeVisible();
-    expect(
-      screen.getByText("Reads: Document text, visuals · Document overview"),
-    ).toBeVisible();
-    expect(screen.getByText("Tools: Web search")).toBeVisible();
+    expect(step("Analysis")).toHaveTextContent("CallsUp to 6");
+    expect(step("Analysis")).toHaveTextContent("ToolsWeb search");
     expect(screen.getByText("Planning the review")).toBeVisible();
   });
 
@@ -160,16 +168,16 @@ describe("RunPreview", () => {
       />,
     );
 
-    const row = (label: string) =>
-      screen.getByText(label).parentElement as HTMLElement;
-    expect(row("Planning the review")).toHaveTextContent("ChatGPT · 1–3 calls");
-    expect(row("Subject and method specialists")).toHaveTextContent(
-      "Claude, Gemini · 4–12 calls",
+    expect(step("Planning the review")).toHaveTextContent(
+      "ModelChatGPTCalls1–3",
+    );
+    expect(step("Subject and method specialists")).toHaveTextContent(
+      "ModelClaude, GeminiCalls4–12",
     );
     expect(screen.queryByText(/default provider/i)).not.toBeInTheDocument();
   });
 
-  it("uses the specialists’ assigned model while keeping the first reviewer's file access", () => {
+  it("uses the specialists’ assigned model while keeping the first reviewer’s file access", () => {
     render(
       <RunPreview
         config={{
@@ -201,15 +209,15 @@ describe("RunPreview", () => {
         onCancel={() => {}}
       />,
     );
-    const row = screen.getByText("ChatGPT · 2–6 calls").closest("li");
-    expect(row).toHaveTextContent("Subject and method specialists");
+    const row = step("Subject and method specialists");
+    expect(row).toHaveTextContent("ModelChatGPT · AutomaticCalls2–6");
     expect(row).toHaveTextContent(
       "Document text, visuals · Document overview · Optional documents",
     );
     expect(screen.getByText("About 4–16 model calls")).toBeVisible();
   });
 
-  it("warns when the usage-limit backup couldn't run", () => {
+  it("warns when the usage-limit backup couldn’t run", () => {
     const plan = {
       profileId: "review",
       inputMode: "document",
@@ -238,7 +246,7 @@ describe("RunPreview", () => {
     expect(screen.getByRole("button", { name: "Start review" })).toBeEnabled();
   });
 
-  it("says when the editors will match the author's writing", () => {
+  it("says when the editors will match the author’s writing", () => {
     const plan = {
       profileId: "declaude",
       inputMode: "document",
@@ -284,6 +292,87 @@ describe("RunPreview", () => {
     expect(screen.getByText(notice)).toBeVisible();
   });
 
+  it("gives each warning once: in the list to check, or beside the estimate", () => {
+    const notice = "13 files (3.4 GB) will be left out.";
+    const reason =
+      "This estimate may exceed your limit. At the limit, Pipeline skips steps that have not started and saves completed results as a partial report.";
+    const details = (confirmReasons: string[]) => (
+      <RunPreview
+        plan={{
+          profileId: "review",
+          inputMode: "folder",
+          inputInterpretation: "source_tree",
+          stages: [],
+          inputNotices: [notice],
+          usageEstimate: {
+            documentTokens: 1000,
+            callsLow: 8,
+            callsHigh: 12,
+            inputTokensLow: 1,
+            inputTokensHigh: 2,
+            cachedInputTokensLow: 0,
+            cachedInputTokensHigh: 0,
+            outputTokensLow: 1,
+            outputTokensHigh: 2,
+            unpricedCalls: 0,
+            subscriptionCallsHigh: 12,
+            maxCalls: 10,
+            exceedsCostLimit: false,
+            exceedsCallLimit: true,
+          },
+        }}
+        config={config}
+        inputPath="/work/package"
+        confirmReasons={confirmReasons}
+        onCancel={() => {}}
+        onRun={() => {}}
+      />
+    );
+    const { rerender } = render(details([]));
+    expect(screen.queryByText("Check before starting.")).toBeNull();
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(screen.getAllByText(notice)).toHaveLength(1);
+    rerender(details([reason, notice]));
+    const check = screen
+      .getByText("Check before starting.")
+      .closest<HTMLElement>('[role="status"]')!;
+    expect(within(check).getByText(reason)).toBeVisible();
+    expect(within(check).getByText(notice)).toBeVisible();
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(screen.getAllByText(notice)).toHaveLength(1);
+  });
+
+  it("opens the diagram and the designer from the prepared review", async () => {
+    const user = userEvent.setup();
+    const onConfigure = vi.fn();
+    render(
+      <RunPreview
+        config={config}
+        inputPath="/papers/draft.pdf"
+        plan={{
+          profileId: "review",
+          inputMode: "document",
+          inputInterpretation: "document",
+          stages: [],
+        }}
+        onConfigure={onConfigure}
+        onCancel={() => {}}
+        onRun={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "View diagram" }));
+    const dialog = screen.getByRole("dialog", { name: "Review steps" });
+    await user.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+    await user.click(screen.getByText("Analysis"));
+    await user.click(
+      within(step("Analysis")).getByRole("button", {
+        name: "Edit in designer",
+      }),
+    );
+    expect(onConfigure).toHaveBeenCalledWith("analysis");
+  });
+
   it("requires an explicit confirmation", async () => {
     const onRun = vi.fn();
     const onCancel = vi.fn();
@@ -317,7 +406,7 @@ describe("RunPreview", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it("offers Close in the tutorial's stand-in for the sheet", async () => {
+  it("offers Close in the tutorial’s stand-in for the sheet", async () => {
     const onCancel = vi.fn();
     render(
       <RunPreview
@@ -366,7 +455,7 @@ describe("RunPreview", () => {
     expect(screen.getByRole("button", { name: "Add to queue" })).toBeEnabled();
   });
 
-  it("lists every step as a plain numbered list, marking conditional ones", () => {
+  it("lists every step once, in the order it runs", () => {
     render(
       <RunPreview
         config={config}
@@ -382,12 +471,11 @@ describe("RunPreview", () => {
         onRun={() => {}}
       />,
     );
-    const steps = screen.getByRole("list", { name: "Review steps" });
-    expect(
-      within(steps)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["Analysis", "Synthesis"]);
+    expect(stepNames()).toEqual([
+      "1Planning the review",
+      "2Analysis",
+      "3Synthesis",
+    ]);
     expect(screen.queryByText(/Parallel|Sequential/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Starting…" })).toBeDisabled();
   });
@@ -424,7 +512,10 @@ describe("RunPreview", () => {
     );
     // The required orientation call contributes the fixed unit.
     expect(screen.getByText("About 1–2 model calls")).toBeVisible();
-    expect(screen.getByText("Conditional (only when needed)")).toBeVisible();
+    expect(stepNames()).toEqual([
+      "1Planning the review",
+      "2ConditionalOnly when needed",
+    ]);
   });
 
   it("shows bounded runtime-assembled specialists for Auto Review", () => {
@@ -517,21 +608,15 @@ describe("RunPreview", () => {
         onRun={() => {}}
       />,
     );
-    expect(
-      screen.getByText(
-        "Pipeline selects 2–6 subject and method specialists for each document.",
-      ),
-    ).toBeVisible();
-    const outline = screen.getByRole("list", { name: "Review steps" });
-    expect(
-      within(outline)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["Reading the document", "Independent reviewers", "Consolidate"]);
+    expect(stepNames()).toEqual([
+      "1Planning the review",
+      "2Contribution & Literature",
+      "3Claims & Consistency",
+      "4Exposition & Architecture",
+      "5Subject and method specialists2–6 for each document",
+      "6Consolidate",
+    ]);
     expect(screen.getByText("About 7–13 model calls")).toBeVisible();
-    expect(
-      screen.getByText("Subject and method specialists"),
-    ).toBeInTheDocument();
     expect(screen.getByText(/Specialist results \(2–6\)/)).toBeInTheDocument();
     expect(
       screen.getByText(/Exposition & Architecture results/),
@@ -595,17 +680,15 @@ describe("RunPreview", () => {
       />,
     );
 
-    expect(
-      screen.getByText(
-        "Pipeline selects 2–4 subject and method specialists for each document.",
-      ),
-    ).toBeVisible();
+    expect(screen.getByText("2–4 for each document")).toBeVisible();
     expect(screen.getByText("About 6–10 model calls")).toBeVisible();
-    expect(screen.getByText(/2–4 calls/)).toBeInTheDocument();
+    expect(step("Subject and method specialists")).toHaveTextContent(
+      "Calls2–4",
+    );
   });
 });
 
-it("shows the exact batch note, its edit action, and each model step's access", async () => {
+it("shows the exact batch note, its edit action, and each model step’s access", async () => {
   const user = userEvent.setup();
   const onEdit = vi.fn();
   const note = "Model assumptions\n{var:literal} <b>plain text</b>";
@@ -628,12 +711,9 @@ it("shows the exact batch note, its edit action, and each model step's access", 
   );
   expect(screen.getByText(/Model assumptions/).textContent).toBe(note);
   expect(
-    screen.getByText("Shared with every review agent for all 3 documents."),
+    screen.getByText("Sent to every reviewer, for all 3 documents."),
   ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Edit" }));
   expect(onEdit).toHaveBeenCalledOnce();
-  await user.click(screen.getByText("Steps and what each can read"));
-  expect(screen.getAllByText(/^Reads: Additional instructions/)).toHaveLength(
-    3,
-  );
+  expect(screen.getAllByText(/^Additional instructions · /)).toHaveLength(3);
 });

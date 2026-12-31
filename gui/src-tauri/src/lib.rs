@@ -37,6 +37,7 @@ mod output;
 mod pangram;
 mod pipeline;
 mod pipeline_config;
+mod private_temp;
 mod process;
 mod process_tree;
 mod projects;
@@ -626,6 +627,8 @@ fn setup(
     // Listing %TEMP% can be slow, so it doesn't hold the first paint.
     std::thread::spawn(commands::cleanup_stale_print_exports);
     engines::schedule_stale_managed_engine_cleanup();
+    // A crash can leave a model in memory with nothing watching it.
+    tauri::async_runtime::spawn(local_models::engine::end_leftover());
     std::thread::spawn(cli_tools::refresh_installed);
     engines::schedule_default_gpu_setup(crate::emit::from_app(app.handle().clone()));
     // Recovery scales with run history, so it must not hold the window

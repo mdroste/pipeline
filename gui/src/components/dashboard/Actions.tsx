@@ -1,7 +1,9 @@
 /** Mutations use the same operations and optimistic revisions as Notes.
  * Due dates and work blocks are separate local planning choices. */
+import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
 import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
 import { useState } from "react";
 import {
   projectClient,
@@ -15,9 +17,9 @@ import { useActionItems } from "./useActionItems";
 import {
   date,
   Action,
+  AddButton,
   List,
-  primary,
-  quiet,
+  Minutes,
   project,
   Row,
   type Props,
@@ -117,30 +119,32 @@ export default function Actions({
               onChange={select}
             />
           )}
-          <input
+          <TextField
+            label="Action item"
+            hideLabel
             required
-            className="ui-input"
             placeholder="What needs doing?"
-            aria-label="Action item"
             maxLength={2000}
             value={objective}
             onChange={(e) => setObjective(e.target.value)}
           />
           <div className="dash-tools">
-            <button
-              className={primary}
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
               disabled={busy || !objective.trim() || !target}
             >
               Add action item
-            </button>
-            <button
-              type="button"
-              className={quiet}
+            </Button>
+            <Button
+              size="sm"
+              variant="quiet"
               disabled={busy}
               onClick={() => setCreating(false)}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -217,44 +221,29 @@ export default function Actions({
                     if (update({ ...plan, due: next, blocks })) setEditing("");
                   }}
                 >
-                  <label>
-                    Due{" "}
-                    <input
-                      type="datetime-local"
-                      name="deadline"
-                      defaultValue={due ? localTime(due) : ""}
-                      className="ui-input"
-                    />
-                  </label>
-                  <label>
-                    Add work block{" "}
-                    <input
-                      type="datetime-local"
-                      className="ui-input"
-                      name="start"
-                    />
-                  </label>
-                  <label>
-                    Minutes{" "}
-                    <input
-                      className="ui-input"
-                      type="number"
-                      name="minutes"
-                      defaultValue={60}
-                      min={5}
-                      max={1440}
-                      required
-                    />
-                  </label>
+                  <TextField
+                    label="Due"
+                    type="datetime-local"
+                    name="deadline"
+                    defaultValue={due ? localTime(due) : ""}
+                  />
+                  <TextField
+                    label="Add work block"
+                    type="datetime-local"
+                    name="start"
+                  />
+                  <Minutes name="minutes" initial={60} min={5} />
                   <div className="dash-tools">
-                    <button className={primary}>Save</button>
-                    <button
-                      type="button"
-                      className={quiet}
+                    <Button size="sm" variant="primary" type="submit">
+                      Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="quiet"
                       onClick={() => setEditing("")}
                     >
                       Cancel
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
@@ -264,19 +253,18 @@ export default function Actions({
         more={projects
           .filter((p) => data.rows.get(p.id)?.data?.nextCursor)
           .map((p) => (
-            <button
+            <Button
               key={p.id}
-              className={quiet}
+              size="sm"
+              variant="quiet"
               onClick={() => project(p.id, "tasks")}
             >
               All items · {p.name}
-            </button>
+            </Button>
           ))}
       />
       {!creating && projects.length > 0 && (
-        <button className={quiet} onClick={() => setCreating(true)}>
-          ＋ Add action item
-        </button>
+        <AddButton label="Add action item" onClick={() => setCreating(true)} />
       )}
     </>
   );

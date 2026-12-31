@@ -107,8 +107,8 @@ export default function RunMenuItems({ actions }: { actions: RunMenuActions }) {
           ),
         ],
         [
-          rename && <MenuItem onSelect={rename}>Rename and tag…</MenuItem>,
-          dismiss && <MenuItem onSelect={dismiss}>Dismiss from list</MenuItem>,
+          rename && <MenuItem onSelect={rename}>Details…</MenuItem>,
+          dismiss && <MenuItem onSelect={dismiss}>Dismiss</MenuItem>,
           trash && (
             <MenuItem danger onSelect={trash}>
               Move to Trash

@@ -269,7 +269,7 @@ it("keeps names available while retrying a failed source", async () => {
   ]);
   render(<AppSearch {...props()} />);
   const user = userEvent.setup();
-  await screen.findByText(/Couldn't load Reviews/);
+  await screen.findByText(/Couldn’t load Reviews/);
   expect(screen.getByRole("option", { name: /Citation check/ })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Retry search" }));
   expect(
@@ -572,9 +572,7 @@ it("finds conversation messages and opens the conversation at the message", asyn
     screen.getByText("Messages searched: newest 1 conversation."),
   ).toBeVisible();
 
-  await user.click(
-    screen.getByRole("button", { name: "Search older messages" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Show more messages" }));
   await screen.findByRole("option", { name: /cluster by firm or by state/ });
   expect(mocks.messageSearch).toHaveBeenLastCalledWith(
     "cluster by firm",
@@ -584,7 +582,7 @@ it("finds conversation messages and opens the conversation at the message", asyn
     expect.any(AbortSignal),
   );
   expect(
-    screen.queryByRole("button", { name: "Search older messages" }),
+    screen.queryByRole("button", { name: "Show more messages" }),
   ).not.toBeInTheDocument();
   expect(screen.getByText("Messages searched: 1 conversation.")).toBeVisible();
   // Newest first, as the search returned them.
@@ -607,12 +605,12 @@ it("leaves messages out of other result types and says when they could not be se
   mocks.messageSearch.mockRejectedValue(new Error("store busy"));
   render(<AppSearch {...props()} />);
   const user = await search("cluster");
-  await screen.findByText(/Couldn't search conversation messages/);
+  await screen.findByText(/Couldn’t search conversation messages/);
   const calls = mocks.messageSearch.mock.calls.length;
   await chip(user, "Documents");
   await waitFor(() =>
     expect(
-      screen.queryByText(/Couldn't search conversation messages/),
+      screen.queryByText(/Couldn’t search conversation messages/),
     ).not.toBeInTheDocument(),
   );
   expect(mocks.messageSearch).toHaveBeenCalledTimes(calls);
@@ -669,7 +667,7 @@ it("finds settings and opens them at the setting", async () => {
   const user = await search("theme");
   await user.click(
     await screen.findByRole("option", {
-      name: /^AppearanceGeneral$/,
+      name: /^ThemeGeneral$/,
     }),
   );
   expect(mocks.navigate).toHaveBeenCalledWith({

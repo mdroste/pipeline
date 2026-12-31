@@ -19,7 +19,7 @@ export const LEFT_OUT = {
   large: "over 32 MB",
   space: "the copy is full",
   online: "online only",
-  unreadable: "couldn't be read",
+  unreadable: "couldn’t be read",
 };
 export const fileList = (files: string[]) =>
   files.length > 20

@@ -1,18 +1,11 @@
 /* The primary sidebar. These rules also style the project navigation that the
    Workspace page portals into it, and the icon rail's flyouts. */
-:root {
-  --nav-active: var(--ui-border);
-  --nav-hover: var(--ui-hover);
-  --nav-text: var(--ui-muted);
-  --nav-strong: var(--ui-text);
-  --nav-line: var(--ui-border);
-}
 .nav-row,
 .nav-child {
   display: flex;
   width: 100%;
   align-items: center;
-  color: var(--nav-text);
+  color: var(--ui-muted);
   text-align: left;
   transition:
     background-color 0.12s,
@@ -24,7 +17,7 @@
   padding: 0 var(--ui-space-2);
   border-radius: var(--ui-radius-sm);
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .nav-child {
   gap: var(--ui-space-1-5);
@@ -35,8 +28,8 @@
 }
 .nav-row:hover:not(:disabled),
 .nav-child:hover:not(:disabled) {
-  background: var(--nav-hover);
-  color: var(--nav-strong);
+  background: var(--ui-hover);
+  color: var(--ui-text);
 }
 .nav-row:disabled,
 .nav-child:disabled {
@@ -44,7 +37,7 @@
 }
 .nav-row[data-active],
 .nav-row[aria-current="page"] {
-  color: var(--nav-strong);
+  color: var(--ui-text);
 }
 .nav-row[data-active] > svg:first-child,
 .nav-row[aria-current="page"] > svg:first-child {
@@ -52,21 +45,21 @@
 }
 .nav-row[aria-current="page"],
 .nav-child[aria-current="page"] {
-  background: var(--nav-active);
+  background: var(--ui-active);
 }
 .nav-child[aria-current="page"] {
-  color: var(--nav-strong);
-  font-weight: 500;
+  color: var(--ui-text);
+  font-weight: var(--ui-weight-medium);
 }
 
 .nav-child[aria-current="true"] {
   /* Keep the open chat readable without marking a second page selected. */
-  color: var(--nav-strong);
-  font-weight: 500;
+  color: var(--ui-text);
+  font-weight: var(--ui-weight-medium);
 }
 .nav-child[data-strong] {
-  color: var(--nav-strong);
-  font-weight: 600;
+  color: var(--ui-text);
+  font-weight: var(--ui-weight-semibold);
 }
 .nav-switch-mark {
   flex-shrink: 0;
@@ -112,12 +105,12 @@
   border-radius: 999px;
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   white-space: nowrap;
 }
 .nav-status-pill:hover {
-  background: var(--nav-hover);
-  color: var(--nav-strong);
+  background: var(--ui-hover);
+  color: var(--ui-text);
 }
 .nav-status-pill[data-tone="attention"],
 .nav-status-pill[data-tone="error"] {
@@ -152,7 +145,7 @@
 }
 .nav-chevron {
   flex: none;
-  color: var(--nav-text);
+  color: var(--ui-muted);
   opacity: 0.7;
   transform: rotate(-90deg);
   transition: transform 0.14s;
@@ -166,7 +159,7 @@
   gap: 0.0625rem;
   margin: var(--ui-space-0-5) 0 var(--ui-space-1-5) var(--ui-space-4);
   padding-left: var(--ui-space-2);
-  border-left: 1px solid var(--nav-line);
+  border-left: 1px solid var(--ui-border);
   animation: nav-reveal 0.16s ease-out;
 }
 @keyframes nav-reveal {
@@ -187,7 +180,7 @@
   width: 0.875rem;
   height: 0.875rem;
   place-items: center;
-  color: var(--nav-text);
+  color: var(--ui-muted);
 }
 .nav-mark > svg {
   width: 0.875rem;
@@ -203,7 +196,7 @@
 .nav-project-sections {
   margin-left: var(--ui-space-2);
   padding-left: var(--ui-space-1-5);
-  border-left: 1px solid var(--nav-line);
+  border-left: 1px solid var(--ui-border);
 }
 .nav-label {
   display: flex;
@@ -211,9 +204,9 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--ui-space-1-5) var(--ui-space-0-5) 0 var(--ui-space-2);
-  color: var(--nav-text);
+  color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .nav-session {
   position: relative;
@@ -251,40 +244,17 @@
   padding: 0 var(--ui-space-2-5);
   border-radius: var(--ui-radius-sm);
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .nav-primary svg:last-child {
   margin-left: auto;
   opacity: 0.7;
 }
-.nav-count {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--ui-space-1);
-  color: var(--nav-text);
-  font-size: var(--ui-text-meta);
-  font-variant-numeric: tabular-nums;
-}
-.nav-spinner {
-  display: block;
-  width: 0.8125rem;
-  height: 0.8125rem;
-  flex: none;
-  animation: nav-spin 1s linear infinite;
-  border: 2px solid rgb(var(--color-accent-500) / 0.25);
-  border-top-color: rgb(var(--color-accent-500));
-  border-radius: 50%;
-}
-@keyframes nav-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+
 /* Work in progress shows as a spinner and words. The fill belongs to the
    page that is open. */
 .nav-activity[data-live] {
-  color: var(--nav-strong);
+  color: var(--ui-text);
 }
 .nav-activity .nav-row-label {
   flex: none;
@@ -293,9 +263,9 @@
   min-width: 0;
   margin-left: auto;
   overflow: hidden;
-  color: var(--nav-text);
+  color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -308,28 +278,28 @@
   border-radius: var(--ui-radius-sm);
 }
 .nav-status:hover {
-  background: var(--nav-hover);
+  background: var(--ui-hover);
 }
 .nav-icon {
   width: 2.375rem;
   height: 2.25rem;
   border-radius: var(--ui-radius-md);
-  color: var(--nav-text);
+  color: var(--ui-muted);
 }
 .nav-icon:hover {
-  background: var(--nav-hover);
-  color: var(--nav-strong);
+  background: var(--ui-hover);
+  color: var(--ui-text);
 }
 .nav-icon[aria-current="page"],
 .nav-icon[data-active] {
-  background: var(--nav-active);
+  background: var(--ui-active);
   color: var(--ui-action);
 }
 .nav-icon[data-primary] {
   margin-bottom: var(--ui-space-0-5);
 }
 /* New is the sidebar's one action: a raised, bordered control in both widths,
-   so it never reads as the selected row (--nav-active). */
+   so it never reads as the selected row (--ui-active). */
 .nav-primary,
 .nav-icon[data-primary] {
   background: var(--ui-raised);
@@ -340,7 +310,7 @@
 }
 .nav-primary:hover,
 .nav-icon[data-primary]:hover {
-  background: color-mix(in srgb, var(--ui-text) 4%, var(--ui-raised));
+  background: linear-gradient(var(--ui-hover), var(--ui-hover)) var(--ui-raised);
 }
 .nav-primary:focus-visible,
 .nav-icon[data-primary]:focus-visible {
@@ -356,7 +326,7 @@
 .nav-flyout-heading {
   padding: var(--ui-space-1) var(--ui-space-2) var(--ui-space-1-5);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .nav-flyout-body {
   display: grid;
@@ -370,7 +340,7 @@
   padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-0-5);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .nav-activity-item {
   display: flex;
@@ -384,12 +354,7 @@
   text-align: left;
 }
 .nav-activity-item:hover {
-  background: var(--nav-hover);
-}
-.nav-activity-empty {
-  margin: 0;
-  padding: var(--ui-space-1) var(--ui-space-2) var(--ui-space-2);
-  color: var(--ui-muted);
+  background: var(--ui-hover);
 }
 .nav-activity-all {
   display: flex;
@@ -401,7 +366,7 @@
   border-top: 1px solid var(--ui-border);
   color: var(--ui-action);
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-children {

@@ -10,6 +10,7 @@ use crate::workbench::{
     store::{self, Store, WorkbenchError, WorkbenchResult},
 };
 use rusqlite::params;
+use serde::Serialize;
 use std::collections::BTreeSet;
 
 /// `Application::direction` of whole files, and of changes accepted from within
@@ -42,6 +43,18 @@ fn application_blocks(
     store.connection()?.query_row("SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND id<>?4 AND json_extract(body_json,'$.checkpointId')=?2 AND json_extract(body_json,'$.state') <> 'rolled_back' AND NOT (json_extract(body_json,'$.direction') <> ?3 AND json_extract(body_json,'$.state')='applied'))",params![ws,checkpoint_id,ACCEPT_LEGACY,except],|r|r.get(0)).map_err(err)
 }
 
+/// What to do about an edit made in a folder that is no longer the project's:
+/// one still waiting, and one with accepted files to put back.
+pub(super) const WAITING: &str = "Choose the folder this edit was made in again in Project settings. The proposed files are also in the folder named under Working copy details.";
+const ACCEPTED: &str = "In Changes, choose Verify the new folder before restoring files.";
+pub(super) fn another_folder(recovery: &str) -> WorkbenchError {
+    WorkbenchError {
+        retryable: false,
+        recovery: Some(recovery.into()),
+        ..WorkbenchError::conflict("This edit belongs to another folder.")
+    }
+}
+
 /// The project root for paths from saved edits and their journals, which earlier
 /// builds could write in the generated folder. Those paths stay reachable so that
 /// old edits can still be accepted, undone, and recovered. Capture gives a new
@@ -50,16 +63,11 @@ pub(super) fn original(
     store: &Store,
     ws: &str,
     identity: &str,
+    recovery: &str,
 ) -> WorkbenchResult<files::SafeRoot> {
     let p = root(store, ws)?;
-    if store::root_identity(&p)? != identity {
-        return Err(WorkbenchError {
-            retryable: false,
-            recovery: Some(
-                "In Changes, choose Verify the new folder before restoring files.".into(),
-            ),
-            ..WorkbenchError::conflict("This edit belongs to another folder.")
-        });
+    if !store.is_folder(ws, identity, &p)? {
+        return Err(another_folder(recovery));
     }
     files::SafeRoot::for_records(&p)
 }
@@ -238,7 +246,7 @@ fn apply_selection(
             "Capture task changes before accepting them",
         ));
     }
-    let source = original(store, ws, &c.root_identity)?;
+    let source = original(store, ws, &c.root_identity, WAITING)?;
     let changes = changed(&c);
     let selection = paths.into_iter().collect::<BTreeSet<_>>();
     if selection.is_empty() || !selection.is_subset(&changes) {
@@ -284,7 +292,6 @@ fn apply_selection(
         error: None,
         checks_valid: false,
     };
-    let result = run_application(store, ws, &app_id, application, 0)?;
     for path in &selection {
         match c.proposed.get(path).cloned() {
             Some(accepted) => c.base.insert(path.clone(), accepted),
@@ -292,7 +299,7 @@ fn apply_selection(
         };
     }
     finish_acceptance(&mut c);
-    put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
+    let result = run_application(store, ws, &app_id, application, (&r, &c))?;
     super::settle_automatic_task(store, ws, &c);
     Ok(result)
 }
@@ -345,7 +352,7 @@ pub(in crate::workbench::project) fn accept_changes(
             ))
         }
     };
-    let source = original(store, ws, &c.root_identity)?;
+    let source = original(store, ws, &c.root_identity, WAITING)?;
     super::super::agent_locks::check_paths(store, ws, std::iter::once(path))?;
     let current = source.optional_read(path)?.as_deref().map(hash);
     if current != before.hash || source.executable(path)? != before.executable {
@@ -381,7 +388,6 @@ pub(in crate::workbench::project) fn accept_changes(
         error: None,
         checks_valid: false,
     };
-    let result = run_application(store, ws, &app_id, application, 0)?;
     c.base.insert(
         path.into(),
         FileEntry {
@@ -391,7 +397,7 @@ pub(in crate::workbench::project) fn accept_changes(
         },
     );
     finish_acceptance(&mut c);
-    put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
+    let result = run_application(store, ws, &app_id, application, (&r, &c))?;
     super::settle_automatic_task(store, ws, &c);
     Ok(result)
 }
@@ -404,14 +410,39 @@ fn ensure_job_free(store: &Store, ws: &str, application: &Application) -> Workbe
         application.files.iter().map(|f| f.path.as_str()),
     )
 }
+/// Saves `body` over the record `saved` was read from, in another record's
+/// transaction. Accepting and undoing change both the edit and its journal, and
+/// neither may be saved without the other.
+fn save_with(
+    tx: &rusqlite::Connection,
+    saved: &ProjectRecord,
+    body: &impl Serialize,
+) -> WorkbenchResult<()> {
+    let body = serde_json::to_string(body).map_err(err)?;
+    let changed = tx
+        .execute(
+            "UPDATE project_records SET revision=revision+1,body_json=?1,updated_at=?2 WHERE id=?3 AND workspace_id=?4 AND kind=?5 AND revision=?6",
+            params![body, now(), saved.id, saved.workspace_id, saved.kind, saved.revision],
+        )
+        .map_err(err)?;
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(WorkbenchError::conflict(
+            "This project record changed; refresh before editing",
+        ))
+    }
+}
+/// Puts an edit's accepted files in the project. `edit` is its record, and how it
+/// reads once they are there.
 fn run_application(
     store: &Store,
     ws: &str,
     app_id: &str,
     mut application: Application,
-    revision: i64,
+    edit: (&ProjectRecord, &Checkpoint),
 ) -> WorkbenchResult<ProjectRecord> {
-    let source = original(store, ws, &application.root_identity)?;
+    let source = original(store, ws, &application.root_identity, WAITING)?;
     ensure_job_free(store, ws, &application)?;
     // A file another program holds open is the usual reason a replacement
     // fails. Refuse it before the journal exists, so nothing needs recovery.
@@ -422,7 +453,7 @@ fn run_application(
     // claims and before/after identities are the durable progress record.
     // restore_files already examines every path, including a replacement
     // interrupted before any status update could have been written.
-    let mut saved = put(store, ws, app_id, "application", revision, &application)?;
+    let mut saved = put(store, ws, app_id, "application", 0, &application)?;
     for n in 0..application.files.len() {
         let f = &application.files[n];
         let bytes = f
@@ -477,13 +508,14 @@ fn run_application(
         application.files[n].state = "applied".into();
     }
     application.state = "applied".into();
-    saved = put(
+    saved = put_checked(
         store,
         ws,
         app_id,
         "application",
         saved.revision,
         &application,
+        |tx| save_with(tx, edit.0, edit.1),
     )?;
     // The files have landed and the journal says so, so the acceptance stands.
     // A claim left behind holds only the replaced original, which Undo clears.
@@ -533,7 +565,7 @@ pub(in crate::workbench::project) fn recover(
             "Use Undo for an already accepted application",
         ));
     }
-    let source = original(store, ws, &a.root_identity)?;
+    let source = original(store, ws, &a.root_identity, ACCEPTED)?;
     ensure_job_free(store, ws, &a)?;
     restore_files(store, ws, application_id, &source, &mut a)?;
     a.state = "rolled_back".into();
@@ -564,7 +596,6 @@ pub(in crate::workbench::project) fn recover(
     }
     // Saved together. An edit whose base still held an undone change would take
     // the folder's older text as the researcher's and drop the change.
-    let undone = serde_json::to_string(&a).map_err(err)?;
     put_checked(
         store,
         ws,
@@ -573,19 +604,14 @@ pub(in crate::workbench::project) fn recover(
         checkpoint.revision,
         &c,
         |tx| {
-            let saved = tx
-                .execute(
-                    "UPDATE project_records SET revision=revision+1,body_json=?1,updated_at=?2 WHERE id=?3 AND workspace_id=?4 AND kind='application' AND revision=?5",
-                    params![undone, now(), application_id, ws, r.revision],
-                )
-                .map_err(err)?;
-            if saved == 1 {
-                Ok(())
-            } else {
-                Err(WorkbenchError::conflict(
-                    "This project record changed; refresh before editing",
-                ))
-            }
+            // An update of the edit's copy that stopped partway still belongs to
+            // this edit. It checks each file against the edit when it resumes.
+            tx.execute(
+                "UPDATE project_copy_updates SET revision=revision+1 WHERE workspace_id=?1 AND checkpoint_id=?2 AND revision=?3",
+                params![ws, checkpoint.id, checkpoint.revision],
+            )
+            .map_err(err)?;
+            save_with(tx, &r, &a)
         },
     )?;
     super::settle_automatic_task(store, ws, &c);
@@ -779,7 +805,7 @@ pub(in crate::workbench::project) fn revalidate_application(
             "The selected project folder changed. Check its location again.",
         ));
     }
-    let source = original(store, ws, expected_identity)?;
+    let source = original(store, ws, expected_identity, ACCEPTED)?;
     ensure_job_free(store, ws, &a)?;
     record(store, ws, &a.checkpoint_id, "checkpoint")?;
     for (index, file) in a.files.iter().enumerate() {
@@ -816,7 +842,7 @@ pub(in crate::workbench::project) fn revalidate_application(
                     |row| row.get(0),
                 )
                 .map_err(err)?;
-            if !unchanged || store::root_identity(&folder)? != expected_identity {
+            if !unchanged || !store::is_folder(tx, ws, expected_identity, &folder)? {
                 return Err(WorkbenchError::conflict(
                     "The project folder changed during verification.",
                 ));
@@ -838,7 +864,7 @@ pub(in crate::workbench::project) fn undo(
             "Only an applied change set can be undone",
         ));
     }
-    let source = original(store, ws, &a.root_identity)?;
+    let source = original(store, ws, &a.root_identity, ACCEPTED)?;
     ensure_job_free(store, ws, &a)?;
     for f in &a.files {
         if source.optional_read(&f.path)?.as_deref().map(hash) != f.after

@@ -4,36 +4,24 @@ import { displayPath } from "../lib/displayPath";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { Icon } from "../ui/icons";
-import { Button, EmptyState, Notice, Skeleton } from "../ui";
-import ReportIssueLink from "./ReportIssueLink";
+import { Button, EmptyState, Fold, Notice, Skeleton } from "../ui";
 import { restoreProject } from "./projectActions";
-import { dateLabel } from "../lib/time";
+import { dateTimeLabel, relativeTime } from "../lib/time";
 
-/** Load archived records only when the researcher opens this section. */
+/** Trash for projects. Archived records load only when the researcher opens
+ * this section. */
 export default function DeletedProjects() {
   const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
+  const fold = useRef<HTMLDetailsElement>(null);
   return (
-    <div className="project-deleted">
-      <button
-        ref={toggle}
-        type="button"
-        className="project-deleted-toggle"
-        aria-expanded={open}
-        aria-controls="deleted-projects"
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name={open ? "chevron-down" : "chevron-right"} />
-        Deleted projects
-      </button>
-      <div id="deleted-projects" hidden={!open}>
-        {/* A restored row goes away: return focus to the section. */}
-        {open && (
-          <DeletedProjectList onRestored={() => toggle.current?.focus()} />
-        )}
-      </div>
-    </div>
+    <Fold ref={fold} title="Trash" className="mt-4" onToggle={setOpen}>
+      {/* A restored row goes away: return focus to the section. */}
+      {open && (
+        <DeletedProjectList
+          onRestored={() => fold.current?.querySelector("summary")?.focus()}
+        />
+      )}
+    </Fold>
   );
 }
 
@@ -55,7 +43,7 @@ function DeletedProjectList({ onRestored }: { onRestored: () => void }) {
       .catch((cause) => {
         if (live)
           setError({
-            lead: "Couldn't load deleted projects.",
+            lead: "Couldn’t load the projects in Trash.",
             detail: workbenchErrorMessage(cause),
           });
       });
@@ -74,7 +62,7 @@ function DeletedProjectList({ onRestored }: { onRestored: () => void }) {
       onRestored();
     } catch (cause) {
       setError({
-        lead: `Couldn't restore “${project.name}”.`,
+        lead: `Couldn’t restore “${project.name}”.`,
         detail: workbenchErrorMessage(cause),
       });
     } finally {
@@ -95,15 +83,11 @@ function DeletedProjectList({ onRestored }: { onRestored: () => void }) {
         }
       >
         {error.detail}
-        <ReportIssueLink />
       </Notice>
     );
   if (!projects)
-    return (
-      <Skeleton label="Loading deleted projects…" lines={2} className="py-2" />
-    );
-  if (!projects.length)
-    return <EmptyState compact title="No deleted projects." />;
+    return <Skeleton label="Loading Trash…" lines={2} className="py-2" />;
+  if (!projects.length) return <EmptyState compact title="Trash is empty." />;
   return (
     <ul>
       {projects.map((project) => (
@@ -111,13 +95,18 @@ function DeletedProjectList({ onRestored }: { onRestored: () => void }) {
           <div className="project-picker-info">
             <span className="project-picker-name">{project.name}</span>
             <span className="project-picker-subtitle">
-              {[
-                project.archivedAt &&
-                  `Deleted ${dateLabel(project.archivedAt)}`,
-                displayPath(project.root) ?? "No folder attached",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {project.archivedAt && (
+                <>
+                  <time
+                    dateTime={project.archivedAt}
+                    title={dateTimeLabel(project.archivedAt)}
+                  >
+                    Moved {relativeTime(project.archivedAt)}
+                  </time>
+                  {" · "}
+                </>
+              )}
+              {displayPath(project.root) ?? "No folder attached"}
             </span>
           </div>
           <Button

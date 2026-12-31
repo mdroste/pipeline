@@ -4,7 +4,7 @@
 //! worker of the thread it belongs to. Events of threads nothing projects are
 //! dropped without a copy. A conversation that moves to a successor thread
 //! retires its previous thread's route, so routes do not pile up per thread.
-use super::{event_thread_id, turns, NormalizedEvent, RequestError};
+use super::{event_thread_id, owed, turns, NormalizedEvent, RequestError};
 use crate::workbench::codex::AppServerClient;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -290,6 +290,8 @@ async fn run_router(mut events: broadcast::Receiver<NormalizedEvent>, routes: Ro
 struct Gaps {
     open: HashSet<String>,
     uncertain: bool,
+    /// Some ended turn still waits for its repair; see [`owed`].
+    owed: bool,
 }
 
 impl Gaps {
@@ -315,6 +317,14 @@ impl Gaps {
     }
 }
 
+/// Whether an ended turn of this thread still waits for its repair.
+async fn owes(thread_id: &str) -> bool {
+    let thread_id = thread_id.to_string();
+    crate::workbench::store::run_store(move |store| owed::any(&store, &thread_id))
+        .await
+        .unwrap_or(false)
+}
+
 /// Persists one thread's routed events. History reads and retries are owned
 /// by this worker, so replacing or stopping the worker cancels both.
 pub(super) async fn project_thread(
@@ -323,16 +333,27 @@ pub(super) async fn project_thread(
     thread_id: String,
     mut work: Receiver,
 ) {
-    let mut gaps = Gaps::default();
+    let mut gaps = Gaps {
+        owed: owes(&thread_id).await,
+        ..Gaps::default()
+    };
     while let Some(item) = work.recv().await {
         match item {
             Work::Event(event) => {
                 let Some(turn_id) = turns::event_turn_id(&event).map(str::to_string) else {
                     continue;
                 };
+                let started = matches!(event, NormalizedEvent::TurnStarted { .. });
                 let ended = matches!(event, NormalizedEvent::TurnCompleted { .. });
+                let repairs = ended && gaps.needs_repair(&turn_id);
                 let event_binding_id = binding_id.clone();
+                let owing = repairs.then(|| (thread_id.clone(), turn_id.clone()));
                 let result = crate::workbench::store::run_store(move |store| {
+                    // Once its ending is saved, nothing else says that the
+                    // turn is incomplete.
+                    if let Some((thread_id, turn_id)) = owing {
+                        owed::add(&store, &thread_id, &turn_id)?;
+                    }
                     store.project_event(&event_binding_id, &event)
                 })
                 .await;
@@ -348,7 +369,7 @@ pub(super) async fn project_thread(
                     // A failed completion has no later event to trigger repair.
                     // The history walk below recovers its terminal status too.
                 } else {
-                    if ended && gaps.needs_repair(&turn_id) {
+                    if repairs {
                         match work
                             .recover(|| {
                                 turns::repair(
@@ -364,12 +385,29 @@ pub(super) async fn project_thread(
                             Some(Ok(())) => {
                                 gaps.open.remove(&turn_id);
                             }
-                            Some(Err(error)) => client.warn(format!(
-                                "Workbench could not repair a turn's transcript: {}",
-                                error.message
-                            )),
+                            Some(Err(error)) => {
+                                gaps.owed = true;
+                                client.warn(format!(
+                                    "Workbench could not repair a turn's transcript: {}",
+                                    error.message
+                                ));
+                            }
                             None => {}
                         }
+                    } else if started && gaps.owed {
+                        // This turn lost nothing, so it isn't a gap itself.
+                        let again = work
+                            .recover(|| {
+                                turns::reconcile(&client, client.epoch(), &binding_id, &thread_id)
+                            })
+                            .await;
+                        if let Some(Err(error)) = again {
+                            client.warn(format!(
+                                "Workbench could not repair an earlier turn's transcript: {}",
+                                error.message
+                            ));
+                        }
+                        gaps.owed = owes(&thread_id).await;
                     }
                     continue;
                 }
@@ -674,5 +712,126 @@ mod tests {
             Some(Work::Event(NormalizedEvent::TurnStarted { .. }))
         ));
         assert!(rx.recv().await.is_none());
+    }
+
+    /// Answers the next history read with `turns`, newest first.
+    async fn answer(
+        server: &mut tokio::io::BufReader<tokio::io::DuplexStream>,
+        turns: &[serde_json::Value],
+    ) {
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
+        let mut line = String::new();
+        server.read_line(&mut line).await.unwrap();
+        let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(request["method"], "thread/turns/list");
+        let limit = request["params"]["limit"].as_u64().unwrap() as usize;
+        let skip = request["params"]["cursor"]
+            .as_str()
+            .map_or(0, |cursor| cursor.parse().unwrap());
+        let end = turns.len().min(skip + limit);
+        let next = (end < turns.len()).then(|| end.to_string());
+        let result = serde_json::json!({"data": &turns[skip..end], "nextCursor": next});
+        let reply = serde_json::json!({"id": request["id"], "result": result});
+        server
+            .write_all(format!("{reply}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_turn_whose_repair_failed_is_repaired_when_the_next_one_starts() {
+        use crate::workbench::store::CreateSessionRequest;
+        use serde_json::json;
+        let store = crate::test_support::disposable_workspace();
+        let thread = "thread-with-a-failed-repair";
+        let session = store
+            .create_session(CreateSessionRequest {
+                workspace_id: None,
+                title: "Panel data".into(),
+                operation_id: "session-with-a-failed-repair".into(),
+            })
+            .unwrap()
+            .record;
+        let binding = store
+            .bind_session(&session.id, "codex-epoch-1", thread)
+            .unwrap();
+        let text = |id: &str, text: &str| json!({"id":id,"type":"agentMessage","text":text});
+        let started = |turn: &str| NormalizedEvent::TurnStarted {
+            epoch: 1,
+            thread_id: thread.into(),
+            turn_id: turn.into(),
+            turn: json!({"id":turn,"status":"inProgress","items":[]}),
+        };
+        let finished = |turn: &str, item: serde_json::Value| NormalizedEvent::ItemCompleted {
+            epoch: 1,
+            thread_id: thread.into(),
+            turn_id: turn.into(),
+            item_id: item["id"].as_str().unwrap().into(),
+            item_kind: "agentMessage".into(),
+            item,
+        };
+        let ended = NormalizedEvent::TurnCompleted {
+            epoch: 1,
+            thread_id: thread.into(),
+            turn_id: "one".into(),
+            status: "completed".into(),
+            turn: json!({"id":"one","status":"completed","items":[]}),
+        };
+
+        let (io, server) = tokio::io::duplex(64 * 1024);
+        let (reader, writer) = tokio::io::split(io);
+        let mut server = tokio::io::BufReader::new(server);
+        let client = AppServerClient::from_io(1, reader, writer);
+        let (tx, rx) = channel();
+        let worker = tokio::spawn(project_thread(
+            client,
+            binding.id.clone(),
+            thread.into(),
+            rx,
+        ));
+
+        // The answer of the first turn is lost, and Codex doesn't list the
+        // turn yet when its ending asks for it.
+        let running = json!({"id":"one","status":"inProgress","items":[]});
+        tx.push(started("one"));
+        tx.push(finished("one", text("plan", "Loading the panel.")));
+        tx.reconcile();
+        for _ in 0..2 {
+            answer(&mut server, std::slice::from_ref(&running)).await;
+        }
+        tx.push(ended);
+        for _ in 0..=BACKOFF.len() {
+            answer(&mut server, &[]).await;
+        }
+        let one = json!({"id":"one","status":"completed","items":[
+            text("plan", "Loading the panel."),
+            text("answer", "The estimate is stable.")
+        ]});
+        let two = json!({"id":"two","status":"inProgress","items":[]});
+        tx.push(started("two"));
+        tx.push(finished("two", text("next", "Checking the tables.")));
+        // One page of statuses, then each of the two turns.
+        let history = [two, one];
+        for _ in 0..4 {
+            answer(&mut server, &history).await;
+        }
+        drop(tx);
+        worker.await.unwrap();
+
+        // Its place is in its own turn, above the turn that brought it back.
+        let items = store.conversation_snapshot(&session.id).unwrap().items;
+        let texts: Vec<_> = items
+            .iter()
+            .map(|item| item.payload["text"].clone())
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "Loading the panel.",
+                "The estimate is stable.",
+                "Checking the tables."
+            ]
+        );
+        assert!(!owed::any(&store, thread).unwrap());
     }
 }

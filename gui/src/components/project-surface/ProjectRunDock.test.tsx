@@ -90,7 +90,7 @@ it("streams output beside code, pauses when hidden, and stops polling completed 
   const view = render(<ProjectRunDock {...props} />);
   await advance();
   expect(screen.getByLabelText("Job log")).toHaveTextContent("run stdout line");
-  fireEvent.click(screen.getByRole("button", { name: "Errors and warnings" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Errors and warnings" }));
   await advance();
   expect(screen.getByLabelText("Job log")).toHaveTextContent("run stderr line");
   fireEvent.click(
@@ -116,7 +116,7 @@ it("streams output beside code, pauses when hidden, and stops polling completed 
   await advance(2000);
   expect(mocks.listExecutions).toHaveBeenCalledTimes(endedLoads);
   expect(mocks.log).toHaveBeenCalledTimes(endedLogs);
-  expect(screen.getByRole("status")).toHaveTextContent("Completed");
+  expect(screen.getByRole("status")).toHaveTextContent("Finished");
 });
 
 it("follows an active run with single-run reads and reloads the list once it ends", async () => {
@@ -133,7 +133,7 @@ it("follows an active run with single-run reads and reloads the list once it end
   const summaries = mocks.executionSummary.mock.calls.length;
   await advance(3000);
   expect(mocks.executionSummary).toHaveBeenCalledTimes(summaries);
-  expect(screen.getByRole("status")).toHaveTextContent("Completed");
+  expect(screen.getByRole("status")).toHaveTextContent("Finished");
 });
 
 it("shows load failures with retry and keeps closing separate from cancellation", async () => {
@@ -164,7 +164,7 @@ it("replaces the selected run without mixing its logs with another run", async (
   expect(screen.getByLabelText("Job log")).not.toHaveTextContent(
     "run stdout line",
   );
-  expect(screen.getByRole("status")).toHaveTextContent("Completed");
+  expect(screen.getByRole("status")).toHaveTextContent("Finished");
 });
 it("links only a matching source line in a failed traceback", async () => {
   const emit = vi.spyOn(appEvents, "emit");
@@ -187,7 +187,7 @@ it("links only a matching source line in a failed traceback", async () => {
   emit.mockRestore();
 });
 
-it("loads a failed receipt's omitted stderr before linking its source", async () => {
+it("loads a failed receipt’s omitted stderr before linking its source", async () => {
   mocks.listExecutions.mockResolvedValue([{ ...run("failed"), stderr: null }]);
   render(<ProjectRunDock {...props} />);
   await advance();

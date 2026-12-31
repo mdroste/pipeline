@@ -1,4 +1,8 @@
+import Fold from "../ui/Fold";
 import { Icon } from "../ui/icons";
+import Progress from "../ui/Progress";
+import Spinner from "../ui/Spinner";
+import Well from "../ui/Well";
 import { useCallback, useEffect, useRef } from "react";
 import type { EngineDownloadProgress } from "../lib/engineTypes";
 import { formatBytes } from "../lib/format";
@@ -53,19 +57,12 @@ function transferSummary(download: EngineDownloadProgress): string {
 }
 
 function StepIcon({ status }: { status: PhaseStatus | undefined }) {
-  if (status === "running") {
-    return (
-      <span
-        aria-hidden="true"
-        className="h-3.5 w-3.5 rounded-full border-2 border-running-soft border-t-running animate-spin motion-reduce:animate-none"
-      />
-    );
-  }
   if (status === "done" || status === "failed") {
     return (
       <Icon
+        size="sm"
         name={status === "done" ? "check" : "close"}
-        className={`h-3.5 w-3.5 ${status === "done" ? "text-success" : "text-danger"}`}
+        className={`${status === "done" ? "text-success" : "text-danger"}`}
       />
     );
   }
@@ -117,7 +114,7 @@ export default function EngineInstallStatus({
     : (running?.activity ?? "Preparing the installation…");
 
   return (
-    <div className="space-y-3 rounded-ui-md border border-line bg-sunken p-3">
+    <Well className="space-y-3">
       <ol className="flex flex-wrap gap-x-4 gap-y-1.5">
         {steps.map((phase) => {
           const status = phases[phase.id];
@@ -126,18 +123,20 @@ export default function EngineInstallStatus({
             <li
               key={phase.id}
               aria-current={shown === "running" ? "step" : undefined}
-              className={`flex items-center gap-1.5 text-xs ${
-                shown === "running"
-                  ? "font-medium text-ink"
-                  : shown === "failed"
-                    ? "font-medium text-danger"
-                    : shown === "done"
-                      ? "text-ink-muted"
-                      : "text-ink-muted"
+              className={`flex items-center gap-1.5 text-ui-meta ${
+                shown === "failed"
+                  ? "font-medium text-danger"
+                  : "text-ink-muted"
               }`}
             >
-              <StepIcon status={shown} />
-              {phase.label}
+              {shown === "running" ? (
+                <Spinner inline delay={0} label={phase.label} />
+              ) : (
+                <>
+                  <StepIcon status={shown} />
+                  {phase.label}
+                </>
+              )}
             </li>
           );
         })}
@@ -145,7 +144,7 @@ export default function EngineInstallStatus({
 
       {active && (
         <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between gap-3 text-xs">
+          <div className="flex items-baseline justify-between gap-3 text-ui-meta">
             <span className="min-w-0 truncate font-medium text-ink">
               {activity}
             </span>
@@ -155,28 +154,14 @@ export default function EngineInstallStatus({
               </span>
             )}
           </div>
-          <div
-            role="progressbar"
-            aria-label={activity}
-            aria-valuemin={percent === null ? undefined : 0}
-            aria-valuemax={percent === null ? undefined : 100}
-            aria-valuenow={percent ?? undefined}
-            className="h-1.5 overflow-hidden rounded-full bg-[var(--ui-border-strong)]"
-          >
-            <div
-              className={`h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none ${
-                download?.retrying
-                  ? "bg-warning"
-                  : percent === null
-                    ? "animate-pulse bg-running motion-reduce:animate-none"
-                    : "bg-running"
-              }`}
-              style={{ width: `${percent ?? 100}%` }}
-            />
-          </div>
+          <Progress
+            label={activity}
+            value={percent}
+            tone={download?.retrying ? "attention" : "running"}
+          />
           {download && (
             <p
-              className={`text-xs tabular-nums ${
+              className={`text-ui-meta tabular-nums ${
                 download.retrying ? "text-warning" : "text-ink-muted"
               }`}
             >
@@ -189,18 +174,15 @@ export default function EngineInstallStatus({
       )}
 
       {logLines.length > 0 && (
-        <details onToggle={followLog}>
-          <summary className="cursor-pointer select-none text-ui-label text-ink-muted hover:text-ink">
-            Show details
-          </summary>
+        <Fold variant="quiet" title="Show details" onToggle={followLog}>
           <pre
             ref={logRef}
-            className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface p-2.5 font-mono text-ui-meta leading-relaxed text-ink-muted"
+            className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-ui-meta text-ink-muted"
           >
             {logLines.join("\n")}
           </pre>
-        </details>
+        </Fold>
       )}
-    </div>
+    </Well>
   );
 }

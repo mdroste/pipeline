@@ -70,6 +70,50 @@ fn a_file_saved_on_its_own_travels_under_its_hash_when_its_ending_cannot() {
     assert!(refused.is_empty());
 }
 
+#[test]
+fn a_refusal_gives_counts_and_sizes_as_a_researcher_reads_them() {
+    assert_eq!(grouped(999), "999");
+    assert_eq!(grouped(20_412), "20,412");
+    assert_eq!(grouped(1_000_000), "1,000,000");
+    assert_eq!(size(0), "0 MB");
+    assert_eq!(size(1), "1 MB");
+    assert_eq!(size(MAX_ENTRY_BYTES), "512 MB");
+    assert_eq!(size(MAX_ARCHIVE_BYTES), "2 GB");
+    // Just over a limit never reads as the limit.
+    assert_eq!(size(MAX_ARCHIVE_BYTES + 1), "2.1 GB");
+
+    let walk = |bytes: u64, unresolved: bool| Walk {
+        in_use: InUse {
+            names: HashSet::new(),
+            unresolved,
+        },
+        files: Vec::new(),
+        visited: 0,
+        count: 3,
+        bytes,
+        largest: (bytes / 5, String::new()),
+    };
+    let connection = Connection::open_in_memory().unwrap();
+    assert!(walk(MAX_ARCHIVE_BYTES, false)
+        .refusal(&connection)
+        .unwrap()
+        .is_none());
+    let over = 2_500 * 1024 * 1024;
+    let message = walk(over, false)
+        .refusal(&connection)
+        .unwrap()
+        .unwrap()
+        .message;
+    assert_eq!(message, "No backup was saved. The saved files your research uses take 2.5 GB and a backup can hold 2 GB, which is 452 MB too much. Files that nothing uses are not counted. To keep a copy another way, quit Pipeline and copy the whole research data folder. Settings → Data and storage → Open current folder shows it.");
+    let message = walk(over, true)
+        .refusal(&connection)
+        .unwrap()
+        .unwrap()
+        .message;
+    assert!(message.contains("counted too"), "{message}");
+    assert!(message.contains("Disk use"), "{message}");
+}
+
 /// Windows can't hold these names, so only other systems can test them whole.
 #[cfg(unix)]
 mod on_disk {

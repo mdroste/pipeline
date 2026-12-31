@@ -2,7 +2,7 @@
 import HighlightedCode from "../../file-workspace/HighlightedCode";
 import { fileLanguage } from "../../../lib/fileLanguages";
 import ResearchTablePreview from "../../ResearchTablePreview";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   projectClient,
   type Checkpoint,
@@ -30,6 +30,7 @@ export default function StartEdit({
   const [fileQuery, setFileQuery] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
   const [backend, setBackend] = useState("copy");
+  const copyLabel = useId();
   const [filePreview, setFilePreview] = useState<{
     path: string;
     value: SnapshotPreview;
@@ -48,8 +49,8 @@ export default function StartEdit({
   return (
     <Card title="Start an edit">
       <p className={muted}>
-        Choose files for the assistant to edit in a separate copy. Your folder
-        changes only when you accept the edits.
+        Choose files for the assistant to edit. It works in the edit’s copy, and
+        your folder changes only when you accept the edits.
       </p>
       {!workspace?.root && (
         <Notice
@@ -69,8 +70,8 @@ export default function StartEdit({
       )}
       {workspace?.root && !data.fileAcceptance && (
         <Notice tone="warning">
-          On this platform edits can be made in a working copy but cannot be
-          copied back into your folder.
+          On this platform edits stay in the edit’s copy and cannot be copied
+          back into your folder.
         </Notice>
       )}
       {workspace?.root && (
@@ -83,7 +84,7 @@ export default function StartEdit({
               placeholder={
                 openTasks.length
                   ? "Choose an action item"
-                  : "No open action items; add one on the Action items tab"
+                  : "No open action items. Add one under Action items."
               }
               value={taskId}
               onChange={(value) => setTaskId(value)}
@@ -123,14 +124,14 @@ export default function StartEdit({
               Clear
             </Button>
           </div>
-          <div className="max-h-56 overflow-auto rounded-md border border-line">
+          <div className="max-h-56 overflow-auto rounded-ui-sm border border-line">
             {!files.length && (
               <div className="p-3">
                 <EmptyState
                   compact
                   title={
                     data.inventory
-                      ? "No matching files."
+                      ? "No matches."
                       : "Refresh the file list in Project settings to see the folder’s files."
                   }
                 />
@@ -183,8 +184,8 @@ export default function StartEdit({
             )}
           </div>
           {filePreview && (
-            <div className="max-h-96 space-y-3 overflow-auto rounded-md border border-line p-4">
-              <div className="flex justify-between gap-3 text-xs">
+            <div className="max-h-96 space-y-3 overflow-auto rounded-ui-sm border border-line p-4">
+              <div className="flex justify-between gap-3 text-ui-meta">
                 <p className="font-mono">{filePreview.path}</p>
                 <Button
                   size="sm"
@@ -213,19 +214,19 @@ export default function StartEdit({
                   />
                 )
               ) : (
-                <p className="text-xs">
-                  Binary or large file · {filePreview.value.size} bytes. Import
-                  PDFs as papers to read them page by page.
+                <p className="text-ui-meta">
+                  Binary or large file · {formatBytes(filePreview.value.size)}.
+                  Import PDFs as papers to read them page by page.
                 </p>
               )}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 text-ui-label">
-              <span>Working copy</span>
+              <span id={copyLabel}>Edit’s copy</span>
               <Select
                 size="sm"
-                label="Working copy method"
+                labelledBy={copyLabel}
                 value={backend}
                 onChange={setBackend}
                 options={[

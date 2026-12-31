@@ -145,6 +145,31 @@ describe("step usage table", () => {
     expect(table.showCacheWrite).toBe(false);
   });
 
+  it("says when reused steps used more than the review itself", () => {
+    const rows = { input_tokens: 2_353_407, cached_input_tokens: 2_024_718 };
+    const exceeds = (usage: { input_tokens: number; output_tokens: number }) =>
+      buildUsageTable(
+        buildRunProvenance({
+          report: report(),
+          manifest: {
+            run_id: "run-1",
+            usage: { ...rows, cache_write_input_tokens: 0, ...usage },
+          },
+        }),
+        report(),
+      ).rowsExceedTotal;
+    expect(exceeds({ input_tokens: 2_353_407, output_tokens: 35_735 })).toBe(
+      false,
+    );
+    // Reading and planning calls that no row holds.
+    expect(exceeds({ input_tokens: 2_900_000, output_tokens: 40_000 })).toBe(
+      false,
+    );
+    expect(exceeds({ input_tokens: 700_000, output_tokens: 21_000 })).toBe(
+      true,
+    );
+  });
+
   it("keeps planning rows when an older caller passes no report", () => {
     const provenance = buildRunProvenance({ report: report() });
     const table = buildUsageTable(provenance);
@@ -205,7 +230,7 @@ describe("step usage table", () => {
           step_id: "auto_synthesis",
           step_label: "Check Related Comments",
           phase: "sequential",
-          error: "The checker's answer was incomplete.",
+          error: "The checker’s answer was incomplete.",
           calls: [
             call({
               input_tokens: 9_000,

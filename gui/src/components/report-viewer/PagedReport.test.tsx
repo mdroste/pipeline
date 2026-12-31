@@ -17,7 +17,7 @@ beforeAll(() => {
 });
 const part = () => screen.getByRole("combobox", { name: "Report part" });
 
-it("keeps a reader's part when the same request is passed again", async () => {
+it("keeps a reader’s part when the same request is passed again", async () => {
   const user = userEvent.setup();
   const { rerender } = render(
     <ReportViewer
@@ -55,4 +55,19 @@ it("follows a contents link to the heading in the part on screen", async () => {
   );
   expect(selectValue(part())).toBe("2");
   expect(screen.getByText("Minor 3.")).toBeInTheDocument();
+});
+
+it("shows the count of a part that has no headings as any other", () => {
+  render(
+    <ReportViewer
+      markdown={`${markdown}\`\`\`text\n${"A line of saved output.\n".repeat(4000)}\`\`\`\n`}
+    />,
+  );
+  const contents = screen.getByRole("navigation", { name: /contents/i });
+  const parts = within(contents)
+    .getAllByText(/^Part \d+ · /)
+    .flatMap((title) => title.closest("summary") ?? []);
+  const counts = parts.map((row) => row.querySelector(".ui-fold-detail"));
+  expect(counts.at(-1)).toHaveTextContent(/^0$/);
+  expect(counts).not.toContain(null);
 });

@@ -10,7 +10,6 @@ use crate::local_models::server::LocalServer;
 use serde_json::{json, Map, Value};
 
 const ENDED: &str = "The model stream ended before completion; the request was not retried";
-const FAILED: &str = "Model server reported a streaming error; the request was not retried";
 
 /// A Chat Completions request as Ollama takes it.
 pub(crate) fn request(chat: &Value, server: &LocalServer, stream: bool) -> Value {
@@ -208,7 +207,7 @@ impl Stream {
         let event: Value =
             serde_json::from_slice(line).map_err(|_| "Invalid JSON in model stream")?;
         if event.get("error").is_some() {
-            return Err(FAILED.into());
+            return Err(super::failures::in_stream(&event));
         }
         let message = &event["message"];
         if let Some(text) = message["content"].as_str().filter(|text| !text.is_empty()) {

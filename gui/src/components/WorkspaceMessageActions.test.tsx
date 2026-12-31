@@ -13,8 +13,8 @@ it("copies original Markdown, math, and code and confirms only after success", a
     value: { writeText },
   });
   const text = "## Result\n\n$x^2$\n\n```r\nx <- 1\n```";
-  render(<WorkspaceMessageActions text={text} label="response" />);
-  fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
+  render(<WorkspaceMessageActions text={text} kind="answer" />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy answer" }));
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent("Copied to clipboard"),
   );
@@ -28,11 +28,11 @@ it("falls back in native webviews and restores keyboard focus", async () => {
   render(
     <>
       <input aria-label="Draft" />
-      <WorkspaceMessageActions text="Copied response" label="response" />
+      <WorkspaceMessageActions text="Copied response" kind="answer" />
     </>,
   );
   screen.getByLabelText("Draft").focus();
-  fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy answer" }));
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent("Copied to clipboard"),
   );
@@ -48,10 +48,10 @@ it("reports denied clipboard access without a false copied state", async () => {
     configurable: true,
     value: vi.fn().mockReturnValue(false),
   });
-  render(<WorkspaceMessageActions text="Response" label="response" />);
-  fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
+  render(<WorkspaceMessageActions text="Response" kind="answer" />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy answer" }));
   await waitFor(() =>
-    expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"),
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn’t copy"),
   );
   expect(screen.queryByText("Copied")).not.toBeInTheDocument();
 });

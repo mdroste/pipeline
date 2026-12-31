@@ -13,6 +13,7 @@ mod open_conflicts;
 mod plan_cost;
 mod project_folders;
 mod record_authority;
+mod sender_paths;
 mod streaming;
 mod whole_project;
 mod write_window;

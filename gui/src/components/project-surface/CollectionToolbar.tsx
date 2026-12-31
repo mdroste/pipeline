@@ -34,6 +34,9 @@ export default function CollectionToolbar({
 }) {
   const search = useRef<HTMLInputElement>(null);
   const filtered = Boolean(query) || filter !== defaultFilter;
+  // Announced only once a search or filter has changed the list, not on opening.
+  const changed = useRef(false);
+  if (filtered) changed.current = true;
   return (
     <div
       className="project-collection-toolbar"
@@ -56,9 +59,9 @@ export default function CollectionToolbar({
         onChange={onFilter}
         options={filters}
       />
-      <span className="text-ui-meta text-ink-muted" role="status">
-        {count}
-        {more ? "+" : ""} {count === 1 ? "item" : "items"}
+      <span className="sr-only" role="status">
+        {changed.current &&
+          `${count}${more ? "+" : ""} ${count === 1 && !more ? "item" : "items"}`}
       </span>
       {filtered && (
         <Button

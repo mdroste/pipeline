@@ -1,6 +1,6 @@
 import WorkspaceReleasePanel from "../WorkspaceReleasePanel";
-import { useId } from "react";
 import { dateTimeLabel } from "../../lib/time";
+import Field from "../../ui/Field";
 import Select from "../../ui/Select";
 import type { useResearchPanelController } from "./useResearchPanelController";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
@@ -34,33 +34,33 @@ export default function ReleaseTab({
   onError,
   onReviewHandoff,
 }: Props) {
-  const documentLabel = useId();
   return (
     <>
       {(releaseView === "all" || releaseView === "review") && (
-        <div className="mb-4 space-y-2 text-ui-label">
-          <span id={documentLabel} className="ui-field-label">
-            Document to review
-          </span>
-          <Select
-            labelledBy={documentLabel}
-            className="w-full"
-            value={selectedPaper?.paper.id ?? ""}
-            disabled={busy}
-            placeholder="Choose a document…"
-            onChange={setProjectPaperId}
-            options={papers.map((item) => ({
-              value: item.paper.id,
-              label: item.paper.title,
-            }))}
-          />
-          {selectedPaper?.revision && (
-            <span className="block text-ink-muted">
-              Saved version from{" "}
-              {dateTimeLabel(selectedPaper.revision.capturedAt)}
-            </span>
+        <Field
+          label="Document to review"
+          className="mb-4"
+          help={
+            selectedPaper?.revision &&
+            `Saved version from ${dateTimeLabel(selectedPaper.revision.capturedAt)}`
+          }
+        >
+          {(field) => (
+            <Select
+              id={field.id}
+              labelledBy={field.labelId}
+              className="w-full"
+              value={selectedPaper?.paper.id ?? ""}
+              disabled={busy}
+              placeholder="Choose a document…"
+              onChange={setProjectPaperId}
+              options={papers.map((item) => ({
+                value: item.paper.id,
+                label: item.paper.title,
+              }))}
+            />
           )}
-        </div>
+        </Field>
       )}
       <WorkspaceReleasePanel
         snapshot={snapshot}

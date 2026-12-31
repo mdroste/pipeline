@@ -17,7 +17,7 @@ import {
 } from "../../../lib/fileWorkspaceClient";
 import type { ProjectMap } from "../../../lib/project-map/types";
 import { studioClient } from "../../../lib/studioClient";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { couldnt } from "../../../lib/workbenchError";
 import { Icon } from "../../../ui/icons";
 import Button from "../../../ui/Button";
 import OverviewDialog from "../OverviewDialog";
@@ -67,7 +67,7 @@ export default function AssistantsMapDialog({
         if (file.text === null || file.truncated || file.approximateText)
           setExisting({
             state: "unreadable",
-            reason: `${AGENTS_FILE} couldn't be read whole as text, so Pipeline won't change it.`,
+            reason: `${AGENTS_FILE} couldn’t be read whole as text, so Pipeline won’t change it.`,
           });
         else setExisting({ state: "present", file });
       })
@@ -80,7 +80,10 @@ export default function AssistantsMapDialog({
         else
           setExisting({
             state: "unreadable",
-            reason: `Couldn't read ${AGENTS_FILE}, so Pipeline won't change it. Use Copy instead to add the block yourself. ${workbenchErrorMessage(cause)}`,
+            reason: couldnt(
+              `read ${AGENTS_FILE}, so Pipeline won’t change it. Use Copy instead to add the block yourself`,
+              cause,
+            ),
           });
       });
     return () => {
@@ -110,9 +113,7 @@ export default function AssistantsMapDialog({
       setWritten(true);
       onWritten();
     } catch (cause) {
-      setError(
-        `Couldn't write ${AGENTS_FILE}. ${workbenchErrorMessage(cause)}`,
-      );
+      setError(couldnt(`write ${AGENTS_FILE}`, cause));
     } finally {
       setBusy(false);
     }
@@ -131,29 +132,22 @@ export default function AssistantsMapDialog({
   return (
     <OverviewDialog
       title="Write a map for coding assistants"
+      description={`Claude Code, Codex and similar assistants read ${AGENTS_FILE} before they work in a folder.`}
       open={open}
       onClose={onClose}
       error={error}
       onDismissError={() => setError(null)}
       busy={busy}
-    >
-      <div className="assistants-map">
-        <p>
-          Claude Code, Codex and similar assistants read {AGENTS_FILE} before
-          they work in a folder. This block tells them what Pipeline read: the
-          paper, the code, and which script writes each table and figure.
-        </p>
-        <p className="assistants-map-where">{where}</p>
-        <pre tabIndex={0}>{block}</pre>
-        {written ? (
-          <div className="flex items-center justify-end gap-2">
+      footer={
+        written ? (
+          <>
             <p role="status" className="mr-auto">
               Written to {AGENTS_FILE}.
             </p>
             <Button onClick={onClose}>Close</Button>
-          </div>
+          </>
         ) : (
-          <div className="flex justify-end gap-2">
+          <>
             <Button onClick={() => void copyText(block, "the block")}>
               <Icon name="copy" />
               Copy instead
@@ -169,8 +163,13 @@ export default function AssistantsMapDialog({
             >
               Write to {AGENTS_FILE}
             </Button>
-          </div>
-        )}
+          </>
+        )
+      }
+    >
+      <div className="assistants-map">
+        <p>{where}</p>
+        <pre tabIndex={0}>{block}</pre>
       </div>
     </OverviewDialog>
   );

@@ -12,16 +12,12 @@
   justify-content: space-between;
   gap: var(--ui-space-1) var(--ui-space-4);
   min-height: 2.6rem;
-  padding: var(--ui-space-1) var(--ui-space-4) var(--ui-space-1)
-    var(--ui-space-12);
+  padding: var(--ui-space-1) var(--ui-space-4);
   border-bottom: 1px solid var(--ui-border);
   font-size: var(--ui-text-body);
 }
-.reading-bar[data-contents] {
-  padding-left: var(--ui-space-4);
-}
 .reading-bar strong {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .reading-pangram {
   margin-left: auto;
@@ -37,45 +33,20 @@
 .reading-entry > span + span {
   flex: none;
   font-size: var(--ui-text-meta);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   font-variant-numeric: tabular-nums;
   color: var(--ui-muted);
 }
-.report-content .reading-table {
-  width: 100%;
-  margin: 0;
-  border-collapse: collapse;
-  font-size: var(--ui-text-body);
-}
-.report-content .reading-table :is(th, td) {
-  padding: 0.35em 0;
-  border: 0;
-  border-bottom: 1px solid var(--ui-border);
-  background: none;
-  font-weight: 400;
-  text-align: right;
-  vertical-align: baseline;
-}
-.report-content .reading-table :is(th, td):first-child {
-  text-align: left;
-}
-.report-content .reading-table tbody th {
-  color: var(--ui-text);
-  font-size: inherit;
-}
-.report-content .reading-table thead th {
-  color: var(--ui-muted);
-}
-.reading-table :is(th, td) + :is(th, td) {
+.reading-table thead .num {
   width: 8.25rem;
-  padding-left: 0.75em;
-  font-variant-numeric: tabular-nums;
+  white-space: normal;
 }
+/* A section without a card opens nothing, so its row stays still. */
 .reading-table tr[data-link] {
   cursor: pointer;
 }
-.report-content .reading-table tr[data-link]:hover :is(th, td) {
-  background: var(--ui-hover);
+.reading-table tr[data-link]:hover {
+  background: var(--ui-sunken);
 }
 .reading-table button {
   text-align: left;
@@ -112,7 +83,7 @@
   margin: 0;
   color: var(--ui-text);
   font: 600 1.15em/1.35 var(--ui-font-sans);
-  letter-spacing: -0.015em;
+  letter-spacing: var(--ui-tracking-title);
 }
 .reading-heading h2 > button {
   display: inline-flex;
@@ -137,30 +108,10 @@
   display: block;
   padding-inline: 0.5rem;
   margin-inline: -0.5rem;
-  background: color-mix(in srgb, var(--ui-text) 9%, transparent);
+  background: var(--ui-hover-strong);
 }
 .paper-text .is-ai:hover {
-  background: color-mix(in srgb, var(--ui-text) 14%, transparent);
-}
-.report-content .reading-facts {
-  width: 100%;
-  margin: 0 0 0.75em;
-  border-collapse: collapse;
-  font-size: var(--ui-text-body);
-}
-.report-content .reading-facts :is(th, td) {
-  padding: 0.35em 0;
-  border: 0;
-  border-bottom: 1px solid var(--ui-border);
-  background: none;
-  font-weight: 400;
-  text-align: left;
-  vertical-align: baseline;
-}
-.report-content .reading-facts th {
-  width: 5rem;
-  color: var(--ui-muted);
-  white-space: nowrap;
+  background: var(--ui-mark);
 }
 .review-reader .report-content .reading-done {
   margin: 0 0 1.6em;

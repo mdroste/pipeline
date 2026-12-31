@@ -27,7 +27,7 @@ pub struct EngineInfo {
     pub received: Option<u64>,
     /// The model in memory now.
     pub loaded: Option<String>,
-    /// A model that was loaded when the computer went down.
+    /// A model nobody unloaded before the computer last restarted.
     pub interrupted: Option<String>,
     /// What a model could use now, after leaving room for other programs, and
     /// the most it could with nothing else open.
@@ -94,7 +94,7 @@ pub async fn local_engine_unload() {
     engine::stop_and_wait().await;
 }
 
-/// The researcher read that the computer went down with a model loaded.
+/// The researcher read that a model wasn't unloaded before a restart.
 #[tauri::command]
 pub async fn local_engine_allow_again() -> Result<(), String> {
     engine::allow_again()
@@ -135,7 +135,7 @@ pub async fn local_hub_page(model: String) -> Result<HubPage, String> {
 #[tauri::command]
 pub async fn local_model_download(model: String, label: String) -> Result<(), String> {
     let page = hub::page(&model, &library::token().unwrap_or_default()).await?;
-    let version = page.versions.iter().find(|version| version.label == label);
+    let version = library::version_named(&page.versions, &page.listing.id, &label);
     let version = version.ok_or("The publisher no longer offers this version.")?;
     if page.listing.gated && library::token().is_none() {
         return Err("Accept this model’s terms on huggingface.co, then add a read token.".into());

@@ -1,11 +1,10 @@
-import { displayPath } from "../lib/displayPath";
 import { documentType } from "../lib/documentTypes";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { releaseClient } from "../lib/workbench/releaseClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { confirmDialog, notify } from "./DialogService";
-import { Button, Notice, Spinner } from "../ui";
+import { Button, Fact, Facts, Fold, SectionHeading, Spinner } from "../ui";
 import WorkspaceRestoreRootsDialog, {
   type RootMappings,
 } from "./WorkspaceRestoreRootsDialog";
@@ -23,6 +22,12 @@ const ExchangePanel = lazy(() => import("./WorkspaceExchangePanel"));
 function operation(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
 }
+
+/** "idle_cpu" as "Idle CPU". */
+const metricLabel = (metric: string) => {
+  const words = metric.replaceAll("_", " ").replace(/\bcpu\b/, "CPU");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 /** Long enough to recognize the damage, short enough to fit in a dialog. */
 const LISTED_FILES = 12;
@@ -56,7 +61,7 @@ function leftOutOf(report: ResearchArchiveReport) {
 interface WorkspaceReleasePanelProps {
   snapshot?: ConversationSnapshot | null;
   workspaceId?: string | null;
-  view?: "all" | "share" | "review" | "backup" | "diagnostics";
+  view?: "all" | "share" | "review" | "backup";
   selectedPaper: PaperWithRevision | null;
   busy: boolean;
   onAction: (action: () => Promise<void>) => void;
@@ -97,7 +102,7 @@ export default function WorkspaceReleasePanel({
   };
 
   useEffect(() => {
-    if (view !== "all" && view !== "diagnostics") return;
+    if (view !== "all") return;
     void releaseClient
       .performanceBudgets()
       .then(setBudgets)
@@ -109,7 +114,7 @@ export default function WorkspaceReleasePanel({
     if (
       missing.length &&
       !(await confirmDialog(
-        `The files behind ${plural(missing.length, "saved item")} are missing from your research data folder, so a backup can't include them:\n${fileList(missing.map((file) => file.description))}\n\nEverything else will be saved. After restoring, these items stay in your projects and show as unavailable. If you still have the files, cancel and copy them back first.`,
+        `The files behind ${plural(missing.length, "saved item")} are missing from your research data folder, so a backup can’t include them:\n${fileList(missing.map((file) => file.description))}\n\nEverything else will be saved. After restoring, these items stay in your projects and show as unavailable. If you still have the files, cancel and copy them back first.`,
         {
           title: "Back up without these files?",
           confirmLabel: "Back up without them",
@@ -150,18 +155,13 @@ export default function WorkspaceReleasePanel({
     });
     if (typeof path !== "string") return;
     const inspection = await releaseClient.inspectResearchArchive(path);
-    const roots = inspection.workspaceRoots.length
-      ? inspection.workspaceRoots
-          .map((root) => `• ${displayPath(root)}`)
-          .join("\n")
-      : "• None";
     const count = inspection.omittedFileCount;
     const leftOut = count
-      ? `This backup has no file for ${plural(count, "saved item")}, so ${count === 1 ? "it comes" : "they come"} back as unavailable.\n\n`
+      ? `\n\nThis backup has no file for ${plural(count, "saved item")}, so ${count === 1 ? "it comes" : "they come"} back as unavailable.`
       : "";
     if (
       !(await confirmDialog(
-        `You can restore only into an empty research data folder: one with no projects, conversations (including deleted ones), or saved settings. To get one, open Settings → Data & Storage → Research data folder, choose an empty folder, and restart Pipeline. Conversations restart from saved context. Test your command profiles again after restoring.\n\nProject folders in this backup:\n${roots}\n\n${leftOut}${inspection.portabilityNote}`,
+        `Restores into an empty research data folder. Sign in again afterwards.${leftOut}`,
         {
           title: "Restore this research backup?",
           confirmLabel: "Restore backup",
@@ -178,10 +178,10 @@ export default function WorkspaceReleasePanel({
       ? `Unavailable because their files were missing from this backup:\n${fileList(report.omittedFiles)}\n\n`
       : "";
     await confirmDialog(
-      `Restored ${plural(report.workspaceCount, "project")} and ${plural(report.sessionCount, "conversation")}.\n\n${unavailable}${report.portabilityNote}`,
+      `Restored ${plural(report.workspaceCount, "project")} and ${plural(report.sessionCount, "conversation")}. Sign in to ChatGPT again. Conversations restart from your notes and evidence, and you can still read earlier messages.\n\n${unavailable}${report.portabilityNote}`,
       {
         title: "Research backup restored",
-        confirmLabel: "Done",
+        confirmLabel: "Close",
         acknowledgeOnly: true,
       },
     );
@@ -213,30 +213,26 @@ export default function WorkspaceReleasePanel({
       )}
       {(view === "all" || view === "backup") && (
         <section>
-          <h3 className="ui-section-label">Research backup</h3>
-          <div className="mt-1 space-y-1 text-xs text-ink-muted">
-            <p>Back up projects, research files, and conversations.</p>
-            <p>
-              <strong>Excluded:</strong> Attached project folders, reviews,
-              automations, Trash, and sign-ins.
-            </p>
-            <p>Back up attached folders separately.</p>
-          </div>
+          <SectionHeading level={3} look="label">
+            Research backup
+          </SectionHeading>
+          <p className="settings-row-description">
+            Includes projects, research files and conversations. Leaves out
+            project folders, reviews, automations, Trash and sign-ins.
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => onAction(exportArchive)}>
-              Export research backup
+              Back up research data…
             </Button>
             <Button disabled={busy} onClick={() => onAction(restoreArchive)}>
-              Restore research backup
+              Restore research backup…
             </Button>
           </div>
         </section>
       )}
 
       {(view === "all" || view === "share") && workspaceId && (
-        <Suspense
-          fallback={<Spinner inline label="Loading project exchange…" />}
-        >
+        <Suspense fallback={<Spinner inline label="Loading sharing…" />}>
           <ExchangePanel
             showStorage={view === "all"}
             workspaceId={workspaceId}
@@ -250,8 +246,10 @@ export default function WorkspaceReleasePanel({
 
       {(view === "all" || view === "review") && (
         <section>
-          <h3 className="ui-section-label">Paper review</h3>
-          <p className="mt-1 text-xs text-ink-muted">
+          <SectionHeading level={3} look="label">
+            Paper review
+          </SectionHeading>
+          <p className="mt-1 text-ui-meta text-ink-muted">
             Review a saved copy of this paper. Choose the review and models in
             the preview before starting.
           </p>
@@ -276,33 +274,19 @@ export default function WorkspaceReleasePanel({
         </section>
       )}
 
-      {(view === "all" || view === "diagnostics") && (
-        <details>
-          <summary className="cursor-pointer text-ui-label font-semibold">
-            Performance targets
-          </summary>
-          <div className="mt-2 space-y-2">
+      {view === "all" && (
+        <Fold title="Performance targets">
+          <Facts>
             {budgets.map((budget) => (
-              <div
-                key={budget.metric}
-                className="rounded border bg-surface p-2 text-ui-meta"
-              >
-                <span className="font-medium">
-                  {budget.metric.replaceAll("_", " ")}: {budget.budgetValue}{" "}
-                  {budget.unit}
+              <Fact key={budget.metric} label={metricLabel(budget.metric)}>
+                {budget.budgetValue} {budget.unit}
+                <span className="block text-ui-meta text-ink-muted">
+                  {budget.rationale}
                 </span>
-                <span className="block text-ink-muted">{budget.rationale}</span>
-              </div>
+              </Fact>
             ))}
-          </div>
-        </details>
-      )}
-
-      {(view === "all" || view === "backup") && (
-        <Notice>
-          After restoring, sign in to ChatGPT. Conversations restart from your
-          notes and evidence. You can still read earlier messages.
-        </Notice>
+          </Facts>
+        </Fold>
       )}
     </div>
   );

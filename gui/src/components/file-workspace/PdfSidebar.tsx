@@ -2,7 +2,7 @@
 // outline, chosen with one segmented control. PdfReader owns the document and
 // passes the thumbnails in, so this module never loads PDF.js itself.
 import type { ReactNode } from "react";
-import { EmptyState, IconButton, SegmentedControl } from "../../ui";
+import { Button, EmptyState, IconButton, SegmentedControl } from "../../ui";
 import { Icon } from "../../ui/icons";
 
 export type OutlineEntry = {
@@ -42,7 +42,7 @@ export default function PdfSidebar({
           label="Close document sidebar"
           onClick={() => onView("none")}
         >
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="close" />
         </IconButton>
       </div>
       {view === "outline" ? (
@@ -51,15 +51,20 @@ export default function PdfSidebar({
             <EmptyState compact title="This PDF has no outline." />
           )}
           {outline.map((entry, index) => (
-            <button
+            <Button
               key={index}
+              size="sm"
+              variant="quiet"
+              align="start"
+              block
+              className="[overflow-wrap:anywhere]"
               style={{ paddingLeft: 8 + entry.depth * 10 }}
               onClick={() => {
                 if (entry.dest) onOutline(entry.dest);
               }}
             >
               {entry.title}
-            </button>
+            </Button>
           ))}
         </div>
       ) : (

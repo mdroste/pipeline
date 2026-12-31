@@ -2,7 +2,7 @@
 // to retry it or explicitly returns to the saved decisions.
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
-import { confirmDialog } from "../DialogService";
+import { confirmDiscard } from "../confirmDiscard";
 import type useFindingNotes from "../report-workspace/useFindingNotes";
 
 export default function DecisionNotice({
@@ -14,14 +14,7 @@ export default function DecisionNotice({
   if (!error) return null;
   const reload = async () => {
     if (
-      (await confirmDialog(
-        "Your unsaved decisions and wording on this report will be lost.",
-        {
-          title: "Discard unsaved decisions?",
-          confirmLabel: "Discard and reload",
-          destructive: true,
-        },
-      )) &&
+      (await confirmDiscard("your decisions and wording on this report")) &&
       notes.isCurrent()
     )
       notes.discardAndReload();
@@ -33,8 +26,8 @@ export default function DecisionNotice({
       className="mb-4"
       title={
         error.operation === "load"
-          ? "Couldn't load your decisions."
-          : "Couldn't save your decisions."
+          ? "Couldn’t load your decisions."
+          : "Couldn’t save your decisions."
       }
       action={
         <>

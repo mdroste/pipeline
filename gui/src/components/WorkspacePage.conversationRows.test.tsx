@@ -1,4 +1,4 @@
-// Conversation rows in the sidebar: rename, delete, move, recent responses, and
+// Conversation rows in the sidebar: rename, delete, move, queue history, and
 // titles. The setup matches WorkspacePage.test.tsx.
 
 import {
@@ -187,7 +187,7 @@ it("deletes a conversation only after confirmation and clears the open transcrip
   expect(mocks.deleteSession).not.toHaveBeenCalled();
   // The prompt also covers Claude and API conversations.
   expect(mocks.confirmDialog.mock.calls[0][0]).toContain(
-    "provider may retain its own history",
+    "The AI service it used may keep its own copy.",
   );
   expect(mocks.confirmDialog.mock.calls[0][0]).not.toContain("ChatGPT");
   mocks.confirmDialog.mockResolvedValue(true);
@@ -206,36 +206,15 @@ it("deletes a conversation only after confirmation and clears the open transcrip
   ).not.toBeInTheDocument();
 });
 
-it("reads recent responses in plain words, not stored values", async () => {
-  snapshot = {
-    ...snapshot,
-    turns: [
-      {
-        id: "turn-1",
-        bindingId: "binding",
-        clientSubmissionId: "submission",
-        providerTurnId: null,
-        state: "inProgress",
-        error: null,
-        createdAt: "2026-11-01T10:30:00Z",
-        updatedAt: "2026-11-01T10:30:00Z",
-        terminalAt: null,
-      },
-    ],
-  };
+it("opens the queue history from the conversation menu", async () => {
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
   fireEvent.click(
-    await screen.findByRole("menuitem", {
-      name: "Activity and queued messages",
-    }),
+    await screen.findByRole("menuitem", { name: "Queue history" }),
   );
-  const activity = await screen.findByRole("region", {
-    name: "Activity and queued messages",
-  });
-  await waitFor(() => expect(activity.textContent).toContain("Working"));
-  expect(activity.textContent).not.toContain("inProgress");
-  expect(activity.textContent).not.toContain("2026-11-01T10:30:00Z");
+  expect(
+    await screen.findByRole("region", { name: "Queue history" }),
+  ).toBeVisible();
 });
 
 it("moves an unfiled conversation into a project and follows it there", async () => {
@@ -258,7 +237,7 @@ it("moves an unfiled conversation into a project and follows it there", async ()
     name: "Move “Policy discussion”",
   });
   const destination = within(dialog).getByRole("combobox", {
-    name: "Destination project",
+    name: "Destination",
   });
   expect(selectValue(destination)).toBe("project");
   expect(

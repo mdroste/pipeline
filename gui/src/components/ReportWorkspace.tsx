@@ -48,7 +48,7 @@ import {
 } from "react";
 import { detectReportIssues } from "../lib/issues";
 import { reportExportClient } from "../lib/reportExportClient";
-import { buildRunProvenance, formatRunDuration } from "../lib/runProvenance";
+import { buildRunProvenance } from "../lib/runProvenance";
 import { isPaperOrientation } from "../lib/reviewOrientation";
 import type { PipelineReport, RunSummary } from "../lib/reviewTypes";
 import { REPORT_WORKSPACE_TABS } from "../lib/productMetadata";
@@ -74,7 +74,7 @@ import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
 import Spinner from "../ui/Spinner";
-import Tooltip from "../ui/Tooltip";
+import Tabs from "../ui/Tabs";
 import { dateLabel } from "../lib/time";
 
 const loadArtifactExplorer = () => import("./ArtifactExplorer");
@@ -115,31 +115,6 @@ const PRINTED_FINDING = /^\*\*#\d+\. /m;
 const TAB_LABELS = Object.fromEntries(
   REPORT_WORKSPACE_TABS.map((tab) => [tab.id, tab.label]),
 ) as Record<WorkspaceTab, string>;
-
-function TabButton({
-  active,
-  count,
-  label,
-  tabProps,
-}: {
-  active: boolean;
-  count?: number;
-  label: string;
-  tabProps: React.ComponentPropsWithRef<"button">;
-}) {
-  return (
-    <button {...tabProps} className="ui-tab">
-      {label}
-      {count !== undefined && (
-        <span
-          className={`ml-1.5 rounded bg-sunken px-1.5 text-ui-meta tabular-nums ${active ? "text-ink" : "text-ink-muted"}`}
-        >
-          {count}
-        </span>
-      )}
-    </button>
-  );
-}
 
 export default function ReportWorkspace({
   runId,
@@ -322,6 +297,12 @@ export default function ReportWorkspace({
     () => canonicalReportProblem(report, presentation.clean),
     [presentation.clean, report],
   );
+  // A review that stopped early never wrote its report. One that lists the
+  // report among its files has it, and reading it is what failed.
+  const reportUnread =
+    !!markdownError &&
+    (!runManifest ||
+      runManifest.artifacts.some(({ rel_path }) => rel_path === "report.md"));
   const pdfMarkdown = useMemo(
     () => reportBodyForPdf(presentation.clean),
     [presentation.clean],
@@ -420,13 +401,6 @@ export default function ReportWorkspace({
     ),
     onSources: runId ? openAgentReports : undefined,
   };
-  const runFacts = provenance
-    ? [
-        provenance.model_summary,
-        formatRunDuration(provenance.duration_secs),
-        provenance.started ? dateLabel(provenance.started) : "",
-      ].filter((fact) => fact && fact !== "—")
-    : [];
   const tabList = useTabList(availableTabs, tab, setTab);
   const activeTab = availableTabs.includes(tab) ? tab : "report";
   // Tabs opened since this report loaded. Their panels stay mounted; a newly
@@ -599,34 +573,29 @@ export default function ReportWorkspace({
           </ReaderSettingsContext.Provider>
         ) : reportProblem ? (
           <MissingReport
-            alert
-            title="No final report was produced."
+            title={
+              reportUnread
+                ? "Couldn’t open this report."
+                : "This review has no final report."
+            }
             description={canonicalProblemMessage(reportProblem)}
             onSources={openAgentReports}
           />
-        ) : markdown.trim() ? (
-          runId ? (
-            <RunMarkdown
-              runId={runId}
-              onOpen={(location) =>
-                openSource({
-                  key: Date.now(),
-                  relPath: location.path,
-                  ...location,
-                })
-              }
-            >
-              {reportViewer}
-            </RunMarkdown>
-          ) : (
-            reportViewer
-          )
+        ) : runId ? (
+          <RunMarkdown
+            runId={runId}
+            onOpen={(location) =>
+              openSource({
+                key: Date.now(),
+                relPath: location.path,
+                ...location,
+              })
+            }
+          >
+            {reportViewer}
+          </RunMarkdown>
         ) : (
-          <MissingReport
-            title="The final report is unavailable."
-            description="Open the saved outputs to read every response, including attempts that failed checks."
-            onSources={runId ? openAgentReports : undefined}
-          />
+          reportViewer
         )}
       </div>
     );
@@ -644,8 +613,8 @@ export default function ReportWorkspace({
     return (
       <div role="alert" className="flex h-full items-center justify-center p-8">
         <EmptyState
-          title="Couldn't open this report."
-          description="The structured report is unavailable."
+          title="Couldn’t open this report."
+          description="No saved report was found."
           action={
             onBack && (
               <Button size="sm" onClick={onBack}>
@@ -710,70 +679,34 @@ export default function ReportWorkspace({
               onSources={runId ? openAgentReports : undefined}
             />
           )}
-          <div className="report-tab-row flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
-            <div
-              role="tablist"
-              aria-label="Report workspace"
+          <div className="flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
+            <Tabs
+              variant="underline"
+              label="Report workspace"
               data-review-tour="report-tabs"
-              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
-            >
-              <TabButton
-                active={tab === "report"}
-                tabProps={tabList.tabProps("report")}
-                label={edits ? "Edits" : TAB_LABELS.report}
-                count={edits ? (editNumbers(edits).at(-1) ?? 0) : undefined}
-              />
-              {issues && (
-                <TabButton
-                  active={tab === "issues"}
-                  count={issues.length}
-                  tabProps={
-                    {
-                      ...tabList.tabProps("issues"),
-                      "data-review-tour": "report-issues",
-                    } as React.ComponentPropsWithRef<"button">
-                  }
-                  label={TAB_LABELS.issues}
-                />
-              )}
-              <TabButton
-                active={tab === "sources"}
-                tabProps={tabList.tabProps("sources")}
-                label={TAB_LABELS.sources}
-              />
-              {provenance && (
-                <TabButton
-                  active={tab === "provenance"}
-                  tabProps={tabList.tabProps("provenance")}
-                  label={TAB_LABELS.provenance}
-                />
-              )}
-              {hasRunLog && (
-                <TabButton
-                  active={tab === "runlog"}
-                  tabProps={tabList.tabProps("runlog")}
-                  label={TAB_LABELS.runlog}
-                />
-              )}
-              {provenance ? (
-                <Tooltip
-                  label={[
-                    provenance.workflow,
-                    provenance.provider_summary,
-                    provenance.model_summary,
-                  ].join(" · ")}
-                >
-                  <span className="ml-auto min-w-0 truncate pl-2 text-ui-meta text-ink-muted">
-                    {runFacts.join(" · ")}
-                  </span>
-                </Tooltip>
-              ) : (
-                <span className="ml-auto min-w-0 truncate pl-2 text-ui-meta text-ink-muted">
-                  Report details unavailable · saved outputs are still
-                  accessible
-                </span>
-              )}
-            </div>
+              className="min-w-0 flex-1"
+              value={tab}
+              list={tabList}
+              tabs={availableTabs.map((id) => ({
+                value: id,
+                label: id === "report" && edits ? "Edits" : TAB_LABELS[id],
+                count:
+                  id === "issues"
+                    ? issues?.length
+                    : id === "report" && edits
+                      ? (editNumbers(edits).at(-1) ?? 0)
+                      : undefined,
+                data:
+                  id === "issues"
+                    ? { "data-review-tour": "report-issues" }
+                    : undefined,
+              }))}
+            />
+            {provenance?.started && (
+              <span className="shrink-0 pl-2 text-ui-meta text-ink-muted">
+                {dateLabel(provenance.started)}
+              </span>
+            )}
             {activeTab === "report" && readableReport && (
               <div className="flex shrink-0 items-center gap-1">
                 <ReaderSettingsButtons settings={readerSettings} />

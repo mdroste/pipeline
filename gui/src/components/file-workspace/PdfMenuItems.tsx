@@ -84,9 +84,11 @@ export interface PdfPageMenuActions {
 
 function PdfPageMenuItems({
   text,
+  readOnly,
   actions,
 }: {
   text: string | undefined;
+  readOnly?: boolean;
   actions: PdfPageMenuActions;
 }) {
   const { find, region, zoom, scale, onScale, rotate } = actions;
@@ -98,7 +100,9 @@ function PdfPageMenuItems({
             Find…
           </MenuItem>,
           actions.review && (
-            <MenuItem onSelect={actions.review}>Review this location</MenuItem>
+            <MenuItem onSelect={actions.review}>
+              {readOnly ? "View comments" : "Add note…"}
+            </MenuItem>
           ),
           region && (
             <MenuItem
@@ -204,13 +208,13 @@ export function PdfContextMenu({
             </MenuItem>
           ) : (
             <>
-              <MenuItem onSelect={() => review("comment")}>
-                Comment on selection…
-              </MenuItem>
+              <MenuItem onSelect={() => review("comment")}>Add note…</MenuItem>
               <MenuItem onSelect={() => review("revise")}>
-                Propose wording…
+                Suggest a revision…
               </MenuItem>
-              <MenuItem onSelect={() => review("source")}>Find source</MenuItem>
+              <MenuItem onSelect={() => review("source")}>
+                Find source…
+              </MenuItem>
             </>
           )}
         </>
@@ -222,6 +226,7 @@ export function PdfContextMenu({
       ) : target?.kind === "page" ? (
         <PdfPageMenuItems
           text={text}
+          readOnly={readOnly}
           actions={{
             ...actions,
             review: onReview

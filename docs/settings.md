@@ -9,13 +9,13 @@ jump to one setting from anywhere, press Command/Ctrl+K and type its name.
 
 | Section | What you can change |
 | --- | --- |
-| General | Theme, text size, spacing, editor font and wrapping, startup page, and guided setup |
+| General | Theme, text size, spacing, editor font and wrapping, startup page, the setup guide, and the Welcome card |
 | Models | Your default model, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
 | About you | Your background, which assistants receive in every project, your past writing, and style notes |
 | Conversations | Answer bubbles, send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
-| Reviews | Review models and the backup provider, calls and reviews at once, review limits, timeouts, retries, PDF extraction, your Pangram account, revision comparison, and review history |
+| Reviews | Review models and the backup provider, calls and reviews at once, review limits, timeouts, retries, comparison with the previous report, PDF reading, your Pangram account, and review history |
 | Dashboard sources | [Dashboard calendars, GitHub issues, Todoist, Trello, and OpenAlex](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
-| Data & Storage | Research data folder, Dropbox sync, backups, disk use, cleanup, and Trash |
+| Data and storage | Research data folder, Dropbox sync, backups, disk use, cleanup, and Trash |
 | Notifications | Completion, failure, and attention notices, desktop notifications, and sound |
 | Advanced | Logging, research tools found on this computer, and command-line tools |
 | About Pipeline | App version, updates, and licenses |
@@ -43,7 +43,7 @@ with.
 
 Choose each conversation’s provider, model, and thinking level with the
 selectors below its message box. **Assistant settings → Manage assistant
-profiles… → Access & inheritance** controls tools and file access, including
+profiles… → Access** controls tools and file access, including
 command setup. See
 [Conversation access](connections.md#conversation-access).
 
@@ -99,7 +99,7 @@ a default model.
 
 The **Writing** assistant profile uses your style notes and examples whenever you
 have added some. Other profiles use them only if you turn on **Your writing**
-under **Assistant settings → Manage assistant profiles… → Tools & context**. A copy
+under **Assistant settings → Manage assistant profiles… → Tools and context**. A copy
 of the Writing profile has it turned on. With such a profile, **Assistant
 settings** says what it's using from About you, or suggests adding some. Choose
 **×** to hide the suggestion on this computer.
@@ -132,13 +132,13 @@ moves with your research data folder, and a
 **Settings → Models → Default model** sets one provider, connection, model, and
 thinking level for reviews and new conversations.
 
-Choose **Anthropic**, **OpenAI**, **Google**, or **Local / custom** under
-**Provider**. For Anthropic, **Connection** offers **Claude Code · Subscription**,
-**Claude Code · Console billing**, and **Direct API · API key**. The description
-below the field explains which sign-in or key it uses. OpenAI offers a ChatGPT
-account or the OpenAI API. **Set up connection** opens the provider's setup.
+Choose **Claude**, **ChatGPT**, **Gemini**, or **Local models** under
+**Provider**. For Claude, **Connection** offers **Claude plan**,
+**Claude Code with Console billing**, and **Anthropic API key**. ChatGPT offers
+**ChatGPT plan** and **OpenAI API key**. The line below the field says who bills
+an API connection. **Set up connection** opens the provider's setup.
 
-- **New review** uses it for the whole review, including PDF model extraction.
+- **New review** uses it for the whole review, including reading the PDF with your model.
   Stages with their own model under **Settings → Reviews → Review models**
   start with that model instead. See
   [Choose models for this review](reviews.md#choose-models-for-this-review).
@@ -149,12 +149,12 @@ account or the OpenAI API. **Set up connection** opens the provider's setup.
 
 Until you choose a default, new conversations start on ChatGPT. Reviews use your
 ChatGPT plan if it's connected, and Claude otherwise. To set a thinking level,
-choose a model first. The connection list marks
-any connection that isn't ready as **(not connected)**.
+choose a model first. The connection list says what a connection that isn't
+ready still needs, such as **Sign-in needed** or **API key needed**.
 
 **Settings → Reviews → Step time limit** defaults to 45 minutes per model
 call, including reading the document. Choose a limit from 10 to 120
-minutes. **Reviews → PDF extraction → Extraction time limit** separately
+minutes. **Reviews → PDF reading → Extraction time limit** separately
 controls PDF reading, including retries, and defaults to 45 minutes. Choose
 a limit from 5 to 120 minutes. Saved limits are preserved when you upgrade.
 
@@ -170,7 +170,7 @@ comfortable spacing, and shows the editor in a 13-pixel font without
 wrapping. You can also adjust the open editor or report without changing the
 default.
 
-In **General → Appearance & reading**, use the **System**, **Light**, or
+In **General → Appearance**, use the **System**, **Light**, or
 **Dark** buttons for the default colors. Choose **Custom** to show the color
 scheme selector without changing your current appearance. **System**, **Light**,
 and **Dark** remain at the top of the list, with custom schemes below.
@@ -215,10 +215,10 @@ connecting each provider allows: your plan or an API key for ChatGPT and Claude,
 and an API key only for Gemini. It also holds the
 [Claude plan notice](connections.md#connect-claude-code), which you can leave for
 later. **Get started** on the card opens the guide. To see the card again, choose
-**Advanced → Diagnostics → Welcome card → Show again**.
+**General → Startup → Welcome card → Show again**.
 
-**General → Startup → Guided setup**, or **Set up Pipeline** in **Help**, reopens
-the **Get started** guide. Home offers **Set up Pipeline** too, at the top while
+**General → Startup → Setup guide → Open**, or **Set up Pipeline** in **Help**,
+reopens the **Get started** guide. Home offers **Set up Pipeline** too, at the top while
 tools that reviews need are missing and otherwise at the bottom of the page.
 It has two steps, and each step's name shows when it is done.
 
@@ -232,18 +232,18 @@ after **Verify API keys** reaches the provider. A signed-in Claude plan shows
 **Setup summary** shows **Model access**, **PDF reading**, and **Optional tools**
 separately. **Tools ready** in the sidebar refers only to the tool check.
 You can install the Full Parser in place or
-open **PDF settings**. **Details** lists the TeX, Stata, R, Python, and other
+open **PDF reading settings**. **Details** lists the TeX, Stata, R, Python, and other
 tools that projects can run. The step ends with the example review and example
 project. Apart from the ChatGPT sign-in, API keys, and the Claude plan notice,
 the guide doesn't change your settings.
 
 ## Local PDF parser and graphics cards
 
-In **Reviews → PDF extraction**, install the **Full Parser** to read PDFs on
+In **Reviews → PDF reading**, install the **Full Parser** to read PDFs on
 this computer. It uses PaddleOCR-VL 1.8, with PP-DocLayoutV4 to detect page
 layout.
 
-If you have 1.6, you can keep using it, choose **Remove**, or select **Update to 1.8.0**.
+If you have 1.6, you can keep using it, choose **Uninstall**, or select **Update to 1.8.0**.
 Pipeline keeps 1.6 until it verifies the new installation.
 
 On a Mac or Linux, **Update** appears when a newer page reader is available. The
@@ -273,7 +273,7 @@ runtime and models too.
 Pipeline keeps your research in `~/.pipeline/` unless you choose another
 folder:
 
-1. Open **Settings → Data & Storage → Research data folder**.
+1. Open **Settings → Data and storage → Research data folder**.
 2. Choose an existing folder set aside for Pipeline.
 3. Quit and reopen Pipeline.
 
@@ -302,13 +302,13 @@ database backups can still be removed.
 
 Private edit copies keep their directory identity after a rename. After copying
 the data folder to a different location, open the project's **Edits**, select
-each retained edit, and choose **Recover moved copy**. Inspect its files before
+each retained edit, and choose **Recover the edit’s copy…**. Inspect its files before
 accepting changes and rerun its checks. Recovered Git working copies become
 ordinary isolated copies; your original repository stays unchanged. A replaced
 folder at its original location cannot be recovered this way.
 
-If a finished or discarded edit prevents a backup because its retained copy
-contains unsupported or oversized files, choose **Delete retained copy** under
+If a finished or discarded edit prevents a backup because its copy
+contains unsupported or oversized files, choose **Delete the edit’s copy…** under
 **Changes → Assistant edits**. Confirm only after saving any files you still need. This deletes that
 private copy, including uncaptured files; saved snapshots and Undo remain.
 
@@ -319,7 +319,7 @@ folder, then restart.
 
 ## Dropbox sync
 
-Use **Settings → Data & Storage → Dropbox sync** on each computer:
+Use **Settings → Data and storage → Dropbox sync** on each computer:
 
 1. Install and sign in to the Dropbox desktop app. Make the chosen folder
    available offline on each computer.
@@ -351,8 +351,8 @@ computer's changes the other one hadn't received when it last synced. For a
 computer you no longer use, choose **Forget…**. What it sent stays.
 
 Sync includes projects, saved documents, notes, action items, bibliography
-records, [file locks](projects.md#files), conversation metadata, completed
-conversation history, and workspace layouts. Locking or unlocking a file for
+records, [assistant locks](projects.md#files), conversation metadata, completed
+conversation history, and window layouts. Locking or unlocking a file for
 assistants applies on every computer. If you unlock a file on one computer and
 lock it on another before they sync, it stays locked. Keep editable
 source files and datasets in ordinary Dropbox project folders, separate from
@@ -364,7 +364,7 @@ sessions, automations, private edit copies, unsent messages, and unsaved file
 buffers stay local.
 
 So does some research. Comments on passages and PDFs, claims and evidence,
-command results and their figures, milestone snapshots, each project's **Field
+command results and their figures, project snapshots, each project's **Field
 and conventions**, assistant profiles, **About you**, and files made in a
 conversation without a project are only on the computer where you made them. A
 [research backup](projects.md#research-backup) includes them.
@@ -375,10 +375,10 @@ running work on another computer.
 
 Incoming changes show a notice; reopen the project to load them. Projects and
 conversations keep the date they last changed, on whichever computer that was.
-**Resume workspace** adopts another computer's open files, conversation tabs,
-and pane layout. File panes inside conversations, runs, and tasks stay on each
+**Resume where you left off** adopts another computer's open files, conversation
+tabs, and window layout. File panes inside conversations, runs, and tasks stay on each
 computer, and a layout too large to sync is trimmed rather than blocking sync.
-**Undo workspace resume** restores your previous layout without changing
+**Restore previous window layout** brings back your own layout without changing
 research records or local file drafts.
 
 Changes to different records combine automatically. So do changes to different
@@ -386,13 +386,14 @@ parts of the same project, conversation, document, note, or source, such as a
 note you pinned on one computer and edited on another. Project settings combine
 one setting at a time. Two changes to the same part appear under **Sync
 conflicts**, and so does a note accepted on one computer and edited on another.
-Expand a record, inspect both versions, then choose **Keep this computer** or a
-version from another computer. Earlier versions remain in sync history. A
-choice is rejected if the record changes again before it is applied. Permanent
+Expand a record and compare the versions, then choose **Keep mine**, or
+**Use theirs** beside a version from another computer. **Open full record**
+shows the rest of a long version, and **Copy details** copies all of it. Earlier
+versions remain in sync history. A choice is rejected if the record changes again before it is applied. Permanent
 deletions never erase another computer's research automatically. A conversation
-deleted on another computer also appears there: choose **Keep this computer** to
-bring it back everywhere, or **Delete here too**. To hide a project everywhere, use **Delete project…**, which moves it to **Deleted
-projects**; to hide a conversation, use **Archive**.
+deleted on another computer also appears there: choose **Keep mine** to
+bring it back everywhere, or **Delete here too**. To hide a project everywhere, use **Move to Trash**;
+to hide a conversation, use **Archive**.
 
 A folder removed from a project on one computer is removed on the others. If a
 computer still has assistant edits to review in it, the folder stays there until
@@ -417,22 +418,23 @@ Sync is for your own computers. It knows computers, not people, and it carries
 your whole library, so don't share its folder with a coauthor: their
 projects and conversations would merge with yours on both computers. To work
 with a coauthor, share the project folder through Git, or send a
-[project package](projects.md#project-package). When you choose a folder that
+[shared project](projects.md#share-project). When you choose a folder that
 already holds a library, Pipeline asks before joining it.
 
 Use the same version of Pipeline on every computer that shares a sync folder.
 An older version stops with a message asking you to update Pipeline on both
 computers.
 
-If you move or rename your Dropbox folder, choose **Reconnect folder…** and
-select its new location. Pipeline accepts the folder only if it holds this
+If you move or rename your Dropbox folder, open **Manage sync**, choose
+**Reconnect folder…**, and select its new location. Pipeline accepts the folder only if it holds this
 computer's sync library. If two computers upgraded the same library before
 Dropbox finished syncing, they may disagree about its identity. Once Dropbox
 has caught up, choose **Reconnect folder…**. Pipeline checks for shared
 history. Choose **Reconnect my library** only if you recognize the folder.
 
 To use another Dropbox account, or if `Pipeline Sync` was deleted or belongs to
-another library, choose **Stop syncing on this computer…**. Your projects and
+another library, open **Manage sync** and choose
+**Stop syncing on this computer…**. Your projects and
 conversations stay on this computer, and the folder stays in Dropbox. Then
 enable sync again and choose the folder. Records that are the same on both sides
 combine, and records that differ are shown for you to review.
@@ -442,7 +444,7 @@ a backup, set up sync again and review any differences.
 
 ## Storage and cleanup
 
-The storage report under **Data & Storage → Disk use** shows what uses disk
+The storage report under **Data and storage → Disk use** shows what uses disk
 space. Check it before you change retention or clean up. Report limits are
 under **Reviews → Review history**.
 
@@ -457,9 +459,9 @@ never move, so they can keep History above the limit.
 it. You can restore items from Trash, or delete them permanently once you no
 longer need them.
 
-Reports in Trash still use disk space. The figure beside **Saved report
-limits** shows how much, after the space reports in History use. Pipeline
-deletes a report permanently once it has been in Trash for 30 days.
+Reports in Trash still use disk space. The figure beside the **Review history**
+title shows how much, after the space reports in History use. Pipeline deletes a
+report permanently once it has been in Trash for 30 days.
 
 ## Notifications
 
@@ -491,17 +493,16 @@ and the existing command inside the app. See [Command line](cli.md) for examples
 ## Updates
 
 An installed release checks GitHub for a newer version each time it starts, and
-about once a day while it stays open. When one is available, a banner says, for
-example, "Version 1.9.0 is available." and offers:
+about once a day while it stays open. When one is available, a banner names it
+and offers:
 
-- **Install version 1.9.0**, which downloads the update while you keep working;
-- **Release notes**, which opens the release notes;
-- **Check automatically**, which turns these checks on or off; and
+- **Install**, which downloads the update while you keep working;
+- **Release notes**, which opens the release notes; and
 - **Dismiss**, which hides the banner until the next version.
 
 When the download finishes, choose **Restart now** to install the update. Pipeline
 warns you first if restarting would discard unsaved changes or stop a running
-review, conversation, automation, or local job. Choose **Later** to keep working, and
+review, conversation, automation, or local job. Choose **Dismiss** to keep working, and
 Pipeline offers the update again the next time it starts.
 
 On macOS, your computer may ask for an administrator password if your account
@@ -517,8 +518,8 @@ to move Pipeline.app to Applications. If it's on a disk image, copy it to
 Applications and eject the disk image. Reopen Pipeline from Applications and try
 the update again.
 
-To stop the checks, turn off **Check automatically** in the banner, or
-**Check for updates automatically** under **About Pipeline**. **Check for
-updates** checks right away. Each check sends GitHub your IP address and app
-version, and nothing about your research. Copies built from source check only
-when you ask, and you update them by downloading the installer.
+To stop the checks, turn off **Check for updates automatically** under
+**About Pipeline**. **Check for updates** there checks right away. Each check
+sends GitHub your IP address and app version, and nothing about your research.
+Copies built from source check only when you ask, and you update them by
+downloading the installer.

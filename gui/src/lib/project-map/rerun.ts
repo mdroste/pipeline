@@ -136,7 +136,7 @@ export function rerunPlan(
     : null;
   const ordered = byLinks(mainOrder ?? chosen);
   const basis = !ordered
-    ? "The scripts read each other's files in a loop, so no order can be read from the folder."
+    ? "The scripts read each other’s files in a loop, so no order can be read from the folder."
     : mainOrder && ordered.every((script, index) => script === mainOrder[index])
       ? `In the order ${fileName(map.roles.mainScript ?? "the main script")} runs them.`
       : chosen.length === 1

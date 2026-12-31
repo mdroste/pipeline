@@ -190,7 +190,20 @@ async fn control_request(
     }
     let mut run = m.db(move |s| s.get(&id)).await?;
     if revision != run.revision {
-        return Err("Task changed; reload before continuing".into());
+        // Steps can finish while the researcher reads the Stop confirmation.
+        // Stop and Pause mean the same for the run as it is now, and one that
+        // has already ended or stopped moving is only shown again.
+        let applies = match action.as_str() {
+            "stop" => !matches!(
+                run.state.as_str(),
+                "finished" | "cancelled" | "failed" | "cancelling"
+            ),
+            "pause" => matches!(run.state.as_str(), "queued" | "running" | "waiting"),
+            _ => return Err("Task changed; reload before continuing".into()),
+        };
+        if !applies {
+            return Ok(run);
+        }
     }
     match action.as_str() {
         "start" if run.state == "draft" => {

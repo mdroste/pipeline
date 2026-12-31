@@ -362,9 +362,7 @@ async fn rerun_review(
     // Keep all reconstructed model-readable inputs in one private root.
     // If the original selection has since disappeared, captured text can still
     // support steps that did not select the source artifact.
-    let run_input_dir = tempfile::Builder::new()
-        .prefix("pipeline_run_inputs_")
-        .tempdir()
+    let run_input_dir = crate::private_temp::dir("pipeline_run_inputs_")
         .map_err(|e| format!("Failed to create run input directory: {e}"))?;
     let source_required = super::reuse_artifacts::requires_primary_source(&config);
     let scoped_source =

@@ -1,5 +1,6 @@
 @import "./ui/dropdowns.css";
 @import "./ui/foundations.css";
+@import "./ui/layout.css";
 @import "./ui/color-themes.css";
 @import "./ui/font-faces.css";
 @import "./ui/typefaces.css";
@@ -75,15 +76,25 @@
      mode, white in dark). --ui-accent is the running and data-viz hue only,
      never a selection or a button. --ui-ground tints a page behind its
      panes; --ui-hover and --ui-active are the row and control hover and
-     pressed fills. --ui-control-border outlines text fields and selects at
-     3:1 or more; --ui-border-strong stays for dividers and quiet outlines. */
+     pressed fills. --ui-hover-strong is the hover of something that already
+     has a fill, and --ui-mark picks out a passage or a chosen row.
+     --ui-diff-add and --ui-diff-del fill added and removed text (.ui-diff);
+     additions stay neutral, since green is only for status.
+     --ui-control-border outlines text fields and selects at 3:1 or more;
+     --ui-border-strong stays for dividers and quiet outlines. */
   --ui-action: var(--ui-inverse);
   --ui-on-action: var(--ui-on-inverse);
   --ui-selection: var(--ui-text);
   --ui-selection-soft: var(--ui-sunken);
   --ui-selection-indicator: var(--ui-focus);
+  /* The bar at the left edge of the current row, as a box-shadow. */
+  --ui-selection-bar: inset 2px 0 var(--ui-selection-indicator);
   --ui-ground: color-mix(in srgb, var(--ui-sunken) 50%, var(--ui-surface));
   --ui-hover: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  --ui-hover-strong: color-mix(in srgb, var(--ui-text) 10%, transparent);
+  --ui-mark: color-mix(in srgb, var(--ui-text) 13%, transparent);
+  --ui-diff-add: color-mix(in srgb, var(--ui-text) 11%, transparent);
+  --ui-diff-del: color-mix(in srgb, var(--ui-danger) 12%, transparent);
   --ui-active: var(--ui-border);
   --ui-control-border: #8a8a8a;
 
@@ -122,16 +133,16 @@
   --ui-z-tooltip: 120;
   --ui-z-window: 130; /* window controls stay clickable over everything */
 
-  /* Type ramp. Interactive labels never go below --ui-text-label; only
-     metadata uses --ui-text-meta. Tailwind's text-xs, text-sm, text-base,
+  /* Type ramp. Interactive labels never go below --ui-text-label, except in
+     the extra-small controls of pane toolbars; metadata uses --ui-text-meta. Tailwind's text-xs, text-sm, text-base,
      text-xl and text-2xl read the matching steps. Report and document text
      keep their own sizes. */
   --ui-text-meta: 0.75rem; /* 12px: metadata, table meta, section labels */
   --ui-text-label: 0.8125rem; /* 13px: controls, list rows, dense UI */
   --ui-text-body: 0.875rem; /* 14px: prose, descriptions, dialogs */
   --ui-text-title: 1rem; /* 16px: pane and card titles */
-  --ui-text-display: 1.25rem; /* 20px: compact page and dialog titles */
-  --ui-text-page: 1.5rem; /* 24px: the page title, everywhere */
+  --ui-text-display: 1.25rem; /* 20px: the page title, everywhere */
+  --ui-text-page: 1.5rem; /* 24px: Home, and a project's name on Overview */
   /* Four line heights, three weights. */
   --ui-leading-tight: 1.25; /* titles */
   --ui-leading-snug: 1.4; /* controls and rows */
@@ -158,10 +169,16 @@
   --ui-space-8: 2rem;
   --ui-space-12: 3rem;
   --ui-page-gutter: var(--ui-space-6);
+  /* Three page widths: a column of settings or a form, a page to read, and a
+     page that lists things. */
+  --ui-page-width-form: 48rem;
+  --ui-page-width-reading: 60rem;
+  --ui-page-width-index: 92.5rem;
   --ui-section-gap: var(--ui-space-6);
   --ui-row-padding: var(--ui-space-3);
   --ui-control-height: 2.25rem;
   --ui-control-height-sm: 1.875rem;
+  --ui-control-height-xs: 1.5rem; /* toolbars of reading and editing panes */
   --ui-focus: var(--ui-inverse);
 }
 
@@ -277,11 +294,6 @@ html.theme-switching *::after {
   overflow-y: auto;
   flex-shrink: 0;
   display: block;
-  /* Contents rows: semantic tokens, so every palette and theme follows. */
-  --toc-text: var(--ui-text);
-  --toc-secondary: var(--ui-muted);
-  --toc-strong: var(--ui-text);
-  --toc-active-surface: var(--ui-sunken);
 }
 .toc-nav.toc-compact {
   max-height: 40%;
@@ -302,7 +314,7 @@ html.theme-switching *::after {
   font-size: var(--ui-text-label);
   padding: var(--ui-space-1) var(--ui-space-2);
   border-radius: var(--ui-radius-xs);
-  color: var(--toc-text);
+  color: var(--ui-text);
   hyphens: auto;
   text-align: left;
   text-decoration: none;
@@ -312,11 +324,11 @@ html.theme-switching *::after {
   line-height: var(--ui-leading-snug);
 }
 .toc-h1 {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .toc-h2 {
   padding-left: var(--ui-space-5);
-  color: var(--toc-secondary);
+  color: var(--ui-muted);
 }
 .toc-issue {
   display: grid;
@@ -327,14 +339,14 @@ html.theme-switching *::after {
   padding: var(--ui-space-1-5) var(--ui-space-2);
 }
 .toc-issue-number {
-  color: var(--toc-secondary);
+  color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   line-height: var(--ui-leading-relaxed);
 }
 .toc-link:is(:hover, :focus-visible, [aria-current="location"]) {
-  color: var(--toc-strong);
-  background-color: var(--toc-active-surface);
+  color: var(--ui-text);
+  background-color: var(--ui-sunken);
 }
 
 /* ── Report content typography ──────────────────────────────────── */
@@ -422,7 +434,7 @@ mark.search-hit.current {
 .report-content h1 {
   font-size: calc(var(--report-unit, 1px) * 28);
   font-weight: 800;
-  letter-spacing: -0.025em;
+  letter-spacing: var(--ui-tracking-title);
   line-height: 1.25;
   margin: 0 0 calc(var(--report-unit, 1px) * 12);
   color: var(--ui-text);
@@ -437,7 +449,7 @@ mark.search-hit.current {
 }
 
 .report-content h1 + p strong {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-text);
 }
 
@@ -445,8 +457,8 @@ mark.search-hit.current {
 
 .report-content h2 {
   font-size: calc(var(--report-unit, 1px) * 20);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: var(--ui-tracking-title);
   margin: calc(var(--report-unit, 1px) * 48) 0
     calc(var(--report-unit, 1px) * 16);
   padding-bottom: calc(var(--report-unit, 1px) * 8);
@@ -456,7 +468,7 @@ mark.search-hit.current {
 
 .report-content h3 {
   font-size: calc(var(--report-unit, 1px) * 16.8);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   margin: calc(var(--report-unit, 1px) * 32) 0
     calc(var(--report-unit, 1px) * 12);
   color: var(--ui-text);
@@ -548,7 +560,8 @@ mark.search-hit.current {
     padding-inline: 0.5em;
   }
 }
-.report-content table {
+/* A report's own tables. One the interface draws in the text is a .ui-table. */
+.report-content table:where(:not(.ui-table)) {
   width: 100%;
   border-collapse: collapse;
   margin: calc(var(--report-unit, 1px) * 24) 0;
@@ -556,17 +569,17 @@ mark.search-hit.current {
   font-variant-numeric: tabular-nums;
 }
 
-.report-content th,
-.report-content td {
+.report-content :where(table:not(.ui-table)) th,
+.report-content :where(table:not(.ui-table)) td {
   border: 1px solid var(--ui-border);
   padding: calc(var(--report-unit, 1px) * 8) calc(var(--report-unit, 1px) * 12);
   text-align: left;
 }
 
 /* Headers keep the author's case: variable names and math must not change. */
-.report-content th {
+.report-content :where(table:not(.ui-table)) th {
   background: var(--ui-sunken);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   font-size: calc(var(--report-unit, 1px) * 13);
   color: var(--ui-muted);
 }
@@ -577,7 +590,7 @@ mark.search-hit.current {
 }
 
 .report-content strong {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 
 .report-content em {

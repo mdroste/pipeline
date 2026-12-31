@@ -119,8 +119,7 @@ pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value>
     match &request.action {
         ProjectAction::CaptureChanges { checkpoint_id }
         | ProjectAction::Apply { checkpoint_id, .. }
-        | ProjectAction::AcceptChanges { checkpoint_id, .. }
-        | ProjectAction::Reject { checkpoint_id } => {
+        | ProjectAction::AcceptChanges { checkpoint_id, .. } => {
             tasks::resume_update(store, ws, checkpoint_id)?;
         }
         _ => (),

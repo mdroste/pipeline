@@ -115,7 +115,7 @@ describe("IssuesTable annotation lifecycle", () => {
     );
   });
 
-  it("does not let an old run's save clear the current run's persistence state", async () => {
+  it("does not let an old run’s save clear the current run’s persistence state", async () => {
     let finishOldSave!: () => void;
     let saveCalls = 0;
     invoke.mockImplementation((command: string, args: { runId: string }) => {
@@ -168,15 +168,15 @@ describe("IssuesTable annotation lifecycle", () => {
     render(<IssuesTable issues={issues} runId="" />);
 
     await user.click(
-      screen.getByRole("button", { name: "Export 1 finding with notes" }),
+      screen.getByRole("button", { name: "Export 1 finding with notes…" }),
     );
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't export the findings.");
+    expect(alert).toHaveTextContent("Couldn’t export the findings.");
     expect(alert).toHaveTextContent("dialog plugin unavailable");
   });
 
-  it("labels each quote with Pipeline's own check", async () => {
+  it("labels each quote with Pipeline’s own check", async () => {
     const user = userEvent.setup();
     render(
       <IssuesTable
@@ -196,15 +196,15 @@ describe("IssuesTable annotation lifecycle", () => {
     // The row says a quote was not found before it is opened.
     expect(
       screen.getByRole("button", { name: /^First issue/ }),
-    ).toHaveTextContent("Quote not found");
+    ).toHaveTextContent("Quote: not found");
     await user.click(screen.getByRole("button", { name: /^First issue/i }));
-    const found = screen.getByText("Quote found");
+    const found = screen.getByText("Found");
     expect(found).toHaveAttribute("tabindex", "0");
     act(() => found.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "not whether the finding is correct",
     );
-    expect(screen.getAllByText("Quote not found")).toHaveLength(2);
+    expect(screen.getByText("Not found")).toBeVisible();
     expect(screen.queryByText("Not checked")).not.toBeInTheDocument();
   });
 
@@ -265,7 +265,7 @@ describe("IssuesTable annotation lifecycle", () => {
       />,
     );
     await user.click(
-      screen.getByRole("button", { name: "Export 1 finding with notes" }),
+      screen.getByRole("button", { name: "Export 1 finding with notes…" }),
     );
 
     expect(invoke).toHaveBeenCalledWith("save_text_file", {
@@ -344,7 +344,9 @@ describe("IssuesTable sticky controls", () => {
     expect(screen.queryByText("30 of 30")).toBeNull();
     expect(toolbar).toHaveClass("top-0");
     await user.click(
-      screen.getByRole("button", { name: "Export all 30 findings with notes" }),
+      screen.getByRole("button", {
+        name: "Export all 30 findings with notes…",
+      }),
     );
     expect(toolbar).toContainElement(await screen.findByRole("alert"));
 
@@ -426,7 +428,7 @@ describe("IssuesTable outside-source evidence", () => {
     const user = userEvent.setup();
     render(<IssuesTable issues={published} runId="" />);
     await user.click(
-      screen.getByRole("button", { name: "Export 1 finding with notes" }),
+      screen.getByRole("button", { name: "Export 1 finding with notes…" }),
     );
     const { content } = invoke.mock.calls.find(
       ([command]) => command === "save_text_file",
@@ -643,12 +645,12 @@ describe("IssuesTable filters and notes", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "Export all 2 findings with notes",
+          name: "Export all 2 findings with notes…",
         }),
       ).toBeEnabled(),
     );
     await user.click(
-      screen.getByRole("button", { name: "Export all 2 findings with notes" }),
+      screen.getByRole("button", { name: "Export all 2 findings with notes…" }),
     );
     const { content } = invoke.mock.calls.find(
       ([command]) => command === "save_text_file",
@@ -812,7 +814,7 @@ describe("IssuesTable triage", () => {
     expect(onOpenEvidence).toHaveBeenCalledTimes(1);
   });
 
-  it("filters by quote check, as the header's chip asks", async () => {
+  it("filters by quote check, as the header’s chip asks", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <IssuesTable runId={null} issues={triage} paperOrder />,
@@ -843,12 +845,12 @@ describe("IssuesTable triage", () => {
     await user.click(
       screen.getByRole("combobox", { name: "Filter by quote check" }),
     );
-    await user.click(screen.getByRole("option", { name: /Quote found/ }));
+    await user.click(screen.getByRole("option", { name: /^Found/ }));
     await user.keyboard("{Escape}");
     expect(filters).toHaveFocus();
     expect(toggle("Sample window")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Remove filter: Quote found" }),
+      screen.getByRole("button", { name: "Remove filter: Quote: found" }),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(toggle("Typo")).toBeVisible();
@@ -942,7 +944,7 @@ describe("IssuesTable triage", () => {
       const user = userEvent.setup();
       render(<IssuesTable runId={null} issues={triage} paperOrder />);
       const detail = screen.getByRole("region", { name: "Finding 1" });
-      expect(detail).toHaveTextContent("Finding 1 of 3");
+      expect(detail).toHaveTextContent("Finding 1");
       expect(detail).toHaveTextContent("The sign flips.");
       toggle("Sign error").focus();
       await user.keyboard("{ArrowDown}");

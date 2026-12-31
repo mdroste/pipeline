@@ -113,7 +113,7 @@ describe("quality labels", () => {
     );
     expect(screen.getByText("Best quality")).toHaveClass("ui-tag");
     expect(
-      screen.getByRole("radio", { name: "Full Parser — Best quality" }),
+      screen.getByRole("radio", { name: "Full Parser, Best quality" }),
     ).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/PaddleOCR/);
     expect(container.innerHTML).not.toMatch(

@@ -5,13 +5,13 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { appEvents } from "../../lib/appEvents";
 
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
-import { Button, IconButton, Notice, Select, Tooltip } from "../../ui";
+import { Button, Fold, IconButton, Notice, Select } from "../../ui";
 import { Icon } from "../../ui/icons";
 import { dateTimeLabel } from "../../lib/time";
+import { runOutcomeLabel } from "../../lib/workStatus";
 import ResizeHandle from "../ResizeHandle";
 import JobLog, { failureReasons } from "../research-studio/JobLog";
 import ExecutionEvidence from "../research-panel/ExecutionEvidence";
-import { plainLabel } from "../research-panel/format";
 import RunInspection from "./RunInspection";
 
 const running = (run: ResearchExecution) =>
@@ -114,9 +114,9 @@ export default function ProjectRunDock({
     setRefresh((value) => value + 1);
   };
   const problem = error
-    ? { lead: "Couldn't load this run.", detail: error }
+    ? { lead: "Couldn’t load this run.", detail: error }
     : logError
-      ? { lead: "Couldn't load the run's output.", detail: logError }
+      ? { lead: "Couldn’t load the run’s output.", detail: logError }
       : null;
   const stop = async () => {
     setStopping(true);
@@ -133,7 +133,7 @@ export default function ProjectRunDock({
     <section
       id={id}
       aria-label="Run output"
-      className="relative flex shrink-0 flex-col border-t border-line bg-surface text-xs"
+      className="relative flex shrink-0 flex-col border-t border-line bg-surface text-ui-meta"
       style={{ height: expanded ? height : undefined, maxHeight: "60%" }}
     >
       {expanded && (
@@ -150,48 +150,48 @@ export default function ProjectRunDock({
         />
       )}
       <header className="flex min-w-0 shrink-0 items-center gap-2 px-2 py-1">
-        <button
-          type="button"
-          className="file-action shrink-0"
+        <Button
+          size="sm"
+          variant="quiet"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? "Collapse output" : "Expand output"}
-        </button>
-        <Tooltip label={`Open ${path}`}>
-          <button
-            type="button"
-            className="min-w-0 truncate text-ink-muted hover:underline"
-            onClick={() =>
-              appEvents.emit("open-file", { workspaceId, location: { path } })
-            }
-          >
-            {path}
-          </button>
-        </Tooltip>
+        </Button>
+        <Button
+          size="sm"
+          variant="link"
+          className="min-w-0"
+          tooltip={`Open ${path}`}
+          onClick={() =>
+            appEvents.emit("open-file", { workspaceId, location: { path } })
+          }
+        >
+          <span className="truncate">{path}</span>
+        </Button>
         <span role="status" className="shrink-0 text-ink-muted">
-          {run ? plainLabel(run.outcome) : "Loading run…"}
+          {run ? runOutcomeLabel(run.outcome) : "Loading run…"}
         </span>
         <div className="ml-auto flex shrink-0 items-center">
           {run && running(run) && (
-            <button
-              type="button"
-              className="file-action"
+            <Button
+              size="sm"
+              variant="quiet"
               disabled={stopping}
               onClick={() => void stop()}
             >
               {stopping ? "Stopping…" : "Stop run"}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className="file-action"
+          <Button
+            size="sm"
+            variant="quiet"
             aria-label="Refresh run output"
             onClick={retry}
           >
             Refresh
-          </button>
+          </Button>
           <IconButton size="sm" label="Close run output" onClick={onClose}>
             <Icon name="close" />
           </IconButton>
@@ -247,12 +247,12 @@ export default function ProjectRunDock({
                 }}
                 options={related.map((item, index) => ({
                   value: item.id,
-                  label: `Run ${related.length - index} · ${dateTimeLabel(item.createdAt)} · ${plainLabel(item.outcome)}`,
+                  label: `Run ${related.length - index} · ${dateTimeLabel(item.createdAt)} · ${runOutcomeLabel(item.outcome)}`,
                 }))}
               />
             )}
             {run.validation.importedFrom != null && (
-              <p>Imported run; this command did not run on this computer.</p>
+              <p>Imported. This command did not run on this computer.</p>
             )}
             {expanded && active && !running(run) && (
               <RunInspection
@@ -272,13 +272,12 @@ export default function ProjectRunDock({
               live={active && expanded}
               onError={setLogError}
             />
-            <details>
-              <summary className="cursor-pointer text-ink-muted">
-                Command, inputs, and saved outputs
-                {run.exitStatus !== null ? ` · exit ${run.exitStatus}` : ""}
-              </summary>
-              <pre className="overflow-auto select-text whitespace-pre-wrap py-2 [overflow-wrap:anywhere]">
-                {JSON.stringify(run.command)}
+            <Fold
+              title="Command, inputs, and saved outputs"
+              detail={run.exitStatus !== null && `exit ${run.exitStatus}`}
+            >
+              <pre className="overflow-auto select-text whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {run.command.join(" ")}
                 {"\n"}
                 {run.cwd}
               </pre>
@@ -287,7 +286,7 @@ export default function ProjectRunDock({
                 workspaceId={workspaceId}
                 run={run}
               />
-            </details>
+            </Fold>
           </>
         )}
       </div>

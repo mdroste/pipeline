@@ -7,11 +7,16 @@ import {
   isProviderDependency,
   systemDependenciesReady,
 } from "../lib/dependencyReadiness";
-import useModalDialog from "../hooks/useModalDialog";
-import { Button, Notice, Skeleton, Spinner } from "../ui";
+import {
+  Button,
+  Dialog,
+  Notice,
+  SectionHeading,
+  Skeleton,
+  Spinner,
+} from "../ui";
 import { dependencyConnectionState } from "../lib/connectionStatus";
 import ConnectionPill, { StatusPill } from "./settings/ConnectionPill";
-import ReportIssueLink from "./ReportIssueLink";
 
 interface Props {
   /** The latest result, kept on screen while a newer check runs. */
@@ -57,19 +62,17 @@ const openSetupGuide = (
   });
 };
 
-/** A PDF tool's state, in the same pill as a model connection. The Full
- * Parser is required only when a review was set to use it. */
+/** A PDF tool's state, in the same pill as a model connection. A missing one
+ * is an error only when the review needs it. */
 const pdfToolStatus = (dep: Dependency) =>
   dependencyAvailable(dep)
     ? ({ tone: "ok", label: "Installed" } as const)
-    : dep.required
-      ? ({ tone: "error", label: "Required" } as const)
-      : dep.name === FULL_PARSER
-        ? ({ tone: "idle", label: "Recommended" } as const)
-        : ({ tone: "idle", label: "Optional" } as const);
+    : ({
+        tone: dep.required ? "error" : "idle",
+        label: "Not installed",
+      } as const);
 
-/** How a provider connects, its version and path stay available as a
- * tooltip for troubleshooting. */
+/** How a provider connects, its version and its path, for troubleshooting. */
 const diagnostics = (dep: Dependency) =>
   [
     isProviderDependency(dep) &&
@@ -90,11 +93,11 @@ function DependencyHint({
   dep: Dependency;
   onOpenPdfSettings?: () => void;
 }) {
-  const pdfSettingsLabel = "Settings → Reviews → PDF extraction";
-  // Older dependency reports use the previous Settings navigation labels.
+  const pdfSettingsLabel = "Settings → Reviews → PDF reading";
+  // Dependency reports can use the previous names of this card.
   const hint = dep.hint
     .replace(
-      /Settings → (?:(?:Reviews|Workflows) → )?PDF extraction/gi,
+      /Settings → (?:(?:Reviews|Workflows) → )?PDF (?:extraction|reading)/gi,
       pdfSettingsLabel,
     )
     .replace(/PaddleOCR-VL Full Parser/g, "the Full Parser");
@@ -141,58 +144,46 @@ function DependencyHint({
   );
 }
 
-function ProviderTile({ dep }: { dep: Dependency }) {
-  return (
-    <li
-      title={diagnostics(dep)}
-      className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-ui-md border border-line px-3 py-2"
-    >
-      <span className="text-ui-label font-medium text-ink">
-        {PROVIDER_LABELS[dep.name]}
-      </span>
-      <ConnectionPill state={dependencyConnectionState(dep)} />
-    </li>
-  );
-}
-
+/** One provider or tool: its name and state, then what to do about it. Where
+ * it was found is a second line while it isn't ready, and hover text once it
+ * is. */
 function DependencyRow({
   dep,
+  label,
+  status,
+  hint,
   onOpenPdfSettings,
 }: {
   dep: Dependency;
+  label: string;
+  status: React.ReactNode;
+  /** Whether to say how to set it up. */
+  hint: boolean;
   onOpenPdfSettings?: () => void;
 }) {
-  const available = dependencyAvailable(dep);
-  const status = pdfToolStatus(dep);
-
+  const details = diagnostics(dep);
+  // Without a version or a path there is only the kind of connection, which
+  // the status already implies.
+  const showDetails =
+    !dependencyAvailable(dep) &&
+    Boolean(dep.path || (!usesApiKey(dep) && dep.version));
   return (
-    <div title={diagnostics(dep)} className="px-3 py-2.5 text-sm">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium text-ink">{dependencyLabel(dep)}</span>
-        <StatusPill tone={status.tone} label={status.label} />
+    <li title={showDetails ? undefined : details} className="py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="text-ui-label font-medium text-ink">{label}</span>
+        {status}
       </div>
-      {dep.hint && !available && (
-        <p className="mt-1 text-xs leading-5 text-ink-muted">
+      {hint && dep.hint && (
+        <p className="mt-1 text-ui-meta text-ink-muted">
           <DependencyHint dep={dep} onOpenPdfSettings={onOpenPdfSettings} />
         </p>
       )}
-    </div>
-  );
-}
-
-function SectionStatus({
-  ready,
-  checking,
-}: {
-  ready: boolean;
-  checking: boolean;
-}) {
-  return checking ? (
-    <StatusPill tone="idle" label="Checking" className="shrink-0" />
-  ) : ready ? (
-    <StatusPill tone="ok" label="Ready" className="shrink-0" />
-  ) : (
-    <StatusPill tone="error" label="Needs attention" className="shrink-0" />
+      {showDetails && (
+        <p className="mt-1 break-words text-ui-meta text-ink-muted">
+          {details}
+        </p>
+      )}
+    </li>
   );
 }
 
@@ -206,11 +197,8 @@ export default function DepsCheck({
   onOpenPdfSettings,
   onOpenModels,
 }: Props) {
-  const titleId = useId();
-  const descriptionId = useId();
   const modelsTitleId = useId();
   const pdfTitleId = useId();
-  const dialogRef = useModalDialog<HTMLDivElement>(onDismiss);
   // The window opens before the first result arrives, so an empty report with
   // no error means a check is still on its way.
   const checking = checkRunning || (!report && !error);
@@ -241,9 +229,6 @@ export default function DepsCheck({
   const missingProvider = visibleProviders.find(
     (dep) => dep.required && !dependencyAvailable(dep),
   );
-  const providerProblems = visibleProviders.filter(
-    (dep) => dep.required && !dependencyAvailable(dep) && dep.hint,
-  );
   const bundledPdfUnavailable = deps.some(
     (dep) =>
       BUNDLED_PDF_DEPENDENCIES.has(dep.name) &&
@@ -258,7 +243,7 @@ export default function DepsCheck({
     : false;
   const blockerMessage =
     !modelAccessReady && !pdfReady
-      ? "Model access and PDF parsing need attention."
+      ? "Model access and PDF reading need attention."
       : !modelAccessReady
         ? system
           ? "Connect at least one provider in Settings → Models."
@@ -266,7 +251,7 @@ export default function DepsCheck({
         : bundledPdfUnavailable
           ? "Bundled PDF tools are unavailable. Reinstall Pipeline."
           : !pdfReady
-            ? "Required PDF parsing tools are missing."
+            ? "Required PDF tools are missing."
             : "Pipeline is not ready to run a review.";
 
   const parserMissing = pdfDeps.some(
@@ -291,151 +276,32 @@ export default function DepsCheck({
           : null;
 
   return (
-    <div
-      data-testid="dependencies-modal"
-      className="fixed inset-0 z-ui-dialog flex items-center justify-center bg-scrim p-4"
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        tabIndex={-1}
-        className="ui-overlay-frame max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto p-5"
-      >
-        <h2 id={titleId} className="text-ui-title font-semibold text-ink">
-          {system ? "Setup check" : "Ready to review?"}
-        </h2>
-        <p id={descriptionId} className="mt-1 text-sm text-ink-muted">
-          {checking ? (
-            <Spinner inline label="Checking setup…" />
-          ) : failed ? (
-            "Couldn’t finish checking setup."
-          ) : hasBlockers ? (
-            system ? (
-              "Complete the highlighted setup to get started."
-            ) : (
-              "Complete the highlighted setup before running this review."
-            )
+    <Dialog
+      open
+      onClose={onDismiss}
+      title={system ? "Setup check" : "Ready to review?"}
+      description={
+        checking ? (
+          <Spinner inline label="Checking setup…" />
+        ) : failed ? (
+          "Couldn’t finish checking setup."
+        ) : hasBlockers ? (
+          system ? (
+            "Complete the highlighted setup to get started."
           ) : (
-            "Models and document tools are ready."
-          )}
-        </p>
-
-        {failed ? (
-          <Notice
-            tone="error"
-            role="alert"
-            className="mt-5 [overflow-wrap:anywhere]"
-            action={
-              onRetry && (
-                <Button size="sm" onClick={onRetry}>
-                  Retry
-                </Button>
-              )
-            }
-          >
-            {error}
-            <ReportIssueLink />
-          </Notice>
+            "Complete the highlighted setup before running this review."
+          )
         ) : (
-          <div className="mt-5 space-y-4">
-            <section
-              aria-labelledby={modelsTitleId}
-              aria-busy={checking}
-              className="overflow-hidden rounded-ui-md border border-line"
-            >
-              <div className="flex items-start justify-between gap-4 border-b border-line bg-sunken px-3.5 py-3">
-                <div>
-                  <h3
-                    id={modelsTitleId}
-                    className="text-sm font-semibold text-ink"
-                  >
-                    Model access
-                  </h3>
-                  <p className="mt-0.5 text-xs leading-5 text-ink-muted">
-                    {system
-                      ? "One connected provider is enough to get started."
-                      : "Each provider this review uses needs a subscription or API key."}
-                  </p>
-                </div>
-                <SectionStatus ready={modelAccessReady} checking={checking} />
-              </div>
-              <div className="p-3">
-                {report ? (
-                  <ul className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
-                    {visibleProviders.map((dep) => (
-                      <ProviderTile key={dep.name} dep={dep} />
-                    ))}
-                  </ul>
-                ) : (
-                  <Skeleton label="Checking model access" lines={2} />
-                )}
-                {providerProblems.map((dep) => {
-                  const label = PROVIDER_LABELS[dep.name];
-                  return (
-                    <p
-                      key={dep.name}
-                      className="mt-2 text-xs leading-5 text-ink-muted"
-                    >
-                      {!dep.hint.includes(label) && (
-                        <>
-                          <span className="font-medium text-ink">
-                            {label}:
-                          </span>{" "}
-                        </>
-                      )}
-                      <DependencyHint dep={dep} />
-                    </p>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section
-              aria-labelledby={pdfTitleId}
-              aria-busy={checking}
-              className="overflow-hidden rounded-ui-md border border-line"
-            >
-              <div className="flex items-start justify-between gap-4 border-b border-line bg-sunken px-3.5 py-3">
-                <div>
-                  <h3
-                    id={pdfTitleId}
-                    className="text-sm font-semibold text-ink"
-                  >
-                    PDF parsing
-                  </h3>
-                  <p className="mt-0.5 text-xs leading-5 text-ink-muted">
-                    Tools for reading PDF inputs.
-                  </p>
-                </div>
-                <SectionStatus ready={pdfReady} checking={checking} />
-              </div>
-              {report ? (
-                <div className="divide-y divide-line">
-                  {pdfDeps.filter(visible).map((dep) => (
-                    <DependencyRow
-                      key={dep.name}
-                      dep={dep}
-                      onOpenPdfSettings={onOpenPdfSettings}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <Skeleton
-                  label="Checking PDF parsing"
-                  lines={2}
-                  className="p-3"
-                />
-              )}
-            </section>
-          </div>
-        )}
-
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
+          "Models and document tools are ready."
+        )
+      }
+      bodyClassName="space-y-5"
+      footer={
+        <>
           {hasBlockers && !checking && (
-            <p className="mr-auto text-sm text-danger">{blockerMessage}</p>
+            <p className="mr-auto text-ui-label text-danger">
+              {blockerMessage}
+            </p>
           )}
           {/* When something blocks the review, the way to fix it is the main
               button and walking away is the quiet one. */}
@@ -452,8 +318,91 @@ export default function DepsCheck({
               {fix.label}
             </Button>
           )}
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {failed ? (
+        <Notice
+          tone="error"
+          role="alert"
+          className="[overflow-wrap:anywhere]"
+          action={
+            onRetry && (
+              <Button size="sm" onClick={onRetry}>
+                Retry
+              </Button>
+            )
+          }
+        >
+          {error}
+        </Notice>
+      ) : (
+        <>
+          <section aria-labelledby={modelsTitleId} aria-busy={checking}>
+            <SectionHeading level={3} look="label" id={modelsTitleId}>
+              Model access
+            </SectionHeading>
+            {report && !modelAccessReady && (
+              <p className="mt-1 text-ui-meta text-ink-muted">
+                {system
+                  ? "One connected provider is enough to get started."
+                  : "Each provider this review uses needs a subscription or API key."}
+              </p>
+            )}
+            {report ? (
+              <ul className="mt-1 divide-y divide-line">
+                {visibleProviders.map((dep) => (
+                  <DependencyRow
+                    key={dep.name}
+                    dep={dep}
+                    label={PROVIDER_LABELS[dep.name]}
+                    status={
+                      <ConnectionPill state={dependencyConnectionState(dep)} />
+                    }
+                    hint={dep.required && !dependencyAvailable(dep)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <Skeleton
+                label="Checking model access"
+                lines={2}
+                className="mt-2"
+              />
+            )}
+          </section>
+
+          <section aria-labelledby={pdfTitleId} aria-busy={checking}>
+            <SectionHeading level={3} look="label" id={pdfTitleId}>
+              PDF reading
+            </SectionHeading>
+            {report ? (
+              <ul className="mt-1 divide-y divide-line">
+                {bundledPdfUnavailable && (
+                  <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
+                    <span className="text-ui-label font-medium text-ink">
+                      Bundled PDF tools
+                    </span>
+                    <StatusPill tone="error" label="Not installed" />
+                  </li>
+                )}
+                {pdfDeps.filter(visible).map((dep) => (
+                  <DependencyRow
+                    key={dep.name}
+                    dep={dep}
+                    label={dependencyLabel(dep)}
+                    status={<StatusPill {...pdfToolStatus(dep)} />}
+                    hint={!dependencyAvailable(dep)}
+                    onOpenPdfSettings={onOpenPdfSettings}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <Skeleton label="Checking PDF tools" lines={2} className="mt-2" />
+            )}
+          </section>
+        </>
+      )}
+    </Dialog>
   );
 }

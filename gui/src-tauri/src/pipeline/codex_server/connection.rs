@@ -6,9 +6,10 @@ use crate::agent_runtime::codex::session::NativeSession;
 use crate::agent_runtime::codex::AccountState;
 use crate::safety::{private_directory, private_write};
 use serde::Serialize;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
 
@@ -40,7 +41,40 @@ pub(super) struct Connection {
     pub account: Option<Arc<chatgpt::ChatgptAccount>>,
     /// When the connection was last handed out or seen in use.
     used: std::sync::Mutex<Instant>,
+    /// Shared with every [`ThreadHold`], which counts them.
+    waiting_threads: Arc<()>,
     _lock: std::fs::File,
+}
+
+/// What a finished thread keeps of its connection while it waits for the next
+/// call that uses it. An open connection doesn't stop for going unused
+/// meanwhile, because its threads would have to be loaded again. A closed one
+/// has already lost them, so the hold doesn't keep it: a new process can start
+/// only once the old connection is dropped, which frees `runtime.lock`.
+#[derive(Clone)]
+pub(super) struct ThreadHold {
+    connection: Weak<Connection>,
+    _waiting: Arc<()>,
+}
+
+impl ThreadHold {
+    pub fn on(connection: &Arc<Connection>) -> Self {
+        Self {
+            connection: Arc::downgrade(connection),
+            _waiting: connection.waiting_threads.clone(),
+        }
+    }
+
+    pub fn is_on(&self, connection: &Arc<Connection>) -> bool {
+        std::ptr::eq(self.connection.as_ptr(), Arc::as_ptr(connection))
+    }
+
+    /// The connection, while its process may still have the thread.
+    pub fn open(&self) -> Option<Arc<Connection>> {
+        self.connection
+            .upgrade()
+            .filter(|connection| !connection.native.client.is_closed())
+    }
 }
 
 pub(super) fn config(launcher: &Path) -> Result<String, String> {
@@ -101,6 +135,7 @@ impl Connection {
             stale_threads: Mutex::new(Vec::new()),
             account: None,
             used: std::sync::Mutex::new(Instant::now()),
+            waiting_threads: Arc::new(()),
             _lock: {
                 let lock = std::fs::File::create(root.join("runtime.lock")).unwrap();
                 lock.try_lock().unwrap();
@@ -116,6 +151,13 @@ impl Connection {
     fn unused_for(&self) -> Duration {
         let used = *self.used.lock().unwrap_or_else(|e| e.into_inner());
         used.elapsed()
+    }
+
+    /// Whether a call, its cleanup, a recovery action or a waiting thread needs
+    /// this connection, besides the slot that owns it. A call takes its
+    /// thread's hold before it lets go, so calls are counted first.
+    fn needed(self: &Arc<Self>) -> bool {
+        Arc::strong_count(self) > 1 || Arc::strong_count(&self.waiting_threads) > 1
     }
 
     pub async fn launch(root: PathBuf) -> Result<Arc<Self>, String> {
@@ -169,6 +211,7 @@ impl Connection {
             stale_threads: Mutex::new(startup.stale_threads),
             account: None,
             used: std::sync::Mutex::new(Instant::now()),
+            waiting_threads: Arc::new(()),
             _lock: lock,
         }))
     }
@@ -210,10 +253,10 @@ async fn stop_when_unused(epoch: u64) {
 /// whether to keep watching it.
 ///
 /// A call holds the connection from before it waits for its turn until its
-/// thread is cleaned up, and so do a thread kept for a correction and a
-/// recovery action. All of them take it under this lock, so one that nobody
-/// else holds has no work and can't gain any while it stops. The next call
-/// waits here and starts a new one.
+/// thread is cleaned up, and so does a recovery action. Both take it under
+/// this lock, and a thread kept for a later call has a [`ThreadHold`]. So a
+/// connection that nothing needs has no work and can't gain any while it
+/// stops. The next call waits here and starts a new one.
 async fn check_unused(slot: &Mutex<Slot>, epoch: u64, idle: Duration) -> bool {
     let mut slot = slot.lock().await;
     let Some(connection) = slot.connection.as_ref().filter(|connection| {
@@ -222,7 +265,7 @@ async fn check_unused(slot: &Mutex<Slot>, epoch: u64, idle: Duration) -> bool {
     }) else {
         return false;
     };
-    if Arc::strong_count(connection) > 1 {
+    if connection.needed() {
         connection.touch();
         return true;
     }
@@ -248,7 +291,36 @@ struct Connected {
 }
 
 async fn connect_reporting() -> Result<Connected, String> {
-    let mut slot = CONNECTION.lock().await;
+    let connected = connect_with(&CONNECTION, start).await?;
+    if connected.started {
+        let connection = &connected.connection;
+        tokio::spawn(forget_stale_threads(connection.clone()));
+        tokio::spawn(stop_when_unused(connection.native.client.epoch()));
+    }
+    Ok(connected)
+}
+
+/// Starts the process and signs it in with the app's account.
+async fn start() -> Result<Arc<Connection>, String> {
+    let root = workflows_root()?;
+    let account = chatgpt::connect().await?;
+    let mut connection = Connection::launch(root).await?;
+    account.attach(&connection.native.client).await;
+    Arc::get_mut(&mut connection)
+        .ok_or("New Review connection has unexpected owners")?
+        .account = Some(account);
+    Ok(connection)
+}
+
+/// Hands out the slot's connection, or one from `start` if there is none or it
+/// has closed. A closed one is replaced only once no call or cleanup holds it,
+/// so two processes never share its folder. Threads that wait on it don't
+/// count: they ended with its process.
+async fn connect_with<F>(slot: &Mutex<Slot>, start: impl FnOnce() -> F) -> Result<Connected, String>
+where
+    F: Future<Output = Result<Arc<Connection>, String>>,
+{
+    let mut slot = slot.lock().await;
     if let Some(connection) = slot.connection.as_ref() {
         if !connection.native.client.is_closed() {
             connection.touch();
@@ -263,22 +335,14 @@ async fn connect_reporting() -> Result<Connected, String> {
         }
         connection.native.shutdown().await;
     }
+    // Dropped before the next one starts, which releases `runtime.lock`.
     slot.connection.take();
-    let root = workflows_root()?;
-    let account = chatgpt::connect().await?;
-    let mut connection = Connection::launch(root).await?;
-    account.attach(&connection.native.client).await;
-    Arc::get_mut(&mut connection)
-        .ok_or("New Review connection has unexpected owners")?
-        .account = Some(account);
+    let connection = start().await?;
     slot.connection = Some(connection.clone());
-    let rested = slot.rested.take();
-    tokio::spawn(forget_stale_threads(connection.clone()));
-    tokio::spawn(stop_when_unused(connection.native.client.epoch()));
     Ok(Connected {
         connection,
         started: true,
-        rested,
+        rested: slot.rested.take(),
     })
 }
 
@@ -519,8 +583,11 @@ pub(super) async fn reconcile(c: &Connection, id: &str) -> Result<serde_json::Va
 
 #[cfg(test)]
 mod tests {
+    use super::super::scripted_tests::{fixture, Behavior, Fixture, PROMPT};
     use super::*;
     use crate::agent_runtime::codex::AppServerClient;
+    use crate::pipeline::context_cache::{PreparedContext, PreparedContextPool};
+    use crate::pipeline::correction::{Correction, CorrectionSlot};
 
     fn slot(epoch: u64) -> (tempfile::TempDir, tokio::io::DuplexStream, Mutex<Slot>) {
         let root = tempfile::tempdir().unwrap();
@@ -577,6 +644,87 @@ mod tests {
         drop(call);
         assert!(check_unused(&slot, 32, IDLE).await);
         assert!(!check_unused(&slot, 32, Duration::ZERO).await);
+    }
+
+    /// A review whose reviewers share `context`, on a scripted server whose
+    /// connection is in the returned slot.
+    async fn review_with_a_loaded_paper() -> (Fixture, Mutex<Slot>, Arc<PreparedContext>) {
+        let fixture = fixture(Behavior::default());
+        let slot = Mutex::new(Slot {
+            connection: Some(fixture.c.clone()),
+            rested: None,
+        });
+        let context = PreparedContextPool::default()
+            .prepare(&"paper text ".repeat(5_000), &serde_json::Value::Null)
+            .unwrap();
+        context.expect_readers(None, 2);
+        let report = fixture.review("Check claims.", &context).await;
+        assert_eq!(report, "Report fork-1/turn-1");
+        (fixture, slot, context)
+    }
+
+    #[tokio::test]
+    async fn a_closed_connection_is_replaced_while_a_review_keeps_its_threads() {
+        let (mut fixture, slot, context) = review_with_a_loaded_paper().await;
+        let answer = CorrectionSlot::default();
+        fixture
+            .correct(Correction::first(&answer, true), "high")
+            .await
+            .unwrap();
+        fixture.c.native.client.fail("signed out", false);
+
+        // A call that is still finishing keeps the folder to itself.
+        let refused = connect_with(&slot, || async { panic!("two processes") }).await;
+        assert!(refused.err().unwrap().contains("still finishing"));
+        assert!(!lock_is_free(&fixture.root));
+
+        fixture.leave();
+        let root = fixture.root.path().to_path_buf();
+        let connected = connect_with(&slot, || async {
+            // Panics unless the old connection has released `runtime.lock`.
+            Ok(fixture.serve_again(8))
+        })
+        .await
+        .unwrap();
+        assert!(connected.started);
+        assert_eq!(connected.connection.native.client.epoch(), 8);
+        fixture.c = connected.connection;
+
+        // Both start over on the new connection.
+        let report = fixture.review("Check methods.", &context).await;
+        assert_eq!(report, "Report fork-1/turn-1");
+        assert_eq!(fixture.count("thread/start"), 3, "the paper loads again");
+        let correction = Correction::after(&answer, false, "bad rank", false);
+        fixture.correct(correction, "high").await.unwrap();
+        assert_eq!(fixture.sent().last().unwrap(), PROMPT);
+
+        // The old process's threads are left to a startup, which finds them.
+        assert_eq!(fixture.count("thread/delete"), 1, "the correction's own");
+        let startup = super::super::journal::startup(&root.join("attempts")).unwrap();
+        assert!(startup.unresolved.is_empty());
+        let mut left: Vec<_> = startup
+            .stale_threads
+            .into_iter()
+            .map(|stale| stale.thread_id)
+            .collect();
+        left.sort();
+        assert_eq!(left, ["thread-1", "thread-1", "thread-2"]);
+    }
+
+    #[tokio::test]
+    async fn a_thread_waiting_for_the_next_call_keeps_its_connection_running() {
+        let (mut fixture, slot, context) = review_with_a_loaded_paper().await;
+        let client = fixture.c.native.client.clone();
+        fixture.leave();
+        assert!(check_unused(&slot, 7, Duration::ZERO).await);
+        assert!(!client.is_closed());
+
+        context.codex_threads().release().await;
+        assert_eq!(fixture.count("thread/delete"), 1);
+        assert!(check_unused(&slot, 7, IDLE).await, "used a moment ago");
+        assert!(!check_unused(&slot, 7, Duration::ZERO).await);
+        assert!(client.is_closed());
+        assert!(lock_is_free(&fixture.root));
     }
 
     #[tokio::test]

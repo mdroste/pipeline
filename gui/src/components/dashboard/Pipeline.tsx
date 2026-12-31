@@ -1,12 +1,14 @@
-/** Paper pipeline: each project's paper by stage, with its journal, how long
+/** Papers by stage: each project's paper by stage, with its journal, how long
  * it has been in the stage, and a revision date. The details belong to the
  * project's settings record and are saved through its own saveHome
  * operation, read fresh with its revision; the Dashboard keeps no copy. */
 import { useState } from "react";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
-import { Icon } from "../../ui/icons";
+import TextField from "../../ui/TextField";
 import { appEvents } from "../../lib/appEvents";
+import { plural } from "../../lib/format";
 import { projectClient } from "../../lib/projectClient";
 import {
   submissionStages,
@@ -14,7 +16,7 @@ import {
   type SubmissionStage,
 } from "../../lib/projectIndex";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { List, Row, type Props } from "./Rows";
+import { AddButton, List, Row, type Props } from "./Rows";
 import { limitOf } from "./layout";
 import { countdown, dayLabel, dayOf, daysUntil, ymd } from "./days";
 
@@ -45,7 +47,7 @@ export default function Pipeline({ tile, projects }: Props) {
         pending={false}
         projects={projects}
         limit={limitOf(tile)}
-        empty="No papers in the pipeline."
+        empty="No papers."
         rows={staged.map((p) => {
           const s = p.submission!;
           const since = dayOf(s.stageSince ?? s.submittedOn ?? "");
@@ -73,7 +75,7 @@ export default function Pipeline({ tile, projects }: Props) {
                   </span>
                 ) : since ? (
                   <span className="dash-meta">
-                    {Math.max(0, -daysUntil(since, now))} days
+                    {plural(Math.max(0, -daysUntil(since, now)), "day")}
                   </span>
                 ) : undefined
               }
@@ -81,16 +83,10 @@ export default function Pipeline({ tile, projects }: Props) {
             />
           );
         })}
-        more={
-          !editing &&
-          unstaged.length > 0 && (
-            <Button size="sm" variant="quiet" onClick={() => edit("new")}>
-              <Icon name="plus" size="md" />
-              Add a paper
-            </Button>
-          )
-        }
       />
+      {!editing && unstaged.length > 0 && (
+        <AddButton label="Add paper" onClick={() => edit("new")} />
+      )}
     </>
   );
 }
@@ -167,36 +163,30 @@ function PaperForm({
         }))}
         onChange={setStage}
       />
-      <input
-        className="ui-input"
+      <TextField
+        label="Journal"
+        hideLabel
         name="journal"
-        aria-label="Journal"
         placeholder="Journal"
         maxLength={200}
         defaultValue={saved?.journal}
       />
-      <label>
-        Submitted{" "}
-        <input
-          className="ui-input"
-          type="date"
-          name="submitted"
-          defaultValue={saved?.submittedOn ?? ""}
-        />
-      </label>
-      <label>
-        Revision due{" "}
-        <input
-          className="ui-input"
-          type="date"
-          name="due"
-          defaultValue={saved?.dueOn ?? ""}
-        />
-      </label>
+      <TextField
+        label="Submitted"
+        type="date"
+        name="submitted"
+        defaultValue={saved?.submittedOn ?? ""}
+      />
+      <TextField
+        label="Revision due"
+        type="date"
+        name="due"
+        defaultValue={saved?.dueOn ?? ""}
+      />
       {error && (
-        <p className="dash-error" role="alert">
+        <Notice tone="error" variant="inline" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
       <div className="dash-tools">
         <Button
@@ -217,7 +207,7 @@ function PaperForm({
             disabled={busy}
             onClick={() => void save(null)}
           >
-            Remove from pipeline
+            Remove from this list
           </Button>
         )}
       </div>

@@ -122,7 +122,7 @@ export const SEARCH_PAGES: readonly (readonly [string, AppRoute, string?])[] = [
   ["Home", { page: "home" }],
   ["Dashboard", { page: "dashboard" }],
   ["All activity", { page: "activity" }, "running queued live all activity"],
-  ["Projects", { page: "project-index" }, "all projects chats conversations"],
+  ["All projects", { page: "project-index" }, "projects chats conversations"],
   ["New review", { page: "main" }, "start review"],
   ["Review history", { page: "history" }, "past reviews"],
   ["Batch reviews", { page: "batch" }, "batch several documents progress"],

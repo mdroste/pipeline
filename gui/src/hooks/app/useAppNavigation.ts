@@ -11,6 +11,7 @@ import type { AppPage } from "../../components/NavRail";
 import type { SettingsSection } from "../../components/SettingsPage";
 import { appEvents } from "../../lib/appEvents";
 import { startupRoute } from "../../lib/appPreferences";
+import { readOptionalPreference } from "../../lib/optionalPreference";
 import {
   router,
   type AppRoute,
@@ -30,7 +31,9 @@ export function useAppNavigation() {
   const routerInitialized = useRef(false);
   if (!routerInitialized.current) {
     routerInitialized.current = true;
-    router.init(router.restartRoute ?? startupRoute(localStorage));
+    router.init(
+      router.restartRoute ?? startupRoute({ getItem: readOptionalPreference }),
+    );
   }
   const routerSnapshot = useSyncExternalStore(
     router.subscribe,
@@ -62,7 +65,7 @@ export function useAppNavigation() {
   // back/forward, notification deep links — runs the same leave guard, which
   // the router applies before committing a route.
   useEffect(() => {
-    router.setGuard((next) => confirmLeaveCurrentPage(next.page));
+    router.setGuard((next) => confirmLeaveCurrentPage(next.page, next));
     return () => router.setGuard(null);
   }, [confirmLeaveCurrentPage]);
   useEffect(() => {
@@ -86,7 +89,7 @@ export function useAppNavigation() {
   }>({
     target: route.page === "workspace" ? route : undefined,
     surface:
-      localStorage.getItem("pipeline.workspace.surface") === "chat"
+      readOptionalPreference("pipeline.workspace.surface") === "chat"
         ? "chat"
         : "project",
     request: 0,
@@ -147,7 +150,8 @@ export function useAppNavigation() {
     return startingConversation.current;
   };
   const createUnfiledConversation = async () => {
-    // Asked first, so declining to leave this page creates nothing.
+    // Asked first, so declining to leave this page creates nothing. There is
+    // no route to name yet; without one an open project is taken to close.
     if (!(await confirmLeaveCurrentPage("workspace"))) return false;
     const sequence = ++navigationSequence.current;
     const [{ conversationClient }, { newOperation }] = await Promise.all([

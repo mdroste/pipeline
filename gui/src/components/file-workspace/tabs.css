@@ -96,14 +96,6 @@
   white-space: nowrap;
 }
 .file-tab-close {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--ui-control-height-sm);
-  height: var(--ui-control-height-sm);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
   opacity: 0;
 }
 .file-tab:hover .file-tab-close,
@@ -112,8 +104,7 @@
   opacity: 1;
 }
 .file-tab-close:hover {
-  background: color-mix(in srgb, var(--ui-text) 10%, transparent);
-  color: var(--ui-text);
+  background: var(--ui-hover-strong);
 }
 .file-tabbar-end {
   display: flex;
@@ -123,15 +114,6 @@
   margin-left: auto;
   padding-left: var(--ui-space-1-5);
 }
-.file-tabbar-end select {
-  max-width: 11.25rem;
-  padding: 0.1875rem 0.375rem;
-  border: 1px solid var(--ui-control-border);
-  border-radius: var(--ui-radius-sm);
-  background: transparent;
-  font-size: var(--ui-text-meta);
-}
-
 .file-run-output {
   flex: none;
   max-height: 38%;
@@ -174,45 +156,12 @@
   color: var(--ui-muted);
   text-overflow: ellipsis;
 }
-.file-crumbs strong {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-}
-.file-action {
-  flex-shrink: 0;
-  min-height: var(--ui-control-height-sm);
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-.file-action:hover {
-  background: var(--ui-sunken);
-  color: var(--ui-text);
-}
-.file-action.primary {
-  background: var(--ui-action);
-  color: var(--ui-on-action);
-  font-weight: 500;
-}
-.file-action.primary:hover {
-  background: var(--ui-action);
-  color: var(--ui-on-action);
-  opacity: 0.9;
-}
-.file-action:disabled {
-  opacity: 0.5;
-}
 /* Keep the editor controls on one line beside a conversation. The editor's
    menus and dialogs live outside this bar and keep their usual density. */
 .file-pane[data-script] {
   container: script-pane / inline-size;
 }
 .file-editor-bar {
-  --ui-control-height-sm: var(--ui-space-6);
   min-height: var(--ui-space-8);
   padding: var(--ui-space-0-5) var(--ui-space-2);
   gap: var(--ui-space-1);
@@ -220,22 +169,6 @@
 }
 .file-editor-bar .file-crumbs {
   flex-basis: 0;
-}
-.file-editor-bar .file-modes {
-  padding: 1px;
-}
-.file-editor-bar .file-modes button,
-.file-editor-bar .ui-button {
-  min-height: var(--ui-control-height-sm);
-  gap: var(--ui-space-1);
-  padding: 0 var(--ui-space-1-5);
-  font-size: var(--ui-text-meta);
-  line-height: var(--ui-leading-snug);
-  white-space: nowrap;
-}
-.file-editor-bar .file-modes button[aria-pressed="false"],
-.file-editor-bar .ui-button--quiet {
-  font-weight: var(--ui-weight-regular);
 }
 /* Run and its scope chooser share a soft outline. Save stays separate. */
 .file-editor-bar .file-run-controls {

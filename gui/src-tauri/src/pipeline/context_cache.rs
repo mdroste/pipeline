@@ -126,9 +126,7 @@ impl PreparedContext {
         )?;
 
         let digest = crate::sha256::hex(content.as_bytes());
-        let workspace = tempfile::Builder::new()
-            .prefix("pipeline_shared_context_")
-            .tempdir()
+        let workspace = crate::private_temp::scratch("pipeline_shared_context_")
             .map_err(|error| format!("Failed to create shared-context workspace: {error}"))?;
         let workspace_dir = workspace.path().to_string_lossy().replace('\\', "/");
         Ok(Self {
@@ -274,9 +272,7 @@ impl PreparedContextPool {
     ) -> Result<&str, String> {
         self.document_index
             .get_or_init(|| {
-                let folder = tempfile::Builder::new()
-                    .prefix("pipeline_document_index_")
-                    .tempdir()
+                let folder = crate::private_temp::dir("pipeline_document_index_")
                     .map_err(|error| format!("Failed to create document index: {error}"))?;
                 let path = build(folder.path())?;
                 Ok((folder, path))

@@ -14,7 +14,13 @@ import {
 } from "../../lib/fileLinks";
 import { copyImage, copyText } from "../../lib/clipboard";
 import { notify } from "../DialogService";
-import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../../ui";
+import {
+  ContextMenu,
+  MenuGroups,
+  MenuItem,
+  Spinner,
+  useContextMenu,
+} from "../../ui";
 
 export interface FileNavigation {
   path: string;
@@ -119,7 +125,7 @@ export function MarkdownImage({
                         notify(
                           copied
                             ? "Copied image."
-                            : "Couldn't copy this image. Open it in Pipeline or on your computer instead.",
+                            : "Couldn’t copy this image. Open it in Pipeline or on your computer instead.",
                           copied ? "success" : "error",
                         ),
                       );
@@ -141,9 +147,13 @@ export function MarkdownImage({
         </ContextMenu>
       </>
     );
+  if (!error)
+    return (
+      <Spinner inline label={alt ? `Loading ${alt}…` : "Loading image…"} />
+    );
   return (
-    <span className="file-missing-image" title={error}>
-      {alt || "Image"} · {error || "Loading image…"}
+    <span className="file-missing-image">
+      {alt || "Image"} · {error}
     </span>
   );
 }

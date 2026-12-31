@@ -10,6 +10,7 @@ import type {
 } from "../../lib/workbench/sessionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { asContextItems } from "../../lib/workspaceAttachments";
+import { confirmDiscardUnsavedText } from "../../lib/unsavedText";
 import { isWorkspaceDestination } from "../../lib/workspaceNavigation";
 import { newOperation } from "../../lib/workspaceSessionState";
 import {
@@ -25,7 +26,9 @@ import type {
 
 /**
  * Every way the page opens another project or conversation. Each saves the
- * draft first, and one started later replaces one still under way.
+ * draft first, and one started later replaces one still under way. Opening
+ * another project closes this one's views, so it first asks about text typed
+ * into them that is not saved; a route is asked about before it is committed.
  */
 export default function useSessionNavigation({
   selection,
@@ -85,6 +88,8 @@ export default function useSessionNavigation({
     async (id: string | null) => {
       if (contextBusyRef.current || harnessEditor) return;
       const generation = ++navigationGeneration.current;
+      if (id !== workspaceId && !(await confirmDiscardUnsavedText())) return;
+      if (generation !== navigationGeneration.current) return;
       await saveCurrentDraft();
       if (generation !== navigationGeneration.current) return;
       if (id) {
@@ -214,6 +219,12 @@ export default function useSessionNavigation({
       created,
       ...old.filter((item) => item.id !== created.id),
     ]);
+    // The project exists either way. Opening it closes the views of the one
+    // on screen, so the researcher may stay there and open it later.
+    if (!(await confirmDiscardUnsavedText())) {
+      setProjectDialog(false);
+      return;
+    }
     setWorkspaceId(created.id);
     setSessionId(null);
     setSnapshot(null);

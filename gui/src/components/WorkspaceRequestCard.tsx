@@ -14,11 +14,12 @@ import type {
   WorkbenchEvent,
 } from "../lib/workbench/runtimeTypes";
 import Button from "../ui/Button";
+import Fold from "../ui/Fold";
 import Radio from "../ui/Radio";
 import Tooltip from "../ui/Tooltip";
 import { Icon, type IconName } from "../ui/icons";
-import { input } from "../ui/classes";
-import { formatBytes } from "../lib/format";
+import TextField from "../ui/TextField";
+import { formatBytes, plural } from "../lib/format";
 import {
   describeAccess,
   describeAccessText,
@@ -108,15 +109,10 @@ function fileChanges(
 /** The command and diff blocks: quiet, monospace, and bounded. */
 const pre =
   "max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-ui-sm border border-line bg-sunken px-2.5 py-1.5 font-mono text-ui-meta leading-relaxed text-ink";
-const disclosure = "cursor-pointer text-ink-muted hover:text-ink";
 
 /** The assistant's own words, set apart from Pipeline's description. */
 function Reason({ text }: { text: string }) {
-  return (
-    <p className="text-ink-muted">
-      <span className="font-medium">Assistant’s explanation:</span> {text}
-    </p>
-  );
+  return <p className="text-ink-muted">{text}</p>;
 }
 
 /** One plain fact, such as the folder a command runs in. */
@@ -128,7 +124,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Readable access lines with the raw request behind Show details. The raw
+/** Readable access lines with the raw request behind Details. The raw
  * request opens by itself when the lines can't describe all of it. */
 function AccessLines({
   summary,
@@ -156,10 +152,9 @@ function AccessLines({
           Part of this request can’t be shown as a list. Read it in the details.
         </p>
       )}
-      <details open={summary.undescribed || undefined}>
-        <summary className={disclosure}>Show details</summary>
-        <pre className={`${pre} mt-1`}>{raw}</pre>
-      </details>
+      <Fold title="Details" open={summary.undescribed}>
+        <pre className={pre}>{raw}</pre>
+      </Fold>
     </>
   );
 }
@@ -220,7 +215,7 @@ function ApprovalDetails({
       {amendment.length > 0 && (
         <div>
           <p className="text-ink-muted">
-            Suggested command rule — not applied by Allow once
+            Allow once does not apply this command rule:
           </p>
           <pre className={`${pre} mt-1`}>{amendment.join(" ")}</pre>
         </div>
@@ -228,7 +223,7 @@ function ApprovalDetails({
       {rules.length > 0 && (
         <div>
           <p className="text-ink-muted">
-            Suggested network rules — not applied by Allow once
+            Allow once does not apply these network rules:
           </p>
           <pre className={`${pre} mt-1`}>{rules.join("\n")}</pre>
         </div>
@@ -255,20 +250,21 @@ function ApprovalDetails({
               <p>and {changes.length - FILE_LIST_LIMIT} more files</p>
             )}
             {changes.some((change) => change.diff) && (
-              <details className="mt-1">
-                <summary className={disclosure}>Show changes</summary>
-                <pre className={`${pre} mt-1`}>
-                  {(() => {
-                    const diff = changes
-                      .filter((change) => change.diff)
-                      .map((change) => `${change.path}\n${change.diff}`)
-                      .join("\n\n");
-                    return diff.length > DIFF_PREVIEW_CHARACTERS
-                      ? `${diff.slice(0, DIFF_PREVIEW_CHARACTERS)}\n… (shortened)`
-                      : diff;
-                  })()}
-                </pre>
-              </details>
+              <div className="mt-2">
+                <Fold title="Changes">
+                  <pre className={pre}>
+                    {(() => {
+                      const diff = changes
+                        .filter((change) => change.diff)
+                        .map((change) => `${change.path}\n${change.diff}`)
+                        .join("\n\n");
+                      return diff.length > DIFF_PREVIEW_CHARACTERS
+                        ? `${diff.slice(0, DIFF_PREVIEW_CHARACTERS)}\n… (shortened)`
+                        : diff;
+                    })()}
+                  </pre>
+                </Fold>
+              </div>
             )}
           </div>
         ) : (
@@ -327,9 +323,7 @@ export function requestTitle(event: WorkbenchEvent, item?: unknown): string {
       const verb = changes.every((change) => change.action === "Create")
         ? "Create"
         : "Edit";
-      return changes.length === 1
-        ? `${verb} 1 file?`
-        : `${verb} ${changes.length} files?`;
+      return `${verb} ${plural(changes.length, "file")}?`;
     }
     default:
       return "Allow this request?";
@@ -448,7 +442,7 @@ export default function RequestCard({
     >
       <div className="flex items-start gap-2.5">
         <span className="mt-0.5 flex-none text-warning">
-          <Icon name={requestIcon(event)} className="h-4 w-4" />
+          <Icon size="md" name={requestIcon(event)} />
         </span>
         <div className="min-w-0 flex-1">
           <h3 id={title} className="text-ui-body font-semibold">
@@ -459,13 +453,14 @@ export default function RequestCard({
           {questions.map((question) => {
             const { id, header, options, question: prompt } = question;
             const answer = answers[id];
-            const written = (label?: string) => (
-              <input
+            const written = (label: string, hideLabel = false) => (
+              <TextField
                 type={question.secret ? "password" : "text"}
-                aria-label={label}
+                label={label}
+                hideLabel={hideLabel}
                 value={answer?.written ?? ""}
                 onChange={(e) => updateAnswer(id, { written: e.target.value })}
-                className={`${input} mt-1`}
+                className={hideLabel ? "mt-1" : ""}
               />
             );
             const row = "rounded-ui-sm border border-line bg-surface p-2";
@@ -513,13 +508,10 @@ export default function RequestCard({
                       )}
                     </div>
                     {answer?.choice === OTHER_CHOICE &&
-                      written(`Your answer to: ${prompt}`)}
+                      written(`Your answer to: ${prompt}`, true)}
                   </fieldset>
                 ) : (
-                  <label className="block">
-                    <span className="block font-medium">{prompt}</span>
-                    {written()}
-                  </label>
+                  written(prompt)
                 )}
               </div>
             );
@@ -527,7 +519,7 @@ export default function RequestCard({
           {withheld && (
             <p className="mt-2">
               {unknownGrant
-                ? "Allow once is unavailable: Pipeline cannot show the full access requested."
+                ? "Pipeline can’t show everything this request asks for, so Allow once is off."
                 : `${isPermission ? "Allow for this response" : "Allow once"} is not available for this request.`}
             </p>
           )}
@@ -561,7 +553,7 @@ export default function RequestCard({
                 }}
               >
                 {isQuestion
-                  ? "Submit"
+                  ? "Send answer"
                   : isPermission
                     ? "Allow for this response"
                     : "Allow once"}

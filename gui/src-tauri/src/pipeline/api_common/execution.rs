@@ -787,7 +787,8 @@ pub(crate) async fn execute_native_tool(
                 Some(staged) => staged,
                 None => {
                     let pdf = read_bytes_limited(&source, MAX_TOOL_PDF_SIZE)?;
-                    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+                    let dir = crate::private_temp::dir("pipeline-pdf-input-")
+                        .map_err(|e| e.to_string())?;
                     let path = dir.path().join("input.pdf");
                     std::fs::write(&path, &pdf).map_err(|e| e.to_string())?;
                     std::sync::Arc::new(StagedPdf {
@@ -797,7 +798,8 @@ pub(crate) async fn execute_native_tool(
                     })
                 }
             };
-            let pages = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let pages =
+                crate::private_temp::dir("pipeline-pages-").map_err(|e| e.to_string())?;
             let output = pages.path().join("pages");
             let count = staged
                 .page_count

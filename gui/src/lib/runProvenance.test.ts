@@ -144,7 +144,7 @@ describe("run provenance", () => {
     );
   });
 
-  it("calls the manifest's creation time the start of the run", () => {
+  it("calls the manifest’s creation time the start of the run", () => {
     const { started } = buildRunProvenance({
       report: report(),
       manifest: {

@@ -1,19 +1,19 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
+import Field from "../../ui/Field";
 import IconButton from "../../ui/IconButton";
+import TextField from "../../ui/TextField";
 import Tooltip from "../../ui/Tooltip";
 import Select from "../../ui/Select";
+import CountField from "./CountField";
 import SelectField from "./SelectField";
 // Structural outline editor for automation chains. Steps are sentences with
 // inline editors; add, reorder, nest, and delete without touching JSON. The
 // exact definition remains visible in the builder's advanced view.
 
 import { useState } from "react";
-import {
-  localDateTime,
-  localDateTimeHint,
-  readLocalDateTime,
-} from "../../lib/localDateTime";
+import { localDateTime, readLocalDateTime } from "../../lib/localDateTime";
 import type { Binding, Chain, Step } from "../../lib/taskTypes";
 import {
   allStepIds,
@@ -22,7 +22,6 @@ import {
   STEP_KIND_LABELS,
 } from "./language";
 import { BindingPicker, ConditionEditor } from "./ConditionEditor";
-import { NumberField } from "./NumberField";
 import { CheckField, ModelFields, type StepPlace } from "./StepChoices";
 
 const ADD_GROUPS: [string, Step["kind"][]][] = [
@@ -96,16 +95,18 @@ function BindingField({
   onChange: (binding: Binding) => void;
 }) {
   return (
-    <label className="task-field">
-      {label}
-      <BindingPicker
-        chain={shared.chain}
-        targetStepId={step.id}
-        value={value}
-        onChange={onChange}
-        label={`${label} for ${step.label}`}
-      />
-    </label>
+    <Field label={label}>
+      {(field) => (
+        <BindingPicker
+          id={field.id}
+          chain={shared.chain}
+          targetStepId={step.id}
+          value={value}
+          onChange={onChange}
+          label={`${label} for ${step.label}`}
+        />
+      )}
+    </Field>
   );
 }
 
@@ -121,26 +122,21 @@ function StepEditor({
   const set = (patch: Partial<Step>) => onChange({ ...step, ...patch } as Step);
   return (
     <div className="task-step-editor">
-      <label className="task-field">
-        Step name
-        <input
-          className="ui-input"
-          value={step.label}
-          onChange={(event) => set({ label: event.target.value })}
-        />
-      </label>
+      <TextField
+        label="Step name"
+        value={step.label}
+        onChange={(event) => set({ label: event.target.value })}
+      />
       {step.kind === "workspace" && (
         <>
-          <label className="task-field">
-            Prompt
-            <textarea
-              className="ui-input"
-              rows={3}
-              value={step.prompt}
-              onChange={(event) => set({ prompt: event.target.value })}
-              placeholder="What should the assistant do? Refer to an earlier step's result with {{output:stepId#/pointer}}."
-            />
-          </label>
+          <TextField
+            multiline
+            label="Prompt"
+            rows={3}
+            value={step.prompt}
+            onChange={(event) => set({ prompt: event.target.value })}
+            placeholder="What should the assistant do?"
+          />
           <ModelFields
             place={shared.place}
             model={step.model ?? ""}
@@ -182,15 +178,13 @@ function StepEditor({
             value={step.input}
             onChange={(input) => set({ input })}
           />
-          <div className="task-form-row">
-            <label className="task-field">
-              File name
-              <input
-                className="ui-input"
-                value={step.filename}
-                onChange={(event) => set({ filename: event.target.value })}
-              />
-            </label>
+          <div className="flex flex-wrap gap-4">
+            <TextField
+              className="flex-1"
+              label="File name"
+              value={step.filename}
+              onChange={(event) => set({ filename: event.target.value })}
+            />
             <Checkbox
               checked={step.requireChange ?? false}
               onChange={(checked) => set({ requireChange: checked })}
@@ -215,8 +209,9 @@ function StepEditor({
           onChange={(profileId, name) =>
             set({
               profileId,
-              // The step takes the check's name until it is given its own.
-              ...(step.label === STEP_KIND_LABELS.check
+              // The step takes the command's name until it is given its own.
+              // "Run a check" is what earlier versions called the step.
+              ...([STEP_KIND_LABELS.check, "Run a check"].includes(step.label)
                 ? { label: `Run ${name}` }
                 : {}),
             })
@@ -224,89 +219,64 @@ function StepEditor({
         />
       )}
       {step.kind === "capturedCheck" && (
-        <label className="task-field">
-          Captured plan id
-          <input
-            className="ui-input"
-            value={step.planId}
-            onChange={(event) => set({ planId: event.target.value })}
-          />
-        </label>
+        <TextField
+          label="Saved analysis plan"
+          value={step.planId}
+          onChange={(event) => set({ planId: event.target.value })}
+        />
       )}
       {step.kind === "literatureLookup" && (
-        <label className="task-field">
-          Search for
-          <input
-            className="ui-input"
-            value={step.query}
-            onChange={(event) => set({ query: event.target.value })}
-          />
-        </label>
+        <TextField
+          label="Search for"
+          value={step.query}
+          onChange={(event) => set({ query: event.target.value })}
+        />
       )}
       {step.kind === "paperSearch" && (
-        <label className="task-field">
-          Search arXiv for
-          <input
-            className="ui-input"
-            maxLength={200}
-            value={step.query}
-            onChange={(event) => set({ query: event.target.value })}
-          />
-        </label>
+        <TextField
+          label="Search arXiv for"
+          maxLength={200}
+          value={step.query}
+          onChange={(event) => set({ query: event.target.value })}
+        />
       )}
       {(step.kind === "paperSearch" || step.kind === "digest") && (
-        <label className="task-field">
-          Days to look back
-          <NumberField
-            className="ui-input"
-            min={1}
-            max={step.kind === "digest" ? 31 : 90}
-            value={step.days ?? 7}
-            onChange={(days) => set({ days })}
-          />
-        </label>
+        <CountField
+          label="Days to look back"
+          min={1}
+          max={step.kind === "digest" ? 31 : 90}
+          value={step.days ?? 7}
+          onChange={(days) => set({ days })}
+        />
       )}
       {step.kind === "input" && (
-        <label className="task-field">
-          Question for you
-          <textarea
-            className="ui-input"
-            rows={2}
-            value={step.prompt}
-            onChange={(event) => set({ prompt: event.target.value })}
-            placeholder="What input should Pipeline wait for?"
-          />
-        </label>
+        <TextField
+          multiline
+          label="Question for you"
+          rows={2}
+          value={step.prompt}
+          onChange={(event) => set({ prompt: event.target.value })}
+          placeholder="What should Pipeline ask you?"
+        />
       )}
       {step.kind === "delay" && (
-        <label className="task-field">
-          Wait (minutes)
-          <NumberField
-            min={1}
-            value={Math.round(step.seconds / 60)}
-            onChange={(minutes) => set({ seconds: minutes * 60 })}
-          />
-        </label>
+        <CountField
+          label="Wait (minutes)"
+          min={1}
+          value={Math.round(step.seconds / 60)}
+          onChange={(minutes) => set({ seconds: minutes * 60 })}
+        />
       )}
       {step.kind === "until" && (
-        <>
-          <label className="task-field">
-            Wait until
-            <input
-              className="ui-input"
-              type="datetime-local"
-              aria-describedby={`${step.id}-until-hint`}
-              value={localDateTime(new Date(step.at * 1000))}
-              onChange={(event) => {
-                const at = readLocalDateTime(event.target);
-                if (at !== null) set({ at });
-              }}
-            />
-          </label>
-          <p className="task-muted" id={`${step.id}-until-hint`}>
-            {localDateTimeHint}
-          </p>
-        </>
+        <TextField
+          label="Wait until"
+          type="datetime-local"
+          value={localDateTime(new Date(step.at * 1000))}
+          onChange={(event) => {
+            const at = readLocalDateTime(event.target);
+            if (at !== null) set({ at });
+          }}
+        />
       )}
       {step.kind === "if" && (
         <ConditionEditor
@@ -319,15 +289,13 @@ function StepEditor({
       )}
       {(step.kind === "repeat" || step.kind === "while") && (
         <>
-          <label className="task-field">
-            Maximum repetitions
-            <NumberField
-              min={1}
-              max={32}
-              value={step.maxIterations}
-              onChange={(maxIterations) => set({ maxIterations })}
-            />
-          </label>
+          <CountField
+            label="Maximum repetitions"
+            min={1}
+            max={32}
+            value={step.maxIterations}
+            onChange={(maxIterations) => set({ maxIterations })}
+          />
           <ConditionEditor
             chain={shared.chain}
             targetStepId={step.id}
@@ -354,28 +322,23 @@ function StepEditor({
             value={step.input}
             onChange={(input) => set({ input })}
           />
-          <label className="task-field">
-            Maximum items
-            <NumberField
-              min={1}
-              max={64}
-              value={step.maxItems}
-              onChange={(maxItems) => set({ maxItems })}
-            />
-          </label>
+          <CountField
+            label="Maximum items"
+            min={1}
+            max={64}
+            value={step.maxItems}
+            onChange={(maxItems) => set({ maxItems })}
+          />
         </>
       )}
       {step.kind === "chain" && (
-        <label className="task-field">
-          Group name
-          <input
-            className="ui-input"
-            value={step.chain.name}
-            onChange={(event) =>
-              set({ chain: { ...step.chain, name: event.target.value } })
-            }
-          />
-        </label>
+        <TextField
+          label="Group name"
+          value={step.chain.name}
+          onChange={(event) =>
+            set({ chain: { ...step.chain, name: event.target.value } })
+          }
+        />
       )}
     </div>
   );
@@ -410,13 +373,12 @@ function NestedLists({
             />
           </>
         ) : (
-          <button
-            type="button"
-            className="task-condition-add"
+          <Button
+            size="sm"
             onClick={() => onChange({ ...step, elseSteps: [] })}
           >
             + Otherwise branch
-          </button>
+          </Button>
         )}
       </>
     );
@@ -442,7 +404,7 @@ function NestedLists({
               Branch {index + 1}
               {step.branches.length > 1 && (
                 <IconButton
-                  type="button"
+                  size="sm"
                   label={`Remove branch ${index + 1}`}
                   onClick={() =>
                     onChange({
@@ -451,7 +413,7 @@ function NestedLists({
                     })
                   }
                 >
-                  <Icon name="close" className="h-4 w-4" />
+                  <Icon name="close" />
                 </IconButton>
               )}
             </p>
@@ -471,15 +433,14 @@ function NestedLists({
           </div>
         ))}
         {step.branches.length < 8 && (
-          <button
-            type="button"
-            className="task-condition-add"
+          <Button
+            size="sm"
             onClick={() =>
               onChange({ ...step, branches: [...step.branches, []] })
             }
           >
             + Branch
-          </button>
+          </Button>
         )}
       </>
     );
@@ -545,10 +506,9 @@ function StepList({
                 </button>
               </Tooltip>
               <span className="task-outline-tools">
-                <button
-                  className="ui-button ui-button--sm ui-button--quiet"
-                  type="button"
-                  aria-label={`Move ${step.label} up`}
+                <IconButton
+                  size="sm"
+                  label={`Move ${step.label} up`}
                   disabled={index === 0}
                   onClick={() => {
                     const next = [...steps];
@@ -559,12 +519,11 @@ function StepList({
                     onChange(next);
                   }}
                 >
-                  ↑
-                </button>
-                <button
-                  className="ui-button ui-button--sm ui-button--quiet"
-                  type="button"
-                  aria-label={`Move ${step.label} down`}
+                  <Icon name="arrow-up" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  label={`Move ${step.label} down`}
                   disabled={index === steps.length - 1}
                   onClick={() => {
                     const next = [...steps];
@@ -575,14 +534,14 @@ function StepList({
                     onChange(next);
                   }}
                 >
-                  ↓
-                </button>
+                  <Icon name="arrow-down" />
+                </IconButton>
                 <IconButton
-                  type="button"
+                  size="sm"
                   label={`Remove ${step.label}`}
                   onClick={() => onChange(steps.filter((_, i) => i !== index))}
                 >
-                  <Icon name="close" className="h-4 w-4" />
+                  <Icon name="close" />
                 </IconButton>
               </span>
             </div>

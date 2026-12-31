@@ -13,7 +13,7 @@ use super::{
 };
 use crate::connections::{ApiConnection, ConnectionId};
 use crate::workbench::store::run_store;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -214,27 +214,29 @@ fn response(success: bool, value: Value) -> Value {
     json!({"success":success,"contentItems":[{"type":"inputText","text":value.to_string()}]})
 }
 
-fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
+/// Which running turn makes a call, once the call is one it may make.
+struct Caller {
+    session: String,
+    binding: String,
+    access: Access,
+    second: bool,
+}
+
+fn caller(store: &Store, connection: &Connection, input: &Value) -> WorkbenchResult<Caller> {
     let arg = |key| {
         input[key]
             .as_str()
             .filter(|v| !v.is_empty() && v.len() <= 512)
             .ok_or_else(|| WorkbenchError::invalid("Tool caller identity is missing or invalid"))
     };
-    let (thread, turn, call, tool) = (
-        arg("threadId")?,
-        arg("turnId")?,
-        arg("callId")?,
-        arg("tool")?,
-    );
+    arg("callId")?;
+    let (thread, turn, tool) = (arg("threadId")?, arg("turnId")?, arg("tool")?);
     let arguments = &input["arguments"];
-    let encoded_arguments = arguments.to_string();
-    if !arguments.is_object() || encoded_arguments.len() > 256 * 1024 {
+    if !arguments.is_object() || arguments.to_string().len() > 256 * 1024 {
         return Err(WorkbenchError::invalid(
             "Tool arguments must be an object through 256 KiB",
         ));
     }
-    let mut connection = store.connection()?;
     let identity: Option<(String, String, String)> = connection.query_row(
         "SELECT b.session_id,b.id,c.body_json FROM session_bindings b JOIN turns t ON t.binding_id=b.id JOIN config_snapshots c ON c.id=t.config_snapshot_id WHERE b.provider_thread_id=?1 AND b.retired_at IS NULL AND t.provider_turn_id=?2 AND t.terminal_at IS NULL",
         params![thread,turn], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(err)?;
@@ -250,6 +252,57 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
             "This tool is unavailable or conversation access changed; send a new message",
         ));
     }
+    Ok(Caller {
+        session,
+        binding,
+        access,
+        second,
+    })
+}
+
+/// Refuses a call past the most that one message may make.
+fn within_limit(connection: &Connection, binding: &str, turn: &str) -> WorkbenchResult<()> {
+    let count: i64 = connection.query_row("SELECT COUNT(*) FROM conversation_tool_receipts WHERE binding_id=?1 AND provider_turn_id=?2",params![binding,turn],|r|r.get(0)).map_err(err)?;
+    if count >= 64 {
+        return Err(WorkbenchError::invalid(
+            "This message has used all 64 file, command and web requests it may make. Work with what you have, and say what you did and what remains, so the researcher can ask you to continue.",
+        ));
+    }
+    Ok(())
+}
+
+/// Why this new call can't run, whatever the researcher says to it. Asked
+/// before they are.
+pub(super) async fn refusal(input: Value) -> Option<String> {
+    run_store(move |store| admissible(&store, &input))
+        .await
+        .err()
+        .map(|error| error.message)
+}
+
+fn admissible(store: &Store, input: &Value) -> WorkbenchResult<()> {
+    let connection = store.connection()?;
+    let caller = caller(store, &connection, input)?;
+    let turn = input["turnId"].as_str().unwrap_or_default();
+    within_limit(&connection, &caller.binding, turn)
+}
+
+fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
+    let mut connection = store.connection()?;
+    let Caller {
+        session,
+        binding,
+        access,
+        second,
+    } = caller(store, &connection, input)?;
+    let text = |key: &str| input[key].as_str().unwrap_or_default();
+    let (thread, turn, call, tool) = (
+        text("threadId"),
+        text("turnId"),
+        text("callId"),
+        text("tool"),
+    );
+    let encoded_arguments = input["arguments"].to_string();
     let transaction = connection
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(err)?;
@@ -266,12 +319,7 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
         }
         return Ok(Admission::Recorded(result.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| response(false,json!({"error":"This call is running or has an unknown outcome; it was not repeated."})))));
     }
-    let count: i64 = transaction.query_row("SELECT COUNT(*) FROM conversation_tool_receipts WHERE binding_id=?1 AND provider_turn_id=?2",params![binding,turn],|r|r.get(0)).map_err(err)?;
-    if count >= 64 {
-        return Err(WorkbenchError::invalid(
-            "This message has used all 64 file, command and web requests it may make. Work with what you have, and say what you did and what remains, so the researcher can ask you to continue.",
-        ));
-    }
+    within_limit(&transaction, &binding, turn)?;
     transaction.execute("INSERT INTO conversation_tool_receipts(id,session_id,binding_id,provider_turn_id,call_id,tool_name,arguments_json,state,started_at) VALUES(?1,?2,?3,?4,?5,?6,?7,'running',?8)",params![receipt,session,binding,turn,call,tool,encoded_arguments,chrono::Utc::now().to_rfc3339()]).map_err(err)?;
     transaction.commit().map_err(err)?;
     Ok(Admission::Run(Box::new(Context {

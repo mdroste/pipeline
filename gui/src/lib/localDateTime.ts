@@ -14,9 +14,6 @@ export function parseLocalDateTime(value: string): number | null {
     : null;
 }
 
-export const localDateTimeHint =
-  "Uses your local time zone. When clocks turn back, repeated times use the earlier occurrence.";
-
 export function readLocalDateTime(input: HTMLInputElement): number | null {
   const at = parseLocalDateTime(input.value);
   input.setCustomValidity(

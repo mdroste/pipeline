@@ -17,10 +17,19 @@ import {
 } from "../../lib/theme";
 import { openGetStarted } from "../../lib/getStarted";
 import { TYPEFACE_OPTIONS, typefaceOption } from "../../lib/typefaces";
-import { isMac } from "../../lib/platform";
 import Button from "../../ui/Button";
+import SegmentedControl from "../../ui/SegmentedControl";
+import SettingRow from "../../ui/SettingRow";
 import { SectionHeader, SettingSelect, Toggle } from "./controls";
-import { SettingRow, SaveFeedback } from "./SaveState";
+import { DENSITIES, SEND_SHORTCUTS, STARTUP_PAGES } from "./options";
+import { SaveFeedback } from "./SaveState";
+
+const APPEARANCES = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "custom", label: "Custom" },
+] as const satisfies { value: string; label: string }[];
 
 export function usePreferenceEditor() {
   const preferences = useAppPreferences();
@@ -79,9 +88,6 @@ export function AppearanceSettings({
     <>
       <SettingSelect
         id={`${fieldId}-${key}`}
-        describedBy={
-          key === "reportScale" ? `${fieldId}-${key}-help` : undefined
-        }
         label={label}
         value={p[key]}
         onChange={(value) => update(key, value)}
@@ -97,44 +103,23 @@ export function AppearanceSettings({
   );
   return (
     <>
-      <SectionHeader title="Appearance & reading" />
-      <SettingRow
-        id="general-preferences"
-        label="Appearance"
-        description="System follows your device’s appearance using the default colors."
-      >
-        <div
-          className="settings-segmented"
-          role="radiogroup"
-          aria-label="Appearance"
-        >
-          {(["system", "light", "dark", "custom"] as const).map((value) => (
-            <label
-              key={value}
-              className={
-                (showCustomMenu ? value === "custom" : theme === value)
-                  ? "is-selected"
-                  : ""
-              }
-            >
-              <input
-                type="radio"
-                name={`${fieldId}-appearance`}
-                value={value}
-                checked={showCustomMenu ? value === "custom" : theme === value}
-                onChange={() => {
-                  if (value === "custom") {
-                    setCustomMenuOpen(true);
-                    setThemeError("");
-                  } else {
-                    changeTheme(value, true);
-                  }
-                }}
-              />
-              {value[0].toUpperCase() + value.slice(1)}
-            </label>
-          ))}
-        </div>
+      <SectionHeader title="Appearance" />
+      <SettingRow id="general-preferences" label="Theme">
+        <SegmentedControl
+          label="Theme"
+          value={
+            showCustomMenu ? "custom" : (theme as "system" | "light" | "dark")
+          }
+          options={APPEARANCES}
+          onChange={(value) => {
+            if (value === "custom") {
+              setCustomMenuOpen(true);
+              setThemeError("");
+            } else {
+              changeTheme(value, true);
+            }
+          }}
+        />
         {showCustomMenu && (
           <div className="mt-2">
             <SettingSelect
@@ -183,7 +168,6 @@ export function AppearanceSettings({
         id="report-scale"
         controlId={`${fieldId}-reportScale`}
         label="Default report text size"
-        description="Default for new reports; adjustable while reading."
       >
         {scale(
           "reportScale",
@@ -222,22 +206,10 @@ export function AppearanceSettings({
           label="Spacing"
           value={p.density}
           onChange={(value) => update("density", value)}
-          options={[
-            { value: "comfortable", label: "Comfortable" },
-            { value: "compact", label: "Compact" },
-          ]}
+          options={DENSITIES}
         />
         {feedback.key === "density" && <SaveFeedback error={feedback.error} />}
       </SettingRow>
-    </>
-  );
-}
-
-export function EditorSettings() {
-  const { preferences: p, update, feedback } = usePreferenceEditor();
-  return (
-    <>
-      <SectionHeader title="Editor" />
       <SettingRow id="editor-font" label="Editor font size">
         <SettingSelect
           label="Editor font size"
@@ -250,15 +222,14 @@ export function EditorSettings() {
         />
         {feedback.key === "editorFontSize" && <SaveFeedback {...feedback} />}
       </SettingRow>
-      <div id="editor-wrap" className="settings-anchor">
-        <Toggle
-          label="Wrap long lines"
-          description="Default for new editors; adjustable in each editor."
-          checked={p.editorWrap}
-          onChange={(value) => update("editorWrap", value)}
-        />
+      <Toggle
+        id="editor-wrap"
+        label="Wrap long lines"
+        checked={p.editorWrap}
+        onChange={(value) => update("editorWrap", value)}
+      >
         {feedback.key === "editorWrap" && <SaveFeedback {...feedback} />}
-      </div>
+      </Toggle>
     </>
   );
 }
@@ -273,20 +244,15 @@ export function StartupSettings() {
           label="When Pipeline opens"
           value={p.startup}
           onChange={(value) => update("startup", value)}
-          options={[
-            { value: "restore", label: "Continue where I left off" },
-            { value: "home", label: "Show Home overview" },
-            { value: "dashboard", label: "Show Dashboard" },
-          ]}
+          options={STARTUP_PAGES}
         />
         <SaveFeedback {...feedback} />
       </SettingRow>
-      <SettingRow
-        id="guided-setup"
-        label="Guided setup"
-        description="Connect a model, see what else is ready, and try an example review or project."
-      >
-        <Button onClick={() => openGetStarted("setup")}>Set up Pipeline</Button>
+      <SettingRow id="guided-setup" label="Setup guide">
+        <Button onClick={() => openGetStarted("setup")}>Open</Button>
+      </SettingRow>
+      <SettingRow id="welcome-card" label="Welcome card">
+        <Button onClick={() => openGetStarted("welcome")}>Show again</Button>
       </SettingRow>
     </>
   );
@@ -297,15 +263,14 @@ export function ConversationBehavior() {
   return (
     <>
       <SectionHeader title="Messages" />
-      <div id="answer-bubbles" className="settings-anchor">
-        <Toggle
-          label="Show answer bubbles"
-          description="Give assistant answers a softly shaded background and rounded border."
-          checked={p.answerBubbles}
-          onChange={(value) => update("answerBubbles", value)}
-        />
+      <Toggle
+        id="answer-bubbles"
+        label="Show answer bubbles"
+        checked={p.answerBubbles}
+        onChange={(value) => update("answerBubbles", value)}
+      >
         {feedback.key === "answerBubbles" && <SaveFeedback {...feedback} />}
-      </div>
+      </Toggle>
       <SettingRow
         id="send-shortcut"
         label="Send message with"
@@ -315,27 +280,21 @@ export function ConversationBehavior() {
           label="Send message with"
           value={p.sendShortcut}
           onChange={(value) => update("sendShortcut", value)}
-          options={[
-            { value: "enter", label: "Enter" },
-            {
-              value: "mod-enter",
-              label: `${isMac ? "Command" : "Ctrl"}+Enter`,
-            },
-          ]}
+          options={SEND_SHORTCUTS}
         />
         {feedback.key === "sendShortcut" && <SaveFeedback {...feedback} />}
       </SettingRow>
-      <div id="composer-controls" className="settings-anchor">
-        <Toggle
-          label="Use one menu for model settings"
-          description="Includes the provider, model, thinking level, and tool approvals."
-          checked={p.composerControls === "combined"}
-          onChange={(value) =>
-            update("composerControls", value ? "combined" : "separate")
-          }
-        />
+      <Toggle
+        id="composer-controls"
+        label="Use one menu for model settings"
+        description="Includes the provider, model, thinking level, and tool approvals."
+        checked={p.composerControls === "combined"}
+        onChange={(value) =>
+          update("composerControls", value ? "combined" : "separate")
+        }
+      >
         {feedback.key === "composerControls" && <SaveFeedback {...feedback} />}
-      </div>
+      </Toggle>
     </>
   );
 }

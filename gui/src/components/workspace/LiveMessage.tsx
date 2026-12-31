@@ -23,7 +23,6 @@ export default function LiveMessage({
   assistantName,
   note,
   second = false,
-  active,
   onMenu,
 }: {
   store: StreamStore;
@@ -32,7 +31,6 @@ export default function LiveMessage({
   note?: string | null;
   /** Written by the conversation's second model. */
   second?: boolean;
-  active: boolean;
   onMenu?: MessageMenu;
 }) {
   const stream = useSyncExternalStore(store.subscribe, store.get);
@@ -76,13 +74,6 @@ export default function LiveMessage({
         </span>
         {assistantName}
         {note && <span className="workspace-message-note">· {note}</span>}
-        {/* A finished answer stays here until the transcript reloads. */}
-        {active && (
-          <span
-            aria-hidden="true"
-            className="ml-1 h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse"
-          />
-        )}
       </div>
       <div className="workspace-message-body">
         <Suspense

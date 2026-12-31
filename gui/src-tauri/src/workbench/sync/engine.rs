@@ -409,7 +409,7 @@ pub fn pass(
     timing.count("waiting", captured.waiting);
     for ((kind, id), reason) in &captured.skipped {
         if !reason.is_empty() {
-            let title = records::title(kind, &Value::Null, id);
+            let title = records::described(&tx, kind, &Value::Null, id)?;
             pending_push(&mut pending, format!("{title} was not synced: {reason}"));
         }
     }
@@ -452,7 +452,7 @@ pub fn pass(
         Some(Err(_)) => {
             pending_push(
                 &mut pending,
-                "This computer's workspace layout is too large to sync. Your research still syncs."
+                "This computer's window layout is too large to sync. Your research still syncs."
                     .into(),
             );
             captured.skipped.insert(own_layout.clone(), String::new());

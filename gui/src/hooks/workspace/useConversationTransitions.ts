@@ -20,13 +20,13 @@ const FILE_CHANGE_LIMIT = 32;
 /** Running turns whose answer so far is kept for a return to their conversation. */
 const TURN_TEXT_LIMIT = 16;
 
-/** A plain sentence for a response that ended without completing. */
+/** A plain sentence for an answer that ended without completing. */
 function endedMessage(status: string, reason?: string | null) {
-  if (status === "interrupted") return "Response stopped.";
+  if (status === "interrupted") return "Answer stopped.";
   if (status === "connection closed")
-    return "The connection to the assistant closed before the response finished.";
-  if (status === "failed") return withReason("The response failed", reason);
-  return withReason("The response did not finish", reason);
+    return "The connection to the assistant closed before the answer finished.";
+  if (status === "failed") return withReason("The answer failed", reason);
+  return withReason("The answer did not finish", reason);
 }
 
 export type WorkbenchEventBridge = Pick<

@@ -19,7 +19,7 @@ pub(crate) fn add(named: &mut HashMap<String, String>, paths: Vec<String>) -> Re
     let mut selected = Vec::with_capacity(paths.len());
     for (index, path) in paths.into_iter().enumerate() {
         let file = Path::new(&path);
-        if !file.is_absolute() || path.trim() != path || file.file_name().is_none() {
+        if !file.is_absolute() || file.file_name().is_none() {
             return Err("Choose an optional file or folder by its full path.".into());
         }
         let meta = inspect(file)?;
@@ -36,6 +36,8 @@ pub(crate) fn add(named: &mut HashMap<String, String>, paths: Vec<String>) -> Re
 }
 
 pub(super) fn inspect(path: &Path) -> Result<std::fs::Metadata, String> {
+    // With a slash at its end, a link is read as the folder it points to.
+    let path = path.components().as_path();
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let meta = std::fs::symlink_metadata(path)
         .map_err(|error| format!("Optional document '{name}' is unavailable: {error}"))?;

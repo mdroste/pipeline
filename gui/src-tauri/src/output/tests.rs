@@ -259,7 +259,7 @@ fn native_api_saved_calls_and_legacy_outputs_have_api_billing() {
             let (cost, unknown) = super::summary::api_cost_of(&output, &settings);
             assert_eq!(cost > 0.0, billed, "{mode}, records={records}");
             assert_eq!(unknown, 0);
-            let summary = render_run_summary(&report_with(vec![output]), &settings).unwrap();
+            let summary = render_run_summary(&report_with(vec![output]), &settings, None).unwrap();
             assert_eq!(
                 summary.contains("amount charged to the subscription"),
                 !billed
@@ -411,7 +411,7 @@ fn a_separate_findings_product_does_not_replace_the_primary_report() {
 #[test]
 fn run_summary_absent_without_metrics() {
     let report = report_with(vec![metric_output("Step", "opus", "claude", 0, 0, 0)]);
-    assert!(render_run_summary(&report, &Settings::default()).is_none());
+    assert!(render_run_summary(&report, &Settings::default(), None).is_none());
 }
 
 #[test]
@@ -427,7 +427,7 @@ fn run_summary_labels_api_and_cli_cost_estimates() {
 
     // Subscription mode: tokens are shown with an API-equivalent cost,
     // explicitly distinguished from an amount charged to the plan.
-    let sub = render_run_summary(&report, &Settings::default()).unwrap();
+    let sub = render_run_summary(&report, &Settings::default(), None).unwrap();
     assert!(sub.contains("Run summary"));
     assert!(sub.contains("Technical"));
     assert!(sub.contains("500.0k logical in = 500.0k fresh · 100.0k out"));
@@ -441,9 +441,39 @@ fn run_summary_labels_api_and_cli_cost_estimates() {
         claude_access_mode: "api".into(),
         ..Default::default()
     };
-    let api = render_run_summary(&report, &s).unwrap();
+    let api = render_run_summary(&report, &s, None).unwrap();
     assert!(api.contains("$4.00"));
     assert!(api.contains("API-billed calls"));
+}
+
+#[test]
+fn run_summary_totals_what_the_run_recorded() {
+    let report = report_with(vec![metric_output(
+        "Technical",
+        "opus",
+        "claude",
+        90,
+        50_000,
+        2_000,
+    )]);
+    let recorded = crate::models::CallUsage {
+        input_tokens: 80_000,
+        output_tokens: 3_000,
+        cached_input_tokens: 60_000,
+        ..Default::default()
+    };
+    let settings = Settings::default();
+    let summary = render_run_summary(&report, &settings, Some(&recorded)).unwrap();
+    let total = summary.lines().find(|l| l.contains("**Total**")).unwrap();
+    assert!(total.contains("80.0k logical in = 20.0k fresh + 60.0k cache read · 3.0k out"));
+    assert!(summary.contains("The token total is for the whole run"));
+
+    // A run that never got to record its usage has only its steps to add up.
+    let unrecorded = crate::models::CallUsage::default();
+    let summary = render_run_summary(&report, &settings, Some(&unrecorded)).unwrap();
+    let total = summary.lines().find(|l| l.contains("**Total**")).unwrap();
+    assert!(total.contains("50.0k logical in = 50.0k fresh · 2.0k out"));
+    assert!(!summary.contains("The token total is for the whole run"));
 }
 
 #[test]
@@ -465,7 +495,8 @@ fn run_summary_distinguishes_cached_and_warmed_input() {
         web: 3,
         ..Default::default()
     };
-    let summary = render_run_summary(&report_with(vec![output]), &Settings::default()).unwrap();
+    let summary =
+        render_run_summary(&report_with(vec![output]), &Settings::default(), None).unwrap();
     assert!(summary.contains(
         "50.0k logical in = 2.0k fresh + 40.0k cache read + 8.0k cache write · 2.0k out"
     ));
@@ -642,7 +673,7 @@ fn run_summary_lists_planning_calls_before_the_steps_and_in_the_total() {
             ..Default::default()
         }],
     }];
-    let summary = render_run_summary(&report, &Settings::default()).unwrap();
+    let summary = render_run_summary(&report, &Settings::default(), None).unwrap();
     let planning = summary.find("| Choosing reviewers | Codex · gpt-6.3-astra | 1m 13s |");
     let step = summary.find("| Technical |");
     assert!(planning.is_some(), "{summary}");

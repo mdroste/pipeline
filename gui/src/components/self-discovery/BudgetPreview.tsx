@@ -5,12 +5,15 @@ import {
   type DiscoveryBudgetPreview,
 } from "../../lib/discoveryClient";
 import { ReviewEstimate } from "../tasks/Budget";
+import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
+import Spinner from "../../ui/Spinner";
+import { MAXIMUM_ACTIONS } from "../tasks/limits";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-export default function BudgetPreview({
-  definition: d,
-}: {
-  definition: DiscoveryDefinition;
-}) {
+import { plural } from "../../lib/format";
+
+/** How many actions a discovery needs, read again as its settings change. */
+function useBudgetPreview(d: DiscoveryDefinition) {
   const [preview, setPreview] = useState<DiscoveryBudgetPreview | null>(null),
     [error, setError] = useState("");
   // The estimate ignores the brief, ranking priorities and input files, so
@@ -42,14 +45,40 @@ export default function BudgetPreview({
       clearTimeout(timer);
     };
   }, [budgetKey]);
+  return { preview, error };
+}
+
+/** In setup, one line when the action limit is too low for the full run. */
+export function ActionLimitWarning({
+  definition,
+}: {
+  definition: DiscoveryDefinition;
+}) {
+  const { preview } = useBudgetPreview(definition);
+  if (!preview || preview.reachable) return null;
+  return (
+    <Notice tone="warning" variant="inline" role="status">
+      Raise {MAXIMUM_ACTIONS} to at least {preview.portfolioMin} for the full
+      run.
+    </Notice>
+  );
+}
+
+/** The estimate itself, on the setup check. */
+export default function BudgetPreview({
+  definition: d,
+}: {
+  definition: DiscoveryDefinition;
+}) {
+  const { preview, error } = useBudgetPreview(d);
   return (
     <section aria-label="Budget preview">
-      <h4>Budget preview</h4>
+      <SectionHeading level={3}>Budget preview</SectionHeading>
       {preview ? (
         <>
           <p>
-            The shortlist and {d.paperCount} ranked paper
-            {d.paperCount !== 1 ? "s" : ""} take an estimated{" "}
+            The shortlist and {plural(d.paperCount, "ranked paper")} take an
+            estimated{" "}
             <strong>
               {preview.portfolioMin}–{preview.conditionalHigh} actions
             </strong>
@@ -68,24 +97,23 @@ export default function BudgetPreview({
           {preview.screenedAtLimit < d.candidateCount && (
             <p>
               At this limit, Pipeline can screen at most{" "}
-              {preview.screenedAtLimit} of {d.candidateCount} projects.
+              {preview.screenedAtLimit} of {d.candidateCount} ideas.
             </p>
           )}
           {preview.firstAssessment !== null &&
             d.maxActions < preview.firstAssessment && (
               <p>
-                The earliest project assessment is action{" "}
-                {preview.firstAssessment}.
+                The first idea is assessed at action {preview.firstAssessment}.
               </p>
             )}
           {d.reviewProfileId && <p>Each Review counts as one action.</p>}
         </>
+      ) : error ? (
+        <Notice tone="error" variant="inline">
+          Budget preview unavailable: {error}
+        </Notice>
       ) : (
-        <p>
-          {error
-            ? "Budget preview unavailable: " + error
-            : "Calculating action range…"}
-        </p>
+        <Spinner inline label="Calculating action range…" />
       )}
       <ReviewEstimate profile={d.reviewProfileId} />
     </section>

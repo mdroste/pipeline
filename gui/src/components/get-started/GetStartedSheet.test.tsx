@@ -58,7 +58,7 @@ const toolchains = {
   ],
   project: null,
   boundary:
-    "Detection looked only in standard install folders, your PATH and this project's folder.",
+    "Detection looked only in standard install folders, your PATH and this project’s folder.",
 };
 
 function respond(command: string) {
@@ -171,7 +171,9 @@ describe("Get started sheet", () => {
     await waitFor(() =>
       expect(summary).toHaveTextContent("Model access · None connected yet"),
     );
-    expect(summary).toHaveTextContent("PDF reading · With pdftotext");
+    expect(summary).toHaveTextContent(
+      "PDF reading · With the PDF’s text layer",
+    );
     expect(
       within(dialog).getByRole("button", {
         name: "2. Setup summary, needs setup",
@@ -246,7 +248,7 @@ describe("Get started sheet", () => {
       }),
     );
     expect(
-      await within(dialog).findByText(/^Couldn't verify Anthropic\./),
+      await within(dialog).findByText(/^Couldn’t verify Anthropic\./),
     ).toBeVisible();
     expect(within(dialog).getByText("Problem")).toBeVisible();
     await user.click(verify);
@@ -446,9 +448,7 @@ describe("Get started sheet", () => {
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     // The fixture settings chose the selected model in Settings.
     await waitFor(() =>
-      expect(summary).toHaveTextContent(
-        "PDF reading · With your selected model",
-      ),
+      expect(summary).toHaveTextContent("PDF reading · With your model"),
     );
     await user.click(
       await within(dialog).findByRole("button", {
@@ -477,7 +477,7 @@ describe("Get started sheet", () => {
     });
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Optional tools · Found Python"),
+      expect(summary).toHaveTextContent("Optional tools · Installed: Python"),
     );
     await user.click(
       within(dialog).getByRole("button", { name: "Optional tools details" }),
@@ -516,9 +516,9 @@ describe("Get started sheet", () => {
     await waitFor(() =>
       expect(summary).toHaveTextContent("Model access · Claude"),
     );
-    expect(summary).toHaveTextContent("PDF reading · With your selected model");
+    expect(summary).toHaveTextContent("PDF reading · With your model");
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Optional tools · Found Python"),
+      expect(summary).toHaveTextContent("Optional tools · Installed: Python"),
     );
 
     await user.click(
@@ -541,7 +541,7 @@ describe("Get started sheet", () => {
     expect(props.onNewProject).not.toHaveBeenCalled();
   });
 
-  it("finishes with Done and starts the researcher's own work from the end", async () => {
+  it("finishes with Done and starts the researcher’s own work from the end", async () => {
     const user = userEvent.setup();
     const { props } = renderHost();
     const dialog = await sheet();
@@ -571,7 +571,7 @@ describe("Get started sheet", () => {
       within(dialog).getByRole("button", { name: "Next: Setup summary" }),
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "PDF settings" }),
+      within(dialog).getByRole("button", { name: "PDF reading settings" }),
     );
     expect(navigate).toHaveBeenCalledWith({
       page: "settings",
@@ -625,7 +625,7 @@ describe("Get started sheet", () => {
     );
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Optional tools · Found Python"),
+      expect(summary).toHaveTextContent("Optional tools · Installed: Python"),
     );
     await user.click(
       within(dialog).getByRole("button", { name: /^See an example review/ }),
@@ -638,7 +638,7 @@ describe("Get started sheet", () => {
     const reopened = within(await sheet()).getByRole("list", {
       name: "Setup summary",
     });
-    expect(reopened).toHaveTextContent("Optional tools · Found Python");
+    expect(reopened).toHaveTextContent("Optional tools · Installed: Python");
     expect(
       invoke.mock.calls.filter(
         ([name]) => name === "workbench_detect_toolchains",

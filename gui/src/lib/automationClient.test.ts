@@ -17,7 +17,7 @@ describe("automation presentation", () => {
       "Review and revise",
     );
     expect(automationTypeLabel({ kind: "task", template: "followUp" })).toBe(
-      "Follow-up",
+      "Follow up",
     );
     expect(automationTypeLabel({ kind: "task", template: "input" })).toBe(
       "Wait for input",

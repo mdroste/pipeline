@@ -167,10 +167,12 @@ export const taskClient = {
   inputFiles: (sessionId: string, directory: string) =>
     invoke<FileListing>("task_input_files", { sessionId, directory }),
   validateInputFile: (sessionId: string, path: string) =>
-    invoke<{ root: string; path: string; name: string }>(
-      "task_validate_input_file",
-      { sessionId, path },
-    ),
+    invoke<{
+      root: string;
+      path: string;
+      name: string;
+      textTooLong?: boolean;
+    }>("task_validate_input_file", { sessionId, path }),
   proposals: (sessionId: string) =>
     invoke<TaskProposal[]>("task_proposals", { sessionId }),
   prepareProposal: (sessionId: string, proposalId: string) =>

@@ -11,7 +11,7 @@ it("opens critical caveats, collapses routine notes, and remembers each report",
     />,
   );
   expect(screen.getByText("A reviewer did not complete.")).toBeVisible();
-  const details = screen.getByText(/Report limitations/).closest("details")!;
+  const details = screen.getByText("Limitations").closest("details")!;
   details.open = false;
   fireEvent(details, new Event("toggle"));
   await waitFor(() => expect(details).not.toHaveAttribute("open"));

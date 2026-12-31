@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { fileName } from "../../lib/format";
+import { fileName, plural } from "../../lib/format";
 import { displayPath } from "../../lib/displayPath";
 import {
   researcherClient,
@@ -11,12 +11,13 @@ import {
   type WritingSample,
   type WritingSampleUpdate,
 } from "../../lib/researcherClient";
-import { fieldError, input, muted } from "../../ui/classes";
+import { muted } from "../../ui/classes";
 import { confirmDialog } from "../DialogService";
-import ReportIssueLink from "../ReportIssueLink";
 import { SectionHeader, SettingSelect, SettingsCard } from "./controls";
 import { SaveFeedback, useSettingsOperation } from "./SaveState";
 import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
+import TextField from "../../ui/TextField";
 import Skeleton from "../../ui/Skeleton";
 import Notice from "../../ui/Notice";
 
@@ -58,7 +59,6 @@ export default function AboutYouSettings() {
         <SectionHeader title="Background" />
         <Notice tone="error" role="alert">
           <p>Couldn’t load About you. {loadError}</p>
-          <ReportIssueLink />
         </Notice>
       </SettingsCard>
     );
@@ -88,7 +88,6 @@ interface NoteCopy {
   title: string;
   description: string;
   placeholder: string;
-  hint?: string;
   save: string;
   /** Offer a model-written draft from the papers marked as style examples. */
   draftable?: boolean;
@@ -97,10 +96,10 @@ interface NoteCopy {
 const BACKGROUND: NoteCopy = {
   note: "about",
   title: "Background",
-  description: "Your field, the kind of work you do, and who you write for.",
+  description:
+    "Your field, the kind of work you do, and who you write for. Shared with conversations that use About you.",
   placeholder:
     "Labor economist. Applied micro with administrative data, mostly difference-in-differences and event studies. I write for general-interest economics journals. British spelling.",
-  hint: "Shared with conversations that use About you.",
   save: "Save background",
 };
 
@@ -123,8 +122,6 @@ function NoteCard({
   profile: ResearcherProfile;
   onSaved: (profile: ResearcherProfile) => void;
 }) {
-  const fieldId = useId();
-  const hintId = useId();
   const savedText = profile[note.note];
   const [draft, setDraft] = useState(savedText);
   const [saving, setSaving] = useState(false);
@@ -149,7 +146,7 @@ function NoteCard({
       setDraft((current) => (current === draft ? next[note.note] : current));
       setSaved(true);
     } catch (cause) {
-      setError(`Couldn’t save ${note.title}: ${message(cause)}`);
+      setError(`Couldn’t save ${note.title}. ${message(cause)}`);
     } finally {
       setSaving(false);
     }
@@ -157,34 +154,26 @@ function NoteCard({
   return (
     <>
       <SectionHeader title={note.title} description={note.description} />
-      <label htmlFor={fieldId} className="sr-only">
-        {note.title}
-      </label>
-      <textarea
-        id={fieldId}
-        className={input}
+      <TextField
+        multiline
+        label={note.title}
+        hideLabel
         rows={6}
         value={draft}
-        aria-describedby={tooLong || note.hint ? hintId : undefined}
-        aria-invalid={tooLong || undefined}
+        error={
+          tooLong && (
+            <span role="alert">
+              Text exceeds the 4 KiB limit (about 4,000 English characters).
+              Shorten it to continue.
+            </span>
+          )
+        }
         placeholder={note.placeholder}
         onChange={(event) => {
           setDraft(event.target.value);
           setSaved(false);
         }}
       />
-      {tooLong ? (
-        <p id={hintId} role="alert" className={fieldError}>
-          Text exceeds the 4 KiB limit (about 4,000 English characters). Shorten
-          it to continue.
-        </p>
-      ) : (
-        note.hint && (
-          <p id={hintId} className={`${muted} mt-1`}>
-            {note.hint}
-          </p>
-        )
-      )}
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <Button
           disabled={saving || !changed || tooLong}
@@ -248,7 +237,7 @@ function StyleDraftPanel({
     try {
       setResult(await researcherClient.draftStyle());
     } catch (cause) {
-      setError(`Couldn’t draft style notes: ${message(cause)}`);
+      setError(`Couldn’t draft style notes. ${message(cause)}`);
     } finally {
       setDrafting(false);
     }
@@ -262,18 +251,18 @@ function StyleDraftPanel({
         >
           {drafting ? "Drafting…" : "Draft from my papers"}
         </Button>
-        <span className={muted} role={drafting ? "status" : undefined}>
-          {examples === 0
-            ? "Mark a paper in Your writing as a style example to draft from it."
-            : drafting
-              ? "Reading your writing samples with your default model…"
-              : "Uses your default model and the papers marked as style examples."}
-        </span>
+        {(examples === 0 || drafting) && (
+          <span className={muted} role={drafting ? "status" : undefined}>
+            {examples === 0
+              ? "Mark a paper in Your writing as a style example to draft from it."
+              : "Reading your writing samples with your default model…"}
+          </span>
+        )}
       </div>
       {error && (
-        <p role="alert" className="settings-error mt-2">
+        <Notice variant="inline" tone="error" role="alert" className="mt-2">
           {error}
-        </p>
+        </Notice>
       )}
       {result && (
         <section
@@ -281,13 +270,10 @@ function StyleDraftPanel({
           className="mt-3 rounded-ui-md border border-line p-3"
         >
           <p className={muted}>
-            Drafted from{" "}
-            {result.papers.length === 1
-              ? "1 paper"
-              : `${result.papers.length} papers`}
-            : {result.papers.join("; ")}.
+            Drafted from {plural(result.papers.length, "paper")}:{" "}
+            {result.papers.join("; ")}.
           </p>
-          <p className="mt-2 whitespace-pre-wrap text-sm">{result.text}</p>
+          <p className="mt-2 whitespace-pre-wrap text-ui-body">{result.text}</p>
           <div className="mt-3 flex flex-wrap gap-3">
             <Button
               onClick={() => {
@@ -363,7 +349,7 @@ function Writing({
       "Pipeline deletes its copy. Your own file isn’t touched.",
       {
         title: `Remove “${sample.title}” from Your writing?`,
-        confirmLabel: "Remove",
+        confirmLabel: "Remove paper",
         destructive: true,
       },
     );
@@ -372,10 +358,7 @@ function Writing({
   };
   return (
     <>
-      <SectionHeader
-        title="Your writing"
-        description="Papers and other examples of your writing."
-      />
+      <SectionHeader title="Your writing" />
       {profile.samples.length > 0 && (
         <ul className="mt-3 space-y-3" aria-label="Your writing">
           {profile.samples.map((sample) => (
@@ -402,17 +385,17 @@ function Writing({
         </span>
       </div>
       {errors.length > 0 && (
-        <div role="alert" className="settings-error mt-2">
+        <Notice variant="inline" tone="error" role="alert" className="mt-2">
           {errors.map((error) => (
             <p key={error}>{error}</p>
           ))}
-        </div>
+        </Notice>
       )}
       <p className={`${muted} mt-3 break-all`}>
         About you is kept in {displayPath(profile.folder)}.{" "}
-        <button
-          type="button"
-          className="underline"
+        <Button
+          size="sm"
+          variant="link"
           onClick={() => {
             void researcherClient
               .openFolder()
@@ -420,7 +403,7 @@ function Writing({
           }}
         >
           Open folder
-        </button>
+        </Button>
       </p>
     </>
   );
@@ -460,17 +443,14 @@ function SampleRow({
     }
   };
   const details = [
-    sample.words === null
-      ? "No text found"
-      : `${sample.words.toLocaleString()} words`,
+    sample.words === null ? "No text found" : plural(sample.words, "word"),
     sample.fileName,
   ].join(" · ");
   return (
     <li className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <input
-          className={`${input} min-w-[12rem] flex-1`}
-          style={{ width: "auto" }}
+          className="ui-input min-w-[12rem] flex-1"
           aria-label={`Title of ${sample.title}`}
           aria-invalid={titleInvalid || undefined}
           value={title}
@@ -491,8 +471,7 @@ function SampleRow({
           options={KINDS}
         />
         <input
-          className="ui-input"
-          style={{ width: "5.5rem" }}
+          className="ui-input w-[5.5rem]"
           inputMode="numeric"
           placeholder="Year"
           aria-label={`Year of ${sample.title}`}
@@ -514,17 +493,12 @@ function SampleRow({
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <label className="flex items-center gap-2 text-ui-label">
-          <input
-            type="checkbox"
-            checked={sample.useAsExample}
-            disabled={disabled || sample.words === null}
-            onChange={(event) =>
-              void save({ useAsExample: event.target.checked })
-            }
-          />
-          Use as style example
-        </label>
+        <Checkbox
+          label="Use as style example"
+          checked={sample.useAsExample}
+          disabled={disabled || sample.words === null}
+          onChange={(useAsExample) => void save({ useAsExample })}
+        />
         <p className={`${muted} break-all`}>{details}</p>
       </div>
     </li>

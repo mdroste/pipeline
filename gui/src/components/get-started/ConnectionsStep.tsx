@@ -6,11 +6,10 @@ import {
 import { afterSignIn } from "../../lib/chatgptNotes";
 import { reviewConnectionId } from "../../lib/connections";
 import type { DepsReport } from "../../lib/settingsTypes";
-import { Button, SegmentedControl } from "../../ui";
+import { Button, Notice, SegmentedControl, Well } from "../../ui";
 import ConnectionPill from "../settings/ConnectionPill";
 import CredentialField from "../settings/CredentialField";
 import { ReviewSaveState } from "../settings/SaveState";
-import ReportIssueLink from "../ReportIssueLink";
 import ClaudePlanDialog from "../ClaudePlanDialog";
 // CredentialField's layout classes; Settings may not have opened yet.
 import "../SettingsPage.css";
@@ -206,13 +205,17 @@ export default function ConnectionsStep({
               chatgpt.error &&
               chatgpt.error !== chatgpt.status?.error &&
               !status.accountError && (
-                <p role="alert" className="mt-2 text-ui-label text-danger">
+                <Notice
+                  tone="error"
+                  variant="inline"
+                  role="alert"
+                  className="mt-2"
+                >
                   {chatgpt.error}
-                  <ReportIssueLink />
-                </p>
+                </Notice>
               )}
             {row.id === "api" && addingKey && settings && (
-              <div className="mt-3 space-y-2 rounded-ui-md bg-sunken p-3">
+              <Well className="mt-3 space-y-2">
                 <SegmentedControl
                   label="API key provider"
                   value={field}
@@ -239,9 +242,9 @@ export default function ConnectionsStep({
                   />
                 </ReviewSaveState.Provider>
                 {keySave?.error && keySave.field === field && (
-                  <p role="alert" className="text-ui-label text-danger">
-                    Couldn’t save the key: {keySave.error}
-                  </p>
+                  <Notice tone="error" variant="inline" role="alert">
+                    Couldn’t save the key. {keySave.error}
+                  </Notice>
                 )}
                 {!reviewsUseKey && settings[field]?.trim() && (
                   <p className="text-ui-meta text-ink-muted">
@@ -251,7 +254,7 @@ export default function ConnectionsStep({
                     → Models.
                   </p>
                 )}
-              </div>
+              </Well>
             )}
           </li>
         ))}
@@ -263,10 +266,7 @@ export default function ConnectionsStep({
         onClose={() => setPlanNotice(false)}
         onConfirm={() =>
           void status.answerClaudePlan(true).then((saved) => {
-            if (!saved) return;
-            setPlanNotice(false);
-            // Readiness counts the Claude plan from now on.
-            onCheckDependencies();
+            if (saved) setPlanNotice(false);
           })
         }
       />

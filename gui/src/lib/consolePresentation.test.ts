@@ -125,7 +125,7 @@ describe("filterLogs and logText", () => {
     expect(logText(entries.slice(0, 1), true)).toBe("[08:00:00] one");
   });
 
-  it("names each line's call when the lines mix calls", () => {
+  it("names each line’s call when the lines mix calls", () => {
     expect(mixesCalls(entries.slice(0, 2))).toBe(false);
     expect(mixesCalls(entries)).toBe(true);
     expect(logText(entries, false)).toBe("A · one\nA · two\nB · three");

@@ -44,7 +44,7 @@ impl Staged {
             .iter()
             .map(|(title, file)| format!("“{title}”: {file}"))
             .collect();
-        let named = LeftOut::named("These conversation working files were left out because Windows can't use their names, or because another file's name differs only by letter case. To include them, ask the assistant in that conversation to rename them, then export the backup again.", names);
+        let named = LeftOut::named("These conversation working files were left out because Windows can't use their names, or because another file's name differs only by letter case. To include them, ask the assistant in that conversation to rename them, then back up again.", names);
         let others = (self.omitted > self.unportable.len()).then(|| LeftOut {
             reason: "Some conversation working files were left out: links, special files, unreadable files, and files too large for a backup.".into(),
             items: Vec::new(),

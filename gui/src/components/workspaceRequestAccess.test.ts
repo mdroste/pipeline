@@ -39,7 +39,7 @@ it("names each folder, pattern, and network setting a request asks for", () => {
   });
 });
 
-it("reports what it can't name instead of dropping it", () => {
+it("reports what it can’t name instead of dropping it", () => {
   expect(describeAccess({ network: { enabled: true, hosts: ["x"] } })).toEqual({
     lines: ["Network: allowed"],
     undescribed: true,

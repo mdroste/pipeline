@@ -1,4 +1,4 @@
-// Presentation model for the Review overview. It turns a review's steps into
+// Presentation model for the Workflow overview. It turns a workflow's steps into
 // the numbered stages the overview draws, using the same wave scheduler
 // as the backend plan. Run progress numbers its rows the same way.
 
@@ -245,7 +245,7 @@ export function buildOverview({
         nodes.push({
           ...systemNode(
             "auto_adaptive_agents",
-            "Adaptive agents",
+            "Specialists",
             `${adaptiveLabel} selected for this document`,
           ),
           adaptive: adaptiveLabel,
@@ -277,12 +277,12 @@ export function buildOverview({
           kind: "merge",
           number: null,
           title: "Merge",
-          caption: "Reconcile each step's reviewers",
+          caption: "Reconcile each step’s reviewers",
           nodes: [
             systemNode(
               "merge",
               "Merge",
-              "Reconcile each step's reviewers",
+              "Reconcile each step’s reviewers",
               merge.agents ?? [],
             ),
           ],

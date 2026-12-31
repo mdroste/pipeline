@@ -3,6 +3,7 @@ use super::execute::{resolve, starting, ActionCx};
 use super::{atomic_json, working_folder};
 use crate::orchestration::definition::Binding;
 use crate::orchestration::store::{err, hash, Result, Scope, Store};
+use crate::workbench::store::{is_copy, root_identity};
 use crate::workbench::tasks::delivery::DeliveryFile;
 use serde_json::{json, Value};
 use std::{
@@ -69,7 +70,7 @@ fn latex_paper(scope: &Scope, input: &Value) -> Option<PathBuf> {
 
 /// The paper with its files as one folder, or None when it stands alone.
 fn save_latex(store: &Store, scope: &Scope, paper: &Path, filename: &str) -> Result<Option<Value>> {
-    let root = bound_root(scope)?.canonicalize().map_err(err)?;
+    let root = bound_root(store, scope)?.canonicalize().map_err(err)?;
     let files: Vec<_> = crate::pipeline::extract::latex_files(paper)?
         .into_iter()
         .filter(|(file, _)| file.starts_with(&root))
@@ -113,19 +114,36 @@ fn save_latex(store: &Store, scope: &Scope, paper: &Path, filename: &str) -> Res
     Ok(Some(result))
 }
 
-/// The conversation's folder, still the one the automation was prepared for.
-fn bound_root(scope: &Scope) -> std::result::Result<&Path, SnapshotFailure> {
+/// The conversation's folder, still the one the automation was prepared for. The
+/// scope comes from `working_folder`, which checked the saved identity and put in
+/// the one the folder has now, or is that of a research role, whose folder is in
+/// the research data folder beside this store.
+fn bound_root<'a>(
+    store: &Store,
+    scope: &'a Scope,
+) -> std::result::Result<&'a Path, SnapshotFailure> {
     use SnapshotFailure::Host;
     let root = scope
         .runtime_root
         .as_ref()
         .ok_or_else(|| Host("File snapshots need a bound Workspace folder".into()))?;
-    let identity =
-        crate::workbench::store::root_identity(Path::new(root)).map_err(|e| Host(e.message))?;
-    if scope.root_identity.as_deref() != Some(&identity) {
-        return Err(Host("Task folder identity changed".into()));
+    let root = Path::new(root);
+    let saved = scope.root_identity.as_deref().unwrap_or_default();
+    let same = if store
+        .root
+        .parent()
+        .is_some_and(|data| root.starts_with(data))
+    {
+        is_copy(&store.root, saved, root)
+    } else {
+        root_identity(root).map(|identity| identity == saved)
+    };
+    if !same.map_err(|e| Host(e.message))? {
+        return Err(Host(
+            "The folder this automation works in was replaced since it was prepared".into(),
+        ));
     }
-    Ok(Path::new(root))
+    Ok(root)
 }
 
 /// What a Review reads from a saved version, and how it should read it. A
@@ -171,7 +189,7 @@ pub fn capture(
         return Err(Input("Snapshot requires a plain filename".into()));
     }
     let bytes = if let Some(path) = input.get("path").and_then(Value::as_str) {
-        let root = bound_root(scope)?;
+        let root = bound_root(store, scope)?;
         let selected = root.join(path);
         if !selected.exists() {
             return Err(Input(format!("Listed file {path} does not exist")));
@@ -410,5 +428,30 @@ mod tree_tests {
                 .collect()
         )
         .is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_research_role_keeps_its_folder_when_the_data_drive_is_connected_again() {
+        use crate::workbench::store::test_drive::TestDrive;
+        let drive = TestDrive::new("uuid:a");
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().canonicalize().unwrap();
+        let store = Store::open(&data.join("orchestration")).unwrap();
+        let role = data.join("workbench/discovery/role");
+        std::fs::create_dir_all(&role).unwrap();
+        std::fs::write(role.join("note.md"), "finding").unwrap();
+        let scope = Scope {
+            runtime_root: Some(role.to_string_lossy().into_owned()),
+            root_identity: Some(root_identity(&role).unwrap()),
+            ..Scope::default()
+        };
+        let save = || snapshot(&store, &scope, json!({"path":"note.md"}), "note.md");
+        drive.connect_again();
+        save().unwrap();
+        std::fs::rename(&role, data.join("earlier")).unwrap();
+        std::fs::create_dir(&role).unwrap();
+        std::fs::write(role.join("note.md"), "finding").unwrap();
+        assert!(save().unwrap_err().contains("was replaced"));
     }
 }

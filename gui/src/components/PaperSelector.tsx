@@ -1,15 +1,19 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
 import { useReviewDrop } from "./review-setup/useReviewDrop";
 import type {
   InputInterpretation,
   PrimaryInputSelection,
 } from "../lib/workflowTypes";
-import ReportIssueLink from "./ReportIssueLink";
 import Button from "../ui/Button";
+import Fold from "../ui/Fold";
 import { Icon } from "../ui/icons";
-import { Menu, MenuItem } from "../ui/Menu";
 import IconButton from "../ui/IconButton";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
+import Tag from "../ui/Tag";
+import Well from "../ui/Well";
+import { plural } from "../lib/format";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 
 const DOCUMENT_EXTENSIONS = ["pdf", "tex", "docx", "pptx"];
@@ -22,6 +26,30 @@ const isDocumentPath = (path: string) => {
   );
 };
 
+/** What a chosen folder holds, by the names Review details uses. */
+const FOLDER_KINDS: {
+  value: InputInterpretation;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "latex_project",
+    label: "LaTeX project",
+    description: "Finds the main TeX file and reads its local includes.",
+  },
+  {
+    value: "source_tree",
+    label: "Source folder",
+    description: "Reviewers can browse and read files in this folder.",
+  },
+  {
+    value: "batch",
+    label: "Several documents",
+    description:
+      "Each supported document directly inside the folder gets its own review.",
+  },
+];
+
 interface Props {
   /** The selection the caller holds. When given, the selector is controlled
    *  and survives remounts; otherwise it keeps its own selection. */
@@ -30,6 +58,8 @@ interface Props {
   onSelectionChange?: (selection: PrimaryInputSelection | null) => void;
   disabled: boolean;
   inputMode?: string;
+  /** How this review reads its PDFs, when that isn't the default. */
+  pdfMethod?: string | null;
 }
 
 export default function PaperSelector({
@@ -38,6 +68,7 @@ export default function PaperSelector({
   onSelectionChange,
   disabled,
   inputMode = "document",
+  pdfMethod,
 }: Props) {
   const environment = useReviewSetupEnvironment();
   const openDialog = environment.chooseFiles;
@@ -55,8 +86,6 @@ export default function PaperSelector({
   };
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [inputOptionsOpen, setInputOptionsOpen] = useState(false);
-  const optionsRef = useRef<HTMLButtonElement>(null);
   const applySelection = (next: PrimaryInputSelection) => {
     setSelection(next);
     onPathChange(next.paths[0] ?? null);
@@ -91,7 +120,7 @@ export default function PaperSelector({
       }
     } catch (e) {
       const message = workbenchErrorMessage(e);
-      setPickerError(`Couldn't open the file picker. ${message}`);
+      setPickerError(`Couldn’t open the file picker. ${message}`);
     } finally {
       setPicking(false);
     }
@@ -116,7 +145,7 @@ export default function PaperSelector({
       }
     } catch (e) {
       const message = workbenchErrorMessage(e);
-      setPickerError(`Couldn't open the folder picker. ${message}`);
+      setPickerError(`Couldn’t open the folder picker. ${message}`);
     } finally {
       setPicking(false);
     }
@@ -164,7 +193,7 @@ export default function PaperSelector({
     });
     if (skipped.length)
       setPickerError(
-        `Skipped ${skipped.length} unsupported ${skipped.length === 1 ? "file" : "files"}: ${skipped.join(", ")}`,
+        `Skipped ${plural(skipped.length, "unsupported file")}: ${skipped.join(", ")}`,
       );
   };
   const { root, over } = useReviewDrop(receiveDrop, disabled || picking);
@@ -182,11 +211,12 @@ export default function PaperSelector({
       data-drag-over={over || undefined}
     >
       {selectedPath ? (
-        <div className="review-selection-details">
-          <div className="review-file-row">
+        <div>
+          <Well className="review-file-row">
             <Icon
+              size="lg"
               name={selection?.selectionKind === "folder" ? "folder" : "file"}
-              className="h-[18px] w-[18px] shrink-0 text-ink-muted"
+              className="shrink-0 text-ink-muted"
             />
             <div className="review-file-name">
               <strong>
@@ -198,6 +228,7 @@ export default function PaperSelector({
                 {summary}
               </span>
             </div>
+            {pdfMethod && <Tag>{pdfMethod}</Tag>}
             <Button
               size="sm"
               variant="quiet"
@@ -212,82 +243,40 @@ export default function PaperSelector({
               onClick={clearSelection}
               disabled={disabled}
             >
-              <Icon name="close" className="h-3.5 w-3.5" />
+              <Icon name="close" />
             </IconButton>
-          </div>
+          </Well>
           {selection && selection.paths.length > 1 && (
-            <details className="review-selected-files">
-              <summary>Selected files</summary>
-              <ul>
+            <Fold variant="quiet" title="Selected files" className="mt-2">
+              <ul className="text-ui-meta text-ink-muted">
                 {selection.paths.map((path) => (
                   <li key={path} className="break-all">
                     {path}
                   </li>
                 ))}
               </ul>
-            </details>
+            </Fold>
           )}
           {selection?.selectionKind === "folder" && (
-            <div className="review-input-options">
-              <button
-                type="button"
-                ref={optionsRef}
+            <div className="mt-2 flex justify-end">
+              <Select
+                size="sm"
+                label="Folder contents"
+                align="end"
+                value={selection.interpretation}
                 disabled={disabled || picking}
-                aria-label="Input options"
-                aria-haspopup="menu"
-                aria-expanded={inputOptionsOpen}
-                onClick={() => setInputOptionsOpen(!inputOptionsOpen)}
-              >
-                {selection.interpretation === "latex_project"
-                  ? "LaTeX project"
-                  : selection.interpretation === "source_tree"
-                    ? "Source folder"
-                    : "Several documents"}
-                <Icon name="chevron-down" className="h-3.5 w-3.5" />
-              </button>
-              <Menu
-                open={inputOptionsOpen && !disabled && !picking}
-                onClose={() => setInputOptionsOpen(false)}
-                anchorRef={optionsRef}
-                label="Input options"
-              >
-                {[
-                  [
-                    "latex_project",
-                    "One LaTeX document",
-                    "Finds the main TeX file and reads its local includes.",
-                  ],
-                  [
-                    "source_tree",
-                    "Browsable source folder",
-                    "Reviewers can browse and read files in this folder.",
-                  ],
-                  [
-                    "batch",
-                    "Several documents",
-                    "Each supported document directly inside the folder gets its own review.",
-                  ],
-                ].map(([mode, label, description]) => (
-                  <MenuItem
-                    key={mode}
-                    description={description}
-                    checked={selection.interpretation === mode}
-                    onSelect={() =>
-                      setInterpretation(mode as InputInterpretation)
-                    }
-                  >
-                    {label}
-                  </MenuItem>
-                ))}
-              </Menu>
+                options={FOLDER_KINDS}
+                onChange={setInterpretation}
+              />
             </div>
           )}
         </div>
       ) : (
-        <div className="review-drop">
+        <Well className="review-drop">
           <Icon
+            size="lg"
             name={inputMode === "folder" ? "folder" : "file"}
-            className="h-[18px] w-[18px] shrink-0 text-ink-muted"
+            className="shrink-0 text-ink-muted"
           />
           <div className="review-drop-copy">
             <strong>
@@ -319,13 +308,17 @@ export default function PaperSelector({
               Choose folder…
             </Button>
           </div>
-        </div>
+        </Well>
       )}
       {pickerError && (
-        <p role="alert" className="mt-1.5 text-xs text-danger">
+        <Notice
+          variant="inline"
+          tone="error"
+          role="alert"
+          className="mt-2 break-words"
+        >
           {pickerError}
-          <ReportIssueLink />
-        </p>
+        </Notice>
       )}
     </div>
   );

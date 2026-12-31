@@ -28,6 +28,11 @@ export interface UsageEstimate {
   exceedsCallLimit: boolean;
 }
 
+/** Tokens in an estimate, to whole thousands: 45_678 → "46k", since a tenth
+ * would claim more than an estimate knows. An automation's limits and the
+ * dashboard's Usage round the same way. What a call or a review used keeps its
+ * tenth on purpose, with `fmtTokens` in consolePresentation.ts; keep the two
+ * apart. */
 export function formatTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}k`;

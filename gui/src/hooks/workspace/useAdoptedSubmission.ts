@@ -27,15 +27,15 @@ export function busyMessage(
   if (turn.automated)
     return `Message not sent: an automation is running in ${where}. Send it when that finishes, or open Automations to stop it.`;
   return here
-    ? "Message not sent: a response is still running in this conversation. Send it when that response finishes."
-    : `Message not sent: a response is still running in ${where}. Send it when that response finishes, or open that conversation to stop it.`;
+    ? "Message not sent: an answer is still running in this conversation. Send it when that answer finishes."
+    : `Message not sent: an answer is still running in ${where}. Send it when that answer finishes, or open that conversation to stop it.`;
 }
 
 /** Reads of the saved draft to try before leaving the composer locked. */
 const DRAFT_RELOAD_ATTEMPTS = 3;
 /** Shown when a send ended without a turn and its saved draft can't be read. */
 const DRAFT_UNAVAILABLE =
-  "Could not reload this conversation. Your draft is saved. Reopen the conversation to send it.";
+  "Couldn’t reload this conversation. Your draft is saved. Reopen the conversation to send it.";
 
 /** A send that failed after its page closed, in the words its sender would have seen. */
 function adoptedFailureMessage(failure: { code: string; message: string }) {

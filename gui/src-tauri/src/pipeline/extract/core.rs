@@ -145,14 +145,30 @@ fn declared_input_encoding(source: &str) -> Option<String> {
     declared
 }
 
-/// Text for a LaTeX file that is not valid UTF-8, with the quality note that
-/// says how it was read. A file that declares UTF-8 keeps its intact
-/// characters; anything else is read as Windows-1252, the usual legacy default.
-fn decode_legacy_latex(bytes: &[u8], path: &Path) -> (String, String) {
-    let name = path
-        .file_name()
+fn file_label(path: &Path) -> String {
+    path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| crate::external_path::display_path(path));
+        .unwrap_or_else(|| crate::external_path::display_path(path))
+}
+
+fn legacy_encoding_note(path: &Path) -> String {
+    format!(
+        "{} is not UTF-8, so it was read as Windows-1252. Check accented characters and symbols against the source.",
+        file_label(path)
+    )
+}
+
+/// Text for a file that is not valid UTF-8, and the quality note that says
+/// how it was read. Scripts and notes do not declare their encoding, so they
+/// are read as Windows-1252, the usual legacy default.
+pub(super) fn decode_legacy_text(bytes: &[u8], path: &Path) -> (String, String) {
+    (decode_windows_1252(bytes), legacy_encoding_note(path))
+}
+
+/// The same for a LaTeX file, which can declare its encoding. One that
+/// declares UTF-8 keeps its intact characters.
+fn decode_legacy_latex(bytes: &[u8], path: &Path) -> (String, String) {
+    let name = file_label(path);
     let windows_1252 = decode_windows_1252(bytes);
     match declared_input_encoding(&windows_1252).as_deref() {
         Some("utf8" | "utf8x" | "utf-8") => (
@@ -161,12 +177,9 @@ fn decode_legacy_latex(bytes: &[u8], path: &Path) -> (String, String) {
                 "{name} declares UTF-8 but contains invalid bytes; the characters they stood for were replaced."
             ),
         ),
-        Some("latin1" | "latin9" | "ansinew" | "cp1252" | "ascii") | None => (
-            windows_1252,
-            format!(
-                "{name} is not UTF-8, so it was read as Windows-1252. Check accented characters and symbols against the source."
-            ),
-        ),
+        Some("latin1" | "latin9" | "ansinew" | "cp1252" | "ascii") | None => {
+            (windows_1252, legacy_encoding_note(path))
+        }
         Some(declared) => {
             let note = format!(
                 "{name} declares the {declared} encoding, which Pipeline cannot read, so it was read as Windows-1252. Accented characters and symbols may be wrong."

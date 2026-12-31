@@ -1,6 +1,6 @@
 //! The time, tokens and cost of a review, in figures and words.
 use super::capitalize;
-use crate::models::PipelineReport;
+use crate::models::{CallUsage, PipelineReport};
 use crate::settings::Settings;
 use std::time::Duration;
 
@@ -220,7 +220,13 @@ fn fmt_reported_activity(
 
 /// A per-step run summary table (time, model, tokens, estimated cost), or None
 /// when there is nothing worth showing (e.g. a legacy report with no metrics).
-pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -> Option<String> {
+/// `run_usage` replaces the sum of the rows as the total when the run recorded
+/// any: it is the total the app shows.
+pub(super) fn render_run_summary(
+    report: &PipelineReport,
+    settings: &Settings,
+    run_usage: Option<&CallUsage>,
+) -> Option<String> {
     let outputs = report.usage_rows();
     let has_metrics = outputs.iter().any(|o| {
         o.duration_secs > 0
@@ -354,6 +360,15 @@ pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -
         ));
     }
 
+    let run_usage = run_usage.filter(|usage| usage.input_tokens > 0 || usage.output_tokens > 0);
+    if let Some(usage) = run_usage {
+        total_in = usage.input_tokens;
+        total_out = usage.output_tokens;
+        total_cached = usage.cached_input_tokens;
+        total_cache_write = usage.cache_write_input_tokens;
+        total_model_round_trips = usage.model_round_trips;
+        total_tool_calls = usage.tool_calls;
+    }
     let total_tokens = fmt_token_usage(total_in, total_out, total_cached, total_cache_write);
     let total_activity = fmt_reported_activity(total_model_round_trips, total_tool_calls);
     let total_cost_cell = if any_cost {
@@ -405,11 +420,15 @@ pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -
              tiers, cache storage, and separately priced tools or search._\n\n",
         );
     }
-    md.push_str(
+    md.push_str(if run_usage.is_some() {
+        "_The token total is for the whole run: it includes reading and planning, which have no \
+         row here, and leaves out steps reused from an earlier review. The cost covers the \
+         listed steps._\n\n"
+    } else {
         "_This table prices saved report-producing calls that retain per-model metadata. \
          Run-wide Console and History totals can additionally include preprocessing or \
-         terminally failed work that has no saved per-model row._\n\n",
-    );
+         terminally failed work that has no saved per-model row._\n\n"
+    });
     let mut provenance = Vec::new();
     for output in outputs.iter() {
         if output.calls.is_empty() {

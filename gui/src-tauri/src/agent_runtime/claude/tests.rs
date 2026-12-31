@@ -206,8 +206,41 @@ fn subscription_calls_wait_for_the_plan_notice_and_console_billing_does_not() {
     let error = plan_notice_confirmed(AuthMode::Subscription, 0).unwrap_err();
     // The authentication marker keeps the refusal out of retries and backups.
     assert!(error.starts_with("[claude-auth]"));
-    assert!(error.contains("Settings → Models → Anthropic"));
+    assert!(error.contains("Settings → Models → Claude"));
     assert!(plan_notice_confirmed(AuthMode::Subscription, PLAN_NOTICE).is_ok());
     assert!(plan_notice_confirmed(AuthMode::Subscription, PLAN_NOTICE + 1).is_ok());
     assert!(plan_notice_confirmed(AuthMode::Api, 0).is_ok());
+}
+
+#[test]
+fn a_refusal_shown_to_a_researcher_has_no_marker() {
+    let shown = readable(PLAN_NOTICE_ERROR);
+    assert!(shown.starts_with("Confirm the Claude plan notice"));
+    // A conversation offers the notice beside this refusal, which it knows by
+    // this sentence. Read when the test runs, so moving it breaks only this test.
+    let client = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../src/lib/claudePlanNotice.ts"
+    ))
+    .unwrap();
+    let sentence = &shown[..=shown.find('.').unwrap()];
+    assert!(client.contains(&format!("\"{sentence}\"")), "{sentence}");
+
+    assert_eq!(
+        readable(&format!(
+            "Install Claude Code first. {}",
+            AuthMode::Api.error()
+        )),
+        format!(
+            "Install Claude Code first. {}",
+            AuthMode::Api.error().trim_start_matches("[claude-auth] ")
+        )
+    );
+    assert_eq!(
+        readable(&format!(
+            "{AUTH_PROBE_ERROR} Authentication check timed out"
+        )),
+        "Authentication check timed out"
+    );
+    assert_eq!(readable("[1] The disk is full"), "[1] The disk is full");
 }

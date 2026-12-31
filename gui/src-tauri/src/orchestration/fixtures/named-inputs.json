@@ -1,0 +1,590 @@
+[
+  {
+    "name": "A prompt reads a name",
+    "steps": [
+      {
+        "id": "ask",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Summarise new work on {{input:topic}}"
+      }
+    ],
+    "required": ["topic"],
+    "mentioned": ["topic"]
+  },
+  {
+    "name": "A prompt reads part of a name",
+    "steps": [
+      {
+        "id": "ask",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Explain {{input:event#/summary}} for {{input:topic}}"
+      }
+    ],
+    "required": ["event", "topic"],
+    "mentioned": ["event", "topic"]
+  },
+  {
+    "name": "A step saves a name",
+    "steps": [
+      {
+        "id": "save",
+        "label": "Save",
+        "kind": "snapshot",
+        "input": { "kind": "input", "key": "paper" },
+        "filename": "paper.md"
+      }
+    ],
+    "required": ["paper"],
+    "mentioned": ["paper"]
+  },
+  {
+    "name": "A name is tested, then read outside the test",
+    "steps": [
+      {
+        "id": "maybe",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "exists",
+          "value": { "kind": "input", "key": "paper" }
+        },
+        "thenSteps": [
+          { "id": "wait", "label": "Wait", "kind": "delay", "seconds": 60 }
+        ]
+      },
+      {
+        "id": "ask",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Read {{input:paper}}"
+      }
+    ],
+    "required": ["paper"],
+    "mentioned": ["paper"]
+  },
+  {
+    "name": "A name is read only under its own test",
+    "steps": [
+      {
+        "id": "maybe",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "exists",
+          "value": { "kind": "input", "key": "extra" }
+        },
+        "thenSteps": [
+          {
+            "id": "send",
+            "label": "Deliver",
+            "kind": "deliver",
+            "input": { "kind": "input", "key": "extra" }
+          }
+        ]
+      }
+    ],
+    "required": [],
+    "mentioned": ["extra"]
+  },
+  {
+    "name": "A name is read where its test failed",
+    "steps": [
+      {
+        "id": "maybe",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "exists",
+          "value": { "kind": "input", "key": "paper" }
+        },
+        "thenSteps": [
+          { "id": "wait", "label": "Wait", "kind": "delay", "seconds": 60 }
+        ],
+        "elseSteps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Read {{input:paper}}"
+          }
+        ]
+      }
+    ],
+    "required": ["paper"],
+    "mentioned": ["paper"]
+  },
+  {
+    "name": "A name is read where a negated test failed",
+    "steps": [
+      {
+        "id": "maybe",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "not",
+          "condition": {
+            "op": "exists",
+            "value": { "kind": "input", "key": "paper" }
+          }
+        },
+        "thenSteps": [],
+        "elseSteps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Read {{input:paper}}"
+          }
+        ]
+      }
+    ],
+    "required": [],
+    "mentioned": ["paper"]
+  },
+  {
+    "name": "A fallback needs none of its names",
+    "steps": [
+      {
+        "id": "send",
+        "label": "Deliver",
+        "kind": "deliver",
+        "input": {
+          "kind": "firstAvailable",
+          "values": [
+            { "kind": "input", "key": "paper" },
+            { "kind": "literal", "value": "draft" }
+          ]
+        }
+      }
+    ],
+    "required": [],
+    "mentioned": ["paper"]
+  },
+  {
+    "name": "A fallback inside a fallback needs none of its names",
+    "steps": [
+      {
+        "id": "review",
+        "label": "Review",
+        "kind": "review",
+        "profileId": "auto",
+        "interpretation": "document",
+        "input": {
+          "kind": "firstAvailable",
+          "values": [
+            {
+              "kind": "firstAvailable",
+              "values": [{ "kind": "input", "key": "revised" }]
+            },
+            { "kind": "input", "key": "paper" },
+            { "kind": "literal", "value": { "path": "paper.md" } }
+          ]
+        }
+      }
+    ],
+    "required": [],
+    "mentioned": ["paper", "revised"]
+  },
+  {
+    "name": "A fallback in one step leaves another step's read required",
+    "steps": [
+      {
+        "id": "send",
+        "label": "Deliver",
+        "kind": "deliver",
+        "input": {
+          "kind": "firstAvailable",
+          "values": [
+            { "kind": "input", "key": "paper" },
+            { "kind": "literal", "value": "draft" }
+          ]
+        }
+      },
+      {
+        "id": "ask",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Read {{input:paper}}"
+      }
+    ],
+    "required": ["paper"],
+    "mentioned": ["paper"]
+  },
+  {
+    "name": "A test of a fallback supplies no name",
+    "steps": [
+      {
+        "id": "maybe",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "exists",
+          "value": {
+            "kind": "firstAvailable",
+            "values": [
+              { "kind": "input", "key": "paper" },
+              { "kind": "input", "key": "draft" }
+            ]
+          }
+        },
+        "thenSteps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Read {{input:paper}}"
+          }
+        ]
+      }
+    ],
+    "required": ["paper"],
+    "mentioned": ["draft", "paper"]
+  },
+  {
+    "name": "Either of two tests supplies neither name",
+    "steps": [
+      {
+        "id": "either",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "any",
+          "conditions": [
+            { "op": "exists", "value": { "kind": "input", "key": "paper" } },
+            { "op": "exists", "value": { "kind": "input", "key": "other" } }
+          ]
+        },
+        "thenSteps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Read {{input:paper}}"
+          }
+        ]
+      }
+    ],
+    "required": ["paper"],
+    "mentioned": ["other", "paper"]
+  },
+  {
+    "name": "Both of two tests supply both names",
+    "steps": [
+      {
+        "id": "both",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "all",
+          "conditions": [
+            { "op": "exists", "value": { "kind": "input", "key": "paper" } },
+            { "op": "exists", "value": { "kind": "input", "key": "notes" } }
+          ]
+        },
+        "thenSteps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Read {{input:paper}} with {{input:notes}}"
+          }
+        ]
+      }
+    ],
+    "required": [],
+    "mentioned": ["notes", "paper"]
+  },
+  {
+    "name": "A comparison reads its name",
+    "steps": [
+      {
+        "id": "mode",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "equals",
+          "left": { "kind": "input", "key": "mode" },
+          "right": "full"
+        },
+        "thenSteps": [
+          { "id": "wait", "label": "Wait", "kind": "delay", "seconds": 60 }
+        ]
+      }
+    ],
+    "required": ["mode"],
+    "mentioned": ["mode"]
+  },
+  {
+    "name": "A comparison beside a test of the same name",
+    "steps": [
+      {
+        "id": "mode",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "all",
+          "conditions": [
+            { "op": "exists", "value": { "kind": "input", "key": "mode" } },
+            {
+              "op": "equals",
+              "left": { "kind": "input", "key": "mode" },
+              "right": "full"
+            }
+          ]
+        },
+        "thenSteps": [
+          { "id": "wait", "label": "Wait", "kind": "delay", "seconds": 60 }
+        ]
+      }
+    ],
+    "required": [],
+    "mentioned": ["mode"]
+  },
+  {
+    "name": "A comparison beside a negated test of the same name",
+    "steps": [
+      {
+        "id": "mode",
+        "label": "Only if",
+        "kind": "if",
+        "condition": {
+          "op": "any",
+          "conditions": [
+            {
+              "op": "not",
+              "condition": {
+                "op": "exists",
+                "value": { "kind": "input", "key": "mode" }
+              }
+            },
+            {
+              "op": "equals",
+              "left": { "kind": "input", "key": "mode" },
+              "right": "full"
+            }
+          ]
+        },
+        "thenSteps": [
+          { "id": "wait", "label": "Wait", "kind": "delay", "seconds": 60 }
+        ]
+      }
+    ],
+    "required": [],
+    "mentioned": ["mode"]
+  },
+  {
+    "name": "A loop gives its steps item and index",
+    "steps": [
+      {
+        "id": "each",
+        "label": "For each",
+        "kind": "forEach",
+        "input": { "kind": "input", "key": "papers" },
+        "maxItems": 8,
+        "steps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Read {{input:item}}, number {{input:index}}"
+          }
+        ]
+      }
+    ],
+    "required": ["papers"],
+    "mentioned": ["papers"]
+  },
+  {
+    "name": "Item and index outside a loop are named inputs",
+    "steps": [
+      {
+        "id": "send",
+        "label": "Deliver",
+        "kind": "deliver",
+        "input": { "kind": "input", "key": "item" }
+      },
+      {
+        "id": "ask",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Number {{input:index}}"
+      }
+    ],
+    "required": ["index", "item"],
+    "mentioned": ["index", "item"]
+  },
+  {
+    "name": "A test inside a loop does not reach the steps after it",
+    "steps": [
+      {
+        "id": "each",
+        "label": "For each",
+        "kind": "forEach",
+        "input": { "kind": "input", "key": "papers" },
+        "maxItems": 8,
+        "steps": [
+          {
+            "id": "maybe",
+            "label": "Only if",
+            "kind": "if",
+            "condition": {
+              "op": "exists",
+              "value": { "kind": "input", "key": "note" }
+            },
+            "thenSteps": [
+              {
+                "id": "inside",
+                "label": "Ask",
+                "kind": "workspace",
+                "prompt": "Read {{input:item}} with {{input:note}}"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "after",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Summarise with {{input:note}}"
+      }
+    ],
+    "required": ["note", "papers"],
+    "mentioned": ["note", "papers"]
+  },
+  {
+    "name": "Repeat while a name exists",
+    "steps": [
+      {
+        "id": "loop",
+        "label": "Repeat while",
+        "kind": "while",
+        "maxIterations": 3,
+        "condition": {
+          "op": "exists",
+          "value": { "kind": "input", "key": "more" }
+        },
+        "steps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Continue with {{input:more}}"
+          }
+        ]
+      }
+    ],
+    "required": [],
+    "mentioned": ["more"]
+  },
+  {
+    "name": "Repeat until a name exists",
+    "steps": [
+      {
+        "id": "loop",
+        "label": "Repeat until",
+        "kind": "repeat",
+        "maxIterations": 3,
+        "until": {
+          "op": "exists",
+          "value": { "kind": "input", "key": "stop" }
+        },
+        "steps": [
+          {
+            "id": "ask",
+            "label": "Ask",
+            "kind": "workspace",
+            "prompt": "Continue unless {{input:stop}}"
+          }
+        ]
+      }
+    ],
+    "required": ["stop"],
+    "mentioned": ["stop"]
+  },
+  {
+    "name": "Side by side branches and a group",
+    "steps": [
+      {
+        "id": "side",
+        "label": "Side by side",
+        "kind": "parallel",
+        "branches": [
+          [
+            {
+              "id": "first",
+              "label": "Ask",
+              "kind": "workspace",
+              "prompt": "Read {{input:paper}}"
+            }
+          ],
+          [
+            {
+              "id": "maybe",
+              "label": "Only if",
+              "kind": "if",
+              "condition": {
+                "op": "exists",
+                "value": { "kind": "input", "key": "notes" }
+              },
+              "thenSteps": [
+                {
+                  "id": "send",
+                  "label": "Deliver",
+                  "kind": "deliver",
+                  "input": { "kind": "input", "key": "notes" }
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      {
+        "id": "group",
+        "label": "Group",
+        "kind": "chain",
+        "chain": {
+          "schemaVersion": 1,
+          "name": "Group",
+          "description": "",
+          "limits": {
+            "maxActions": 64,
+            "deadlineHours": 168,
+            "actionTimeoutSecs": 7200
+          },
+          "steps": [
+            {
+              "id": "second",
+              "label": "Ask",
+              "kind": "workspace",
+              "prompt": "Compare with {{input:benchmark}}"
+            }
+          ]
+        }
+      }
+    ],
+    "required": ["benchmark", "paper"],
+    "mentioned": ["benchmark", "notes", "paper"]
+  },
+  {
+    "name": "A step that waits for an answer names no input",
+    "steps": [
+      {
+        "id": "answer",
+        "label": "Wait for me",
+        "kind": "input",
+        "prompt": "Ready?"
+      },
+      {
+        "id": "ask",
+        "label": "Ask",
+        "kind": "workspace",
+        "prompt": "Continue with {{output:answer}}"
+      }
+    ],
+    "required": [],
+    "mentioned": []
+  }
+]

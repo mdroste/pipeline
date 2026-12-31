@@ -57,6 +57,8 @@ export interface FileTable {
   start: number;
   pageSize: number;
   totalRows: number;
+  /** For a workbook: the sheet's columns, of which `columns` has the first. */
+  columnCount?: number;
   sheet: string | null;
   sheets: string[];
   /** Set for a streamed CSV or TSV file, where `totalRows` is the rows read so
@@ -64,8 +66,8 @@ export interface FileTable {
   preview?: TablePreview;
   /** Missing cells whose code says more than "missing", by row of this page. */
   missingCodes?: { row: number; column: number; code: string }[];
-  /** For a Stata file: column, then stored value or missing code, then the
-   * label the file gives it. Only values on this page are listed. */
+  /** Column, then stored value or missing code, then what the file shows for
+   * it: a Stata value label, or a date. Only values on this page are listed. */
   valueLabels?: Record<string, Record<string, string>>;
 }
 export interface DataVariable {
@@ -368,7 +370,7 @@ export function workspaceFileAdapter(scope: WorkspaceFileScope): FileAdapter {
   };
 }
 export const UNRETAINED_ARTIFACT =
-  "This file was not retained in the run's artifact manifest.";
+  "This file was not retained in the run’s artifact manifest.";
 function artifactMime(kind: string, path: string) {
   const suffix = path.split(".").pop()?.toLowerCase();
   return kind === "pdf"

@@ -76,7 +76,7 @@ pub struct DraftWorkflow {
 }
 
 fn recipe_run(store: &Store, ws: &str, id: &str) -> WorkbenchResult<RecipeRun> {
-    store.connection()?.query_row("SELECT id, workspace_id, session_id, recipe_snapshot_json, status, artifacts_json, checks_json, unresolved_issues_json, missing_evidence_json, started_at, completed_at FROM recipe_runs WHERE id=?1 AND workspace_id=?2", params![id, ws], recipe_run_from_row).optional().map_err(err)?.ok_or_else(|| WorkbenchError::invalid("Recipe run is not in this Workspace"))
+    store.connection()?.query_row("SELECT id, workspace_id, session_id, recipe_snapshot_json, status, artifacts_json, checks_json, unresolved_issues_json, missing_evidence_json, started_at, completed_at FROM recipe_runs WHERE id=?1 AND workspace_id=?2", params![id, ws], recipe_run_from_row).optional().map_err(err)?.ok_or_else(|| WorkbenchError::invalid("Guided task run is not in this Workspace"))
 }
 
 pub fn draft_workflow(
@@ -118,7 +118,7 @@ pub fn draft_workflow(
         let run = recipe_run(store, ws, run_id)?;
         if run.status != "completed" {
             unsupported.push(format!(
-                "Recipe run {run_id} is {}; only completed runs are drafted",
+                "Guided task run {run_id} is {}; only completed runs are drafted",
                 run.status
             ));
             continue;
@@ -131,7 +131,7 @@ pub fn draft_workflow(
             || !run.artifacts.is_empty()
         {
             unsupported.push(format!(
-                "Recipe '{}' relied on local execution; Workflow steps cannot run computations. Rerun the execution profile before launching and attach its outputs as a named input.",
+                "Guided task '{}' relied on local execution; Workflow steps cannot run computations. Rerun the saved command before launching and attach its outputs as a named input.",
                 run.recipe.name
             ));
         }

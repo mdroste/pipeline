@@ -32,7 +32,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 const coach = () =>
-  within(screen.getByRole("complementary", { name: "Review tutorial" }));
+  within(screen.getByRole("complementary", { name: "Example review" }));
 // Clicks the coach's forward button and checks which step it reached.
 async function advance(
   user: ReturnType<typeof userEvent.setup>,
@@ -108,21 +108,25 @@ it.each([false, true])(
     expect(
       within(preview).getByText("Check the event-study assumptions."),
     ).toBeVisible();
-    const models = within(preview).getByRole("region", {
-      name: "Models in this review",
-    });
+    // One model runs every step, so the table starts closed.
+    const models = within(preview)
+      .getByText("Models by step", {
+        selector: ".ui-fold-title",
+      })
+      .closest("details")!;
     // The details a real Paper Review shows before it reads the paper.
     expect(preview).toHaveTextContent(SAMPLE_DESIGN_NAME);
     expect(preview).not.toHaveTextContent("auto-paper-review");
     expect(preview).toHaveTextContent(
-      `Pipeline selects ${adaptiveAgentCountLabel(null)} subject and method specialists`,
+      `Subject and method specialists${adaptiveAgentCountLabel(null)} for each document`,
     );
     expect(models).toHaveTextContent("Planning the review");
     expect(models).toHaveTextContent("Subject and method specialists");
     expect(models).toHaveTextContent("Validate reviewer feedback");
     expect(models).toHaveTextContent("Produce final review");
-    expect(preview).not.toHaveTextContent(
-      /adaptive agents|check related comments|rank findings/i,
+    expect(preview).not.toHaveTextContent(/adaptive agents/i);
+    expect(models).not.toHaveTextContent(
+      /check related comments|rank findings/i,
     );
     for (const [, label] of EXAMPLE_ADAPTIVE_REVIEWERS)
       expect(models).not.toHaveTextContent(label);
@@ -225,7 +229,7 @@ it.each([false, true])(
     );
     await screen.findByRole("heading", { name: "Page 6" }, { timeout: 5000 });
     await advance(user, "Try it with your own paper", "Explore on your own");
-    expect(screen.getByText("Tutorial complete")).toBeVisible();
+    expect(screen.getByText(/^Example complete\./)).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /Findings/ }));
     expect(
       screen.getByRole("button", {
@@ -309,7 +313,7 @@ it("keeps off-target actions inert, supports Back, and resets the sample on repl
   await setupToPreview(user);
   await waitFor(() =>
     expect(
-      screen.getByRole("complementary", { name: "Review tutorial" }),
+      screen.getByRole("complementary", { name: "Example review" }),
     ).toHaveStyle({ left: "16px" }),
   );
   bounds.mockRestore();
@@ -326,7 +330,7 @@ it("keeps off-target actions inert, supports Back, and resets the sample on repl
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it("restores the user's mounted page, draft, and focus when the tutorial exits", async () => {
+it("restores the user’s mounted page, draft, and focus when the tutorial exits", async () => {
   const user = userEvent.setup();
   function Host() {
     const [open, setOpen] = useState(false);
@@ -442,7 +446,7 @@ it("keeps the source explanation in the bottom right when its spotlight fills th
           root={root}
           steps={[REVIEW_TUTORIAL_STEPS[TUTORIAL_STEP.sources]]}
           step={0}
-          label="Review tutorial"
+          label="Example review"
           icon="review"
           completionTitle="Complete"
           onNext={noop}
@@ -458,7 +462,7 @@ it("keeps the source explanation in the bottom right when its spotlight fills th
   try {
     const { container } = render(<SourceStep />);
     const guide = screen.getByRole("complementary", {
-      name: "Review tutorial",
+      name: "Example review",
     });
     const bottomRight = {
       left: `${window.innerWidth - 360 - 16}px`,

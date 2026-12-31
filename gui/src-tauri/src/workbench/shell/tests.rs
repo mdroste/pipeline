@@ -29,6 +29,20 @@ fn native_workload_waits_for_parent_start_signal() {
 }
 
 #[test]
+fn a_model_is_shown_commands_unless_this_system_is_known_to_refuse_them() {
+    let other = |name: &str| json!({ "name": name });
+    let listed = vec![other("project_read"), catalog(false), other("web_search")];
+    assert_eq!(shown_if(listed.clone(), || true), listed);
+    assert_eq!(
+        shown_if(listed.clone(), || false),
+        [other("project_read"), other("web_search")]
+    );
+    // A list without commands starts no trial of them.
+    let plain = vec![other("project_read")];
+    assert_eq!(shown_if(plain.clone(), || unreachable!()), plain);
+}
+
+#[test]
 fn domain_policy_is_checked_before_launch() {
     assert!(policy::domains(&[], true)
         .unwrap_err()

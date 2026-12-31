@@ -87,7 +87,7 @@ afterEach(() => {
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
 
-it("drops the tab of a first file that is missing, and offers no Back for a first file", async () => {
+it("drops the tab of a first file that is missing, and offers no previous file for a first one", async () => {
   const read = vi.fn(async (path: string) => {
     if (path === "gone.md")
       throw { message: "Missing file: gone.md", code: "file_missing" };
@@ -116,8 +116,9 @@ it("drops the tab of a first file that is missing, and offers no Back for a firs
     />,
   );
   await screen.findByLabelText("Source editor: a.py");
-  expect(screen.getByRole("tab", { name: "a.py" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "a.py" }));
+  expect(screen.getByRole("menuitem", { name: "Close all" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: /^Previous file/ })).toBeNull();
 });
 
 it("scrolls to a linked heading once, not again when focus returns to its pane", async () => {
@@ -209,7 +210,7 @@ it("keeps an unread tab whose draft is retained when its folder goes to the Tras
   render(<FileWorkspace adapter={adapter} paths={[]} />);
   await screen.findByLabelText("Source editor: main.tex");
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "notes" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash…" }));
   await waitFor(() => expect(adapter.trash).toHaveBeenCalledWith("notes"));
   expect(dialogs.confirmDialog.mock.calls[0][0]).toContain(
     "notes/a.tex has unsaved changes.",

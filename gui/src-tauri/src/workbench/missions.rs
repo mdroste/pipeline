@@ -270,7 +270,7 @@ pub fn roles(
         return Err(WorkbenchError::invalid("Checks and experiments run on the project folder, so they would not see edits in the investigation's review copy. Leave out the edits, or the checks and experiments."));
     }
     if policy.allow_edits && !may_edit {
-        return Err(WorkbenchError::invalid("To allow edits, choose a conversation with Allow edits on and File changes set to Review copy."));
+        return Err(WorkbenchError::invalid("To allow edits, choose a conversation with File changes allowed set to Yes and File changes set to Review copy."));
     }
     if policy.command_network && !h.command_network {
         return Err(WorkbenchError::invalid(

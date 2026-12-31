@@ -9,27 +9,7 @@ import {
   failureCause,
   turnFailureReason,
   turnFailures,
-  turnStateLabel,
-  turnTimeLabel,
 } from "./workspaceTurnLabels";
-
-it.each([
-  ["inProgress", null, "Working"],
-  ["completed", "2026-11-01T10:00:00Z", "Completed"],
-  ["interrupted", "2026-11-01T10:00:00Z", "Stopped"],
-  ["failed", "2026-11-01T10:00:00Z", "Failed"],
-  ["somethingNew", "2026-11-01T10:00:00Z", "Finished"],
-  ["somethingNew", null, "Working"],
-])("labels a %s turn", (state, terminalAt, label) => {
-  expect(turnStateLabel({ state, terminalAt })).toBe(label);
-});
-
-it("formats a stored time and keeps an unreadable one as stored", () => {
-  const stored = "2026-11-01T10:30:00Z";
-  expect(turnTimeLabel(stored)).not.toContain("T10:30");
-  expect(turnTimeLabel(stored)).toMatch(/2026/);
-  expect(turnTimeLabel("not a time")).toBe("not a time");
-});
 
 const turn = (over: Partial<ConversationTurn>): ConversationTurn => ({
   id: "turn",
@@ -55,7 +35,7 @@ const item = (id: string, text: string, turnId = "turn"): TranscriptItem => ({
 });
 
 describe("turnFailureReason", () => {
-  it("reads each runtime's saved shape", () => {
+  it("reads each runtime’s saved shape", () => {
     expect(
       turnFailureReason({
         message: "You have reached your usage limit.",
@@ -86,7 +66,7 @@ describe("turnFailures", () => {
     );
     expect(
       [...failures.afterItem].map(([id, failure]) => [id, failure.text]),
-    ).toEqual([["partial", "The response failed: Context window exceeded."]]);
+    ).toEqual([["partial", "The answer failed: Context window exceeded."]]);
     expect(failures.afterItem.get("partial")).toMatchObject({
       turnId: "turn",
       cause: "unknown",
@@ -107,7 +87,7 @@ describe("turnFailures", () => {
       [item("question", "Question")],
     );
     expect(failures.afterItem.get("question")).toEqual({
-      text: "The response ended early: The connection ended; this turn was not replayed.",
+      text: "The answer ended early: The connection ended; this turn was not replayed.",
       turnId: "turn",
       cause: "connection",
     });
@@ -122,7 +102,7 @@ describe("turnFailures", () => {
     const failed = turn({ error: reason });
     const items = [item("question", "Question"), saved];
     expect(turnFailures([failed], items).afterItem.get("question")).toEqual({
-      text: `The response failed: ${reason}`,
+      text: `The answer failed: ${reason}`,
       turnId: "turn",
       cause: "usageLimit",
     });
@@ -163,7 +143,7 @@ describe("turnFailures", () => {
         ],
         [],
       ).atEnd?.text,
-    ).toBe("The response failed: Newest.");
+    ).toBe("The answer failed: Newest.");
     expect(
       turnFailures(
         [turn({ id: "paged-out", error: "Older" })],
@@ -175,7 +155,7 @@ describe("turnFailures", () => {
 
 describe("failureCause", () => {
   it.each([
-    ["You've hit your usage limit. Try again at 3:04 PM.", "usageLimit"],
+    ["You’ve hit your usage limit. Try again at 3:04 PM.", "usageLimit"],
     ["Rate limit reached for requests", "usageLimit"],
     [
       "Your access token could not be refreshed. Please sign in again.",

@@ -271,7 +271,7 @@ it("shows severity and evidence in the report of any workflow, whatever its step
   const finding = (
     await screen.findByRole("heading", { name: "The agreement is not signed" })
   ).closest<HTMLElement>(".reader-finding")!;
-  expect(finding).toHaveTextContent("Finding 1 of 2");
+  expect(finding).toHaveTextContent("Finding 1");
   expect(within(finding).getByText("High")).toBeVisible();
   await user.click(within(finding).getByRole("button", { name: "Evidence 1" }));
   expect(
@@ -290,7 +290,7 @@ it("attaches findings that a report with its own sections prints", async () => {
   expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
     "Coverage",
     "Findings",
-    "#1The agreement is not signedHigh",
+    "#1The agreement is not signed",
     "#2Another title",
   ]);
   // The report opens above its findings, so none is current yet.
@@ -327,7 +327,7 @@ it("lists findings by importance with their category as a label", async () => {
   const finding = title.closest<HTMLElement>(".reader-finding")!;
   // The label says it once: what the report prints is not repeated as text.
   expect(finding).toHaveTextContent(
-    /^Finding 2 of 3MediumConsistencyThe second wave is missing$/,
+    /^Finding 2MediumConsistencyThe second wave is missing$/,
   );
   const nav = within(
     screen.getByRole("navigation", { name: "Table of contents" }),
@@ -367,10 +367,12 @@ it("shows deferred checks even without an index of reviewer comments", async () 
   expect(within(panel).queryByText("See footnote 2")).toBeNull();
 });
 
-it("shows a specialist's final merge target and both stages of omissions in Details", async () => {
+it("shows a specialist’s final merge target and both stages of omissions in Details", async () => {
   const user = setup();
   await user.click(await screen.findByRole("tab", { name: "Details" }));
-  await user.click(await screen.findByText(/Reviewer comments/));
+  await user.click(
+    await screen.findByText("Reviewer comments", { selector: "summary > *" }),
+  );
   expect(screen.getByText("Merged into #3")).toBeVisible();
   await user.click(screen.getByLabelText(/Show only comments outside/));
   expect(screen.queryByText("Specialist objection")).toBeNull();

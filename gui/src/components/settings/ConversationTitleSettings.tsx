@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import type { TitlePreferences } from "../../lib/workbench/sessionTypes";
 import type { WorkspaceModelCatalog } from "../../lib/workbench/runtimeTypes";
 import { SaveFeedback, useSettingsOperation } from "./SaveState";
+import SettingRow from "../../ui/SettingRow";
+import ThinkingSelect from "../ThinkingSelect";
 import Skeleton from "../../ui/Skeleton";
-import { Field, SectionHeader, SettingSelect, Toggle } from "./controls";
+import { SectionHeader, SettingSelect, Toggle } from "./controls";
 const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh"];
 export default function ConversationTitleSettings() {
   const [titles, setTitles] = useState<TitlePreferences | null>(null);
@@ -61,9 +63,7 @@ export default function ConversationTitleSettings() {
           }
         } catch (e) {
           if (request === sequence.current)
-            setTitlesError(
-              `Couldn’t save conversation titles: ${workbenchErrorMessage(e)}`,
-            );
+            setTitlesError(couldnt("save conversation titles", e));
         } finally {
           if (request === sequence.current) setSaving(false);
         }
@@ -74,61 +74,54 @@ export default function ConversationTitleSettings() {
     <div id="conversation-titles" tabIndex={-1} className="settings-anchor">
       <SectionHeader
         title="Conversation titles"
-        description="Titles are generated after the first reply using one extra model call. These settings apply to ChatGPT; Claude Code uses the cheapest Claude model."
+        description="Uses one extra model call. These settings apply to ChatGPT."
       />
       {titles ? (
         <>
           <Toggle
             label="Name new conversations automatically"
-            description="Rename or regenerate a title from the conversation list at any time."
             checked={titles.enabled}
             onChange={(enabled) => saveTitles({ ...titles, enabled })}
           />
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Model">
-              <SettingSelect
-                label="Title model"
-                value={titles.model ?? ""}
-                disabled={!titles.enabled}
-                onChange={(model) =>
-                  saveTitles({ ...titles, model: model || null, effort: null })
-                }
-                options={[
-                  { value: "", label: "Cheapest available" },
-                  ...models.map((model) => ({
-                    value: model.model,
-                    label: model.displayName,
-                  })),
-                  ...(titles.model &&
-                  !models.some((model) => model.model === titles.model)
-                    ? [
-                        {
-                          value: titles.model,
-                          label: `${titles.model} (saved, not available)`,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            </Field>
-            <Field label="Thinking level">
-              <SettingSelect
-                label="Title thinking level"
-                value={titles.effort ?? ""}
-                disabled={!titles.enabled}
-                onChange={(effort) =>
-                  saveTitles({ ...titles, effort: effort || null })
-                }
-                options={[
-                  { value: "", label: "Lowest available" },
-                  ...titleEffortOptions(catalog, titles).map((effort) => ({
-                    value: effort,
-                    label: effort,
-                  })),
-                ]}
-              />
-            </Field>
-          </div>
+          <SettingRow label="Model">
+            <SettingSelect
+              label="Title model"
+              value={titles.model ?? ""}
+              disabled={!titles.enabled}
+              onChange={(model) =>
+                saveTitles({ ...titles, model: model || null, effort: null })
+              }
+              options={[
+                { value: "", label: "Cheapest available" },
+                ...models.map((model) => ({
+                  value: model.model,
+                  label: model.displayName,
+                })),
+                ...(titles.model &&
+                !models.some((model) => model.model === titles.model)
+                  ? [
+                      {
+                        value: titles.model,
+                        label: `${titles.model} (saved, not available)`,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </SettingRow>
+          <SettingRow label="Thinking">
+            <ThinkingSelect
+              label="Title thinking"
+              className="w-full"
+              value={titles.effort ?? ""}
+              disabled={!titles.enabled}
+              onChange={(effort) =>
+                saveTitles({ ...titles, effort: effort || null })
+              }
+              levels={titleEffortOptions(catalog, titles)}
+              unset={{ label: "Lowest available" }}
+            />
+          </SettingRow>
           {models.length === 0 && (
             <p className="settings-row-description mt-2">
               Sign in to ChatGPT to choose a model.

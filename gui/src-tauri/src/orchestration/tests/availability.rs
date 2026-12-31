@@ -60,6 +60,36 @@ fn missing_or_null_text_is_never_sent_as_an_empty_paper() {
 }
 
 #[test]
+fn a_paper_too_long_to_revise_is_explained_without_its_reference() {
+    let revise = |review: Value| {
+        render_prompt(
+            "Revise {{output:review#/paperText}}",
+            &json!({ "review": review }),
+            &json!({}),
+        )
+        .unwrap_err()
+    };
+    let told = revise(json!({"paperText":null,"revisionTextAvailable":false}));
+    assert!(told.contains("20,000 words"), "{told}");
+    assert!(told.contains("the file in the conversation's folder"));
+    assert!(!told.contains("{{"), "{told}");
+    // A result without the field came from an earlier version.
+    assert!(revise(json!({"paperText":null})).contains("{{output:review#/paperText}}"));
+}
+
+#[test]
+fn a_prompt_over_its_limit_is_explained_in_words() {
+    let report = "a".repeat(200 * 1024);
+    let error = render_prompt(
+        "{{output:review#/report}}{{output:review#/report}}",
+        &json!({"review":{"report":report}}),
+        &json!({}),
+    )
+    .unwrap_err();
+    assert!(error.contains("about 40,000 words"), "{error}");
+}
+
+#[test]
 fn output_availability_rejects_cross_branch_self_and_forward_bindings() {
     let consumer = step(
         "consumer",
@@ -371,6 +401,6 @@ fn expansion_stops_at_the_first_excess_byte_including_json_and_unicode() {
     assert!(render("{{input:b}}").is_err());
     assert!(render(&("{{input:a}}".repeat(512) + "{{input:missing}}"))
         .unwrap_err()
-        .contains("256 KiB"));
+        .contains("256 KB"));
     assert_eq!(render("{{input:literal}}").unwrap(), "{{input:a}}");
 }

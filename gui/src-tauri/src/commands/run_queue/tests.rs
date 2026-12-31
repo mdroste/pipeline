@@ -28,6 +28,7 @@ pub(super) fn finished(key: &str, at: u64, result: bool) -> Entry {
             plan: Vec::new(),
             stages: Vec::new(),
             pass_times: Default::default(),
+            usage: Default::default(),
             review_routing: None,
             paddle_paused: None,
             waiting: None,
@@ -41,6 +42,7 @@ pub(super) fn finished(key: &str, at: u64, result: bool) -> Entry {
             result_available: result,
             result_retained: result,
         },
+        set_up: SetUp::default(),
         launch: None,
         run: None,
         result: result.then(|| std::sync::Arc::new(Retained::new(serde_json::json!({})))),
@@ -56,6 +58,7 @@ fn the_waiting_list_names_queued_reviews_without_their_options_or_secrets() {
         entry.info.status = QueuedRunStatus::Queued;
         entry.info.input_path = "/papers/draft.pdf".into();
         entry.info.profile_name = "Paper Review".into();
+        entry.set_up = launch.set_up();
         entry.launch = Some(launch);
         entry
     };
@@ -77,14 +80,13 @@ fn the_waiting_list_names_queued_reviews_without_their_options_or_secrets() {
         options(),
         super::super::rerun::RerunPlan::fixture(),
     );
-    let mut running = finished("running", 1, false);
-    running.info.status = QueuedRunStatus::Running;
     let queue = Queue {
-        entries: vec![running, queued("new", review), queued("again", rerun)],
+        entries: vec![queued("new", review), queued("again", rerun)],
         ..Default::default()
     };
     let waiting = waiting_reviews(&queue);
-    assert_eq!(waiting.len(), 2, "a review that started is not waiting");
+    assert_eq!(waiting.len(), 2);
+    assert!(waiting.iter().all(|review| !review.started));
     assert_eq!(waiting[0].profile_id, "auto-paper-review");
     assert_eq!(waiting[0].input_interpretation.as_deref(), Some("document"));
     assert_eq!(waiting[0].run_id, None);
@@ -92,6 +94,50 @@ fn the_waiting_list_names_queued_reviews_without_their_options_or_secrets() {
     assert_eq!(waiting[1].run_id.as_deref(), Some("parent-run"));
     let json = serde_json::to_string(&waiting).unwrap();
     assert!(!json.contains(secret), "{json}");
+}
+
+/// Reading a document can take minutes, and nothing is in Review history yet.
+#[test]
+fn a_started_review_is_listed_until_it_has_a_folder_or_is_stopped() {
+    let setup = std::sync::Arc::new(ReviewSetup {
+        variables: Default::default(),
+        extra_inputs: Default::default(),
+        snapshot: fixture_snapshot("test"),
+    });
+    let paths = [
+        "/papers/saved.pdf".to_string(),
+        "/papers/stopped.pdf".into(),
+    ];
+    let mut queue = Queue {
+        entries: commands::batch_entries(&paths, setup),
+        ..Default::default()
+    };
+    let before = waiting_reviews(&queue);
+    let mut scopes = Vec::new();
+    for entry in &mut queue.entries {
+        let run = crate::run_scope::ActiveScope::begin(&entry.info.key);
+        scopes.push(run.scope().clone());
+        entry.info.status = QueuedRunStatus::Running;
+        entry.run = Some(run);
+        // The scheduler hands this to the worker.
+        entry.launch = None;
+    }
+    let reading = waiting_reviews(&queue);
+    assert_eq!(reading.len(), 2);
+    for (reading, before) in reading.iter().zip(before) {
+        assert!(reading.started);
+        // Everything needed to set it up again is still known.
+        let expected = waiting::WaitingReview {
+            started: true,
+            ..before
+        };
+        assert_eq!(*reading, expected);
+    }
+    assert!(owns(&queue, &scopes[0]));
+    assert!(!owns(&queue, &crate::run_scope::current()));
+    scopes[0].set_run_id(Some("0123456789abcdef_20261223-120000".into()));
+    scopes[1].request_cancel();
+    assert!(waiting_reviews(&queue).is_empty());
 }
 
 #[test]

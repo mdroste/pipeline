@@ -110,10 +110,10 @@ describe("PaperSelector", () => {
     expect(onPathChange).toHaveBeenCalledWith("/papers/latex-project");
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Input options" }));
+      .click(screen.getByRole("combobox", { name: "Folder contents" }));
     expect(
-      screen.getByRole("menuitemradio", { name: /^One LaTeX document/ }),
-    ).toHaveAttribute("aria-checked", "true");
+      screen.getByRole("option", { name: /^LaTeX project/ }),
+    ).toHaveAttribute("aria-selected", "true");
     expect(
       screen.queryByRole("option", { name: "Watch for new documents" }),
     ).not.toBeInTheDocument();
@@ -159,10 +159,9 @@ describe("PaperSelector", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Choose folder…" }));
-    await user.click(screen.getByRole("button", { name: "Input options" }));
-    await user.click(
-      screen.getByRole("menuitemradio", { name: /^Browsable source folder/ }),
-    );
+    const contents = screen.getByRole("combobox", { name: "Folder contents" });
+    await user.click(contents);
+    await user.click(screen.getByRole("option", { name: /^Source folder/ }));
 
     expect(onSelectionChange).toHaveBeenLastCalledWith({
       paths: ["/papers/project"],
@@ -182,7 +181,7 @@ describe("PaperSelector", () => {
 
     expect(onPathChange).not.toHaveBeenCalled();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't open the file picker. dialog plugin unavailable",
+      "Couldn’t open the file picker. dialog plugin unavailable",
     );
   });
 
@@ -341,9 +340,6 @@ describe("PaperSelector", () => {
       selectionKind: "file",
       interpretation: "document",
     });
-    expect(
-      screen.queryByRole("button", { name: "Input options" }),
-    ).not.toBeInTheDocument();
     expect(screen.queryByText(/One-item batch/)).not.toBeInTheDocument();
   });
 });

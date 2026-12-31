@@ -3,7 +3,7 @@
 // noticed: a blocker or an item they pinned, edits waiting for their decision,
 // the next step they saved, and their action items; then outputs that are out
 // of date, the work they left off, and what the project still lacks. A note
-// the assistant suggests waits under Needs attention, since it is something
+// the assistant suggests waits under Needs you, since it is something
 // to accept or decline rather than something to do. The card is a pointer to
 // existing work and actions; it starts nothing on its own.
 import type {
@@ -95,7 +95,7 @@ export function nextStep(
     return {
       title: "Attach the project folder",
       detail:
-        "Pipeline can then show the paper's outline, its tables and figures, and checks on the files.",
+        "Pipeline can then show the paper’s outline, its tables and figures, and checks on the files.",
       button: "Attach folder",
       run: { kind: "attach" },
     };

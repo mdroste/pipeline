@@ -194,6 +194,95 @@ fn one_unexportable_record_is_reported_and_everything_else_still_syncs() {
 }
 
 #[test]
+fn a_document_whose_name_has_a_colon_reaches_the_other_computer() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let source = folder.path().join("paper.md");
+    fs::write(&source, "The colon draft").unwrap();
+    // Set rather than saved under that name, which Windows refuses.
+    let place = |revision: &str, path: &str| {
+        a.store
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE paper_revisions SET entrypoint=?2 WHERE id=?1",
+                [revision, path],
+            )
+            .unwrap();
+    };
+    let colon = import(&a, &source, "manuscript", None);
+    place(&colon, "/tmp/x/Draft 12:30.pdf");
+    let windows = import(&a, &source, "appendix", None);
+    place(&windows, r"C:\Users\a\p.pdf");
+    let sent = a.run();
+    assert!(sent.pending.is_empty(), "{:?}", sent.pending);
+    let received = b.run();
+    assert!(received.pending.is_empty(), "{:?}", received.pending);
+    let name = |revision: &str| {
+        text(
+            &b,
+            &format!("SELECT entrypoint FROM paper_revisions WHERE id='{revision}'"),
+        )
+    };
+    assert_eq!(name(&colon), "Draft 12:30.pdf");
+    assert_eq!(name(&windows), "p.pdf");
+    assert!(read(&b, &colon).contains("colon draft"));
+    // Each computer keeps its own path, and neither has anything left to send.
+    assert_eq!(
+        text(
+            &a,
+            &format!("SELECT entrypoint FROM paper_revisions WHERE id='{colon}'")
+        ),
+        "/tmp/x/Draft 12:30.pdf"
+    );
+    for device in [&a, &b, &a] {
+        let again = device.run();
+        assert_eq!((again.received, again.published), (0, 0));
+        assert_eq!(again.conflict_count, 0);
+    }
+}
+
+#[test]
+fn a_document_version_that_cannot_sync_is_named_by_its_document() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    let source = folder.path().join("paper.md");
+    fs::write(&source, "Body").unwrap();
+    let revision = import(&a, &source, "manuscript", None);
+    a.sql("UPDATE paper_revisions SET entrypoint='/tmp/x/..'");
+    let pending = a.run().pending.join("\n");
+    assert!(
+        pending.contains("Document version · Main paper was not synced: "),
+        "{pending}"
+    );
+    assert!(!pending.contains(&revision), "{pending}");
+}
+
+#[test]
+fn a_received_document_name_never_points_at_a_place() {
+    let version = |entrypoint: &str| json!({"id":"r","paper_id":"p","input_kind":"pdf","entrypoint":entrypoint,"dependency_manifest_json":{},"content_hash":"h","text_reference":null,"compiled_artifact_id":null,"extraction_json":{},"capture_complete":1,"captured_at":"2026-12-01"});
+    for name in ["paper.pdf", "Draft 12:30.pdf", "a:b", "draft/main.tex"] {
+        records::validate("paper_revisions", "r", &version(name)).unwrap();
+    }
+    for place in [
+        "/Users/a/p.pdf",
+        r"C:\Users\a\p.pdf",
+        "c:/Users/a/p.pdf",
+        r"\\server\share\p.pdf",
+        "../p.pdf",
+        r"drafts\..\p.pdf",
+    ] {
+        assert!(
+            records::validate("paper_revisions", "r", &version(place)).is_err(),
+            "{place}"
+        );
+    }
+}
+
+#[test]
 fn a_missing_conversation_or_document_revision_waits_without_blocking_the_cycle() {
     let folder = tempfile::tempdir().unwrap();
     let a = Device::new(folder.path(), "A");

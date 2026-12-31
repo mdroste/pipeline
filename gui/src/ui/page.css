@@ -3,46 +3,33 @@
    Its colors are the role tokens in App.css (--ui-text, --ui-border, ...). */
 .ui-page {
   width: 100%;
-  max-width: 92.5rem;
+  max-width: var(--ui-page-width-index);
   min-height: 0;
   margin: 0 auto;
   padding: var(--ui-space-6) var(--ui-page-gutter) var(--ui-space-8);
   overflow: auto;
   color: var(--ui-text);
 }
-/* Index and setup pages share chrome. A workspace reserves space for its
-   reader/editor and owns scrolling inside its named panes. */
-.ui-page--index {
-  max-width: 92.5rem;
-}
-.ui-page--setup {
-  max-width: 80rem;
-}
 .ui-layout-workspace {
   --ui-workspace-gutter: var(--ui-space-4);
   --ui-workspace-top: var(--ui-space-6);
 }
-.ui-workspace-header {
-  flex-shrink: 0;
-  min-width: 0;
-  padding: var(--ui-workspace-top, var(--ui-space-6)) var(--ui-page-gutter);
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-}
-/* Page titles come in two sizes: --ui-text-page (24px) on index, setup and
-   workspace pages, and --ui-text-display (20px) for the compact variant
-   (PageHeader variant="compact", .ui-workspace-title--compact). */
-.ui-workspace-title {
+/* A page title is --ui-text-display (20px) everywhere, in PageHeader and in
+   the few titles it can't draw. The large form (24px) is for Home and for a
+   project's name on Overview. */
+.ui-workspace-title,
+.ui-page-header :is(h1, h2) {
   margin: 0;
-  font-size: var(--ui-text-page);
+  font-size: var(--ui-text-display);
   line-height: var(--ui-leading-tight);
   font-weight: var(--ui-weight-semibold);
-  letter-spacing: var(--ui-tracking-page);
+  letter-spacing: var(--ui-tracking-title);
   overflow-wrap: anywhere;
 }
-.ui-workspace-title--compact {
-  font-size: var(--ui-text-display);
-  letter-spacing: var(--ui-tracking-title);
+.ui-workspace-title--large,
+.ui-page-header--large :is(h1, h2) {
+  font-size: var(--ui-text-page);
+  letter-spacing: var(--ui-tracking-page);
 }
 .ui-location {
   display: flex;
@@ -65,14 +52,6 @@
 .ui-page-header > .ui-page-identity {
   flex: 1 1 280px;
   min-width: 0;
-}
-.ui-page-header :is(h1, h2) {
-  margin: 0;
-  font-size: var(--ui-text-page);
-  line-height: var(--ui-leading-tight);
-  font-weight: var(--ui-weight-semibold);
-  letter-spacing: var(--ui-tracking-page);
-  overflow-wrap: anywhere;
 }
 .ui-page-header .ui-page-description {
   margin: var(--ui-space-2) 0 0;
@@ -114,36 +93,6 @@
     0 0 0 1px var(--ui-border-strong),
     var(--ui-shadow-1);
 }
-.ui-page-button {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  padding: max(0.125rem, calc((var(--ui-control-height) - 1.25rem - 2px) / 2))
-    0.75rem;
-  line-height: 1.25rem;
-  font-weight: 500;
-  font-size: var(--ui-text-label);
-  background: transparent;
-  color: inherit;
-  transition: background 0.15s;
-}
-.ui-page-button:hover {
-  background: var(--ui-sunken);
-}
-.ui-page-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.ui-page-button.primary {
-  background: var(--ui-action);
-  color: var(--ui-on-action);
-  border-color: var(--ui-action);
-}
-.ui-page .ui-page-label {
-  padding: 0 var(--ui-space-3) var(--ui-space-1-5);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-  font-weight: var(--ui-weight-medium);
-}
 .ui-page-row {
   padding: var(--ui-row-padding) var(--ui-space-3);
   border-bottom: 1px solid var(--ui-border);
@@ -152,11 +101,148 @@
   font-size: var(--ui-text-body);
   font-weight: var(--ui-weight-semibold);
 }
-.ui-page-card {
+
+/* A flat list of work, as on Automations: ui/ListRow in a .ui-list, each
+   group in a .ui-list-group under a .ui-list-heading. A row stacks when its
+   list is narrow. ui/ListRow adds .ui-row, which draws the hover fill and the
+   current row. */
+.ui-list {
+  container: ui-list / inline-size;
   min-width: 0;
-  padding: var(--ui-space-6);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
+}
+.ui-list-group + .ui-list-group {
+  margin-top: var(--ui-space-2);
+}
+.ui-list-group > .ui-list-heading {
+  margin: 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: 0;
+}
+.ui-list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  width: 100%;
+  padding: var(--ui-space-2-5) var(--ui-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ui-border);
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-normal);
+  text-align: left;
+}
+.ui-list-row:has(> .ui-list-row-text [open]) {
+  align-items: flex-start;
+}
+.ui-list-row-text {
+  display: grid;
+  flex-grow: 1;
+  gap: var(--ui-space-0-5);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-list-row-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: var(--ui-weight-semibold);
+}
+/* Where the title alone is the button, it still opens the row from anywhere
+   on it. What else the row holds comes later and stays above. */
+.ui-list-row-title > button {
+  font-weight: inherit;
+  text-align: left;
+}
+.ui-list-row-title > button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.ui-list-row-line {
+  font-size: var(--ui-text-label);
+}
+.ui-list-row-end {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: var(--ui-space-1);
+  max-width: 42%;
+  text-align: right;
+}
+.ui-list-row-end .ui-status {
+  white-space: normal;
+}
+.ui-list-row-end time {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ui-list-row-more,
+.ui-list-row-actions {
+  position: relative;
+}
+.ui-list-row-more {
+  justify-self: start;
+}
+.ui-list-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+@container ui-list (max-width: 28rem) {
+  .ui-list-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ui-space-1-5);
+    padding-inline: var(--ui-space-2-5);
+  }
+  .ui-list-row-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-2);
+    max-width: none;
+    text-align: left;
+  }
+}
+
+/* Help, dates and other text that gives way to what it describes. */
+.ui-muted {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-relaxed);
+}
+
+/* A row of buttons under what they act on. */
+.ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: var(--ui-space-3) 0;
+}
+
+/* A list beside what one of its rows opens. The page takes .ui-page--split,
+   so the two stack when it is narrow and the list keeps to a few rows. */
+.ui-page--split {
+  container: ui-page / inline-size;
+}
+.ui-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.35fr);
+  gap: var(--ui-section-gap);
+}
+@container ui-page (max-width: 50rem) {
+  .ui-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-3);
+  }
+  .ui-split > .ui-list {
+    max-height: 8.5rem;
+    overflow: auto;
+  }
 }
 @media (max-width: 1050px) {
   .ui-layout-workspace {
@@ -171,9 +257,19 @@
   }
 }
 
-/* compact: a 20px title on one line with its description, for pages whose
-   content needs the height (Dashboard, a page with a pane workspace). The
-   action, such as a scope Select, sits on the title's line. */
+/* compact: the title on one line with its description, for pages that list
+   things. The action, such as a scope Select, sits on the title's line. */
+/* The title's first line sits level with the buttons beside it. */
+.ui-page-header:not(.ui-page-header--compact):has(> .ui-page-actions)
+  > .ui-page-identity {
+  padding-top: calc(
+    (
+        var(--ui-control-height) - var(--ui-text-display) *
+          var(--ui-leading-tight)
+      ) /
+      2
+  );
+}
 .ui-page-header--compact {
   align-items: center;
   margin-bottom: var(--ui-space-4);
@@ -184,12 +280,12 @@
   align-items: baseline;
   gap: var(--ui-space-1) var(--ui-space-4);
 }
-.ui-page-header--compact :is(h1, h2) {
-  font-size: var(--ui-text-display);
-  letter-spacing: var(--ui-tracking-title);
-}
 .ui-page-header--compact .ui-page-description {
   margin: 0;
+}
+.ui-page-header--compact .ui-page-context {
+  margin: 0;
+  min-width: 0;
 }
 .ui-page-button {
   min-height: var(--ui-control-height);
@@ -206,7 +302,7 @@
 .ui-page .ui-page-tabs[role="tablist"] button {
   min-height: var(--ui-control-height-sm);
   padding: 0 var(--ui-space-2-5);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .ui-page .ui-page-tabs[role="tablist"] button:hover {
   color: var(--ui-text);
@@ -255,6 +351,6 @@
   min-width: 0;
   margin: 0;
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   overflow-wrap: anywhere;
 }

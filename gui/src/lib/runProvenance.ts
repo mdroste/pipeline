@@ -457,19 +457,6 @@ export function formatRunDuration(seconds?: number | null): string {
     : "—";
 }
 
-export function formatRunDate(value?: string | null): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 function formatTokens(value: number): string {
   return count(value).toLocaleString();
 }

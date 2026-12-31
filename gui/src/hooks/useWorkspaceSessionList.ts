@@ -8,7 +8,7 @@ import {
   type SetStateAction,
 } from "react";
 import { conversationClient } from "../lib/workbench/conversationClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 import type {
   SessionCursor,
   SessionList,
@@ -53,9 +53,7 @@ export function useOlderSessions(
       );
     } catch (cause) {
       if (!stale())
-        reportError.current(
-          `Could not load older conversations: ${workbenchErrorMessage(cause)}`,
-        );
+        reportError.current(couldnt("load older conversations", cause));
       return;
     }
     if (stale()) return;
@@ -129,10 +127,7 @@ export default function useWorkspaceSessionList(
       } catch (cause) {
         const report = reportError.current;
         if (!report) throw cause;
-        if (!stale())
-          report(
-            `Could not load the conversation list: ${workbenchErrorMessage(cause)}`,
-          );
+        if (!stale()) report(couldnt("load the conversation list", cause));
         return;
       }
       if (stale()) return;

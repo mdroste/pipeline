@@ -3,10 +3,11 @@
  * are never kept in the view; only the list of projects, boards or authors
  * to choose from comes back. */
 import { useEffect, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-shell";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
 import {
   dashboardClient,
   type Catalog,
@@ -28,7 +29,7 @@ const copy: Record<
   trello: {
     load: "Load boards",
     choose: "Trello board",
-    help: "Create an API key in Trello's Power-Up admin portal, then allow a read-only token for it.",
+    help: "Create an API key in Trello’s Power-Up admin portal, then allow a read-only token for it.",
     link: "https://trello.com/power-ups/admin",
   },
   openalex: {
@@ -90,7 +91,7 @@ export default function TokenPicker({
         setError(
           typeof e === "string"
             ? e
-            : "Couldn't connect. Check the key and try again.",
+            : "Couldn’t connect. Check the key and try again.",
         );
     } finally {
       if (active.current === attempt) setPending(false);
@@ -102,6 +103,7 @@ export default function TokenPicker({
       {catalog ? (
         <div className="dash-connect-fields">
           <Select
+            className="w-full"
             label={text.choose}
             value={selection ? String(selection.index) : ""}
             placeholder="Choose"
@@ -121,40 +123,31 @@ export default function TokenPicker({
           <p className="dash-meta">{text.help}</p>
           <div className="dash-connect-fields">
             {service !== "todoist" && (
-              <label>
-                API key
-                <input
-                  ref={key}
-                  className="ui-input"
-                  type="password"
-                  autoComplete="off"
-                  maxLength={128}
-                />
-              </label>
+              <TextField
+                label="API key"
+                ref={key}
+                type="password"
+                autoComplete="off"
+                maxLength={128}
+              />
             )}
             {service !== "openalex" && (
-              <label>
-                {service === "trello" ? "Token" : "API token"}
-                <input
-                  ref={token}
-                  className="ui-input"
-                  type="password"
-                  autoComplete="off"
-                  maxLength={512}
-                />
-              </label>
+              <TextField
+                label={service === "trello" ? "Token" : "API token"}
+                ref={token}
+                type="password"
+                autoComplete="off"
+                maxLength={512}
+              />
             )}
             {service === "openalex" && (
-              <label>
-                ORCID or name
-                <input
-                  ref={author}
-                  className="ui-input"
-                  autoComplete="off"
-                  maxLength={200}
-                  placeholder="Optional"
-                />
-              </label>
+              <TextField
+                label="ORCID or name"
+                ref={author}
+                autoComplete="off"
+                maxLength={200}
+                placeholder="Optional"
+              />
             )}
           </div>
           <div className="dash-tools">
@@ -166,13 +159,9 @@ export default function TokenPicker({
             >
               {text.load}
             </Button>
-            <Button
-              size="sm"
-              variant="quiet"
-              onClick={() => void open(text.link).catch(() => {})}
-            >
-              Get a key ↗
-            </Button>
+            <ExternalLink look="quiet" size="sm" url={text.link}>
+              Get a key
+            </ExternalLink>
           </div>
         </>
       )}

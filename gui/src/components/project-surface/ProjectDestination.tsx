@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, useEffect } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, useEffect } from "react";
 import { workspaceDestinations } from "../../lib/workspaceNavigation";
 import useRouteSnapshot from "../../hooks/useRouteSnapshot";
 import { flushDrafts } from "../../lib/flushDrafts";
@@ -29,7 +29,7 @@ import { requestComposer } from "./composerRequest";
 import ProjectReviews, { reviewStarter } from "./ProjectReviews";
 import { NotesPage } from "./NotesList";
 import Button from "../../ui/Button";
-import Select from "../../ui/Select";
+import PaneToolbar from "../../ui/PaneToolbar";
 import Spinner from "../../ui/Spinner";
 import EmptyState from "../../ui/EmptyState";
 import { renameProject } from "../projectActions";
@@ -53,6 +53,7 @@ import type { SurfaceApi, ProjectTab } from "./shared";
 import type { ProjectReadingState } from "./useProjectReadingState";
 import type { ProjectSelectionActions } from "./useProjectSelectionActions";
 import type { WorkspaceProjectSurfaceProps } from "./types";
+import EditorDocument from "../research-studio/EditorDocument";
 import "./ProjectPage.css";
 const ResearchStudio = lazy(() => import("../WorkspaceResearchStudio"));
 const ResearchPanel = lazy(() => import("../WorkspaceResearchPanel"));
@@ -384,11 +385,42 @@ export default function ProjectDestination({
     ? (data.settings.body.outputSources?.[selectedDocument.paper.id] ??
       documentSourcePath(selectedDocument, workspace?.root, filePaths))
     : null;
+  const documentChosen = useRef(false);
+  const documentChoice = data.papers.some(
+    (p) => p.revision && !p.paper.archived,
+  ) && (
+    <EditorDocument
+      chosen={documentChosen}
+      value={selectedDocument?.paper.id ?? ""}
+      options={[
+        { value: "", label: "Any file" },
+        ...data.papers
+          .filter(
+            (p) => p.revision && (!p.paper.archived || p === selectedDocument),
+          )
+          .map((p) => ({ value: p.paper.id, label: p.paper.title })),
+      ]}
+      onChange={(id) => {
+        const document = data.papers.find((p) => p.paper.id === id);
+        try {
+          flushDrafts();
+          setRevisionId(document?.revision?.id ?? null);
+          setInitialSelection(undefined);
+          documentChosen.current = true;
+        } catch (cause) {
+          reportError(cause);
+        }
+      }}
+    />
+  );
   const studio = (view: "writing" | "responses") =>
     view === "writing" && revisionId && !selectedDocument ? (
-      <div className="p-4">
-        <Spinner label="Loading document…" />
-      </div>
+      <>
+        {documentChoice && <PaneToolbar>{documentChoice}</PaneToolbar>}
+        <div className="p-4">
+          <Spinner label="Loading document…" />
+        </div>
+      </>
     ) : (
       <Suspense
         fallback={
@@ -407,6 +439,9 @@ export default function ProjectDestination({
             view === "writing" ? selectedDocument?.paper.id : undefined
           }
           documentPath={view === "writing" ? documentPath : undefined}
+          documentChoice={documentChoice}
+          findingsOpen={reviewsBeside}
+          onFindings={setReviewsBeside}
           active={!object && tab === view}
           tool={view === "writing" ? "manuscript" : view}
           workspaceId={workspaceId}
@@ -601,28 +636,26 @@ export default function ProjectDestination({
         </div>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "checks"}>
-        <ProjectPage view="checks">
-          <ProjectChecksPage
-            workspaceId={workspaceId}
-            root={workspace?.root ?? null}
-            stamp={mapStamp}
-            active={!object && tab === "checks"}
-            targetId={checkTarget.id}
-            targetRequest={checkTarget.request}
-            onOpenFile={(location) =>
-              openTarget({ kind: "file", label: "Open", location })
-            }
-            onOpenExhibit={(id) =>
-              openTarget({
-                kind: "tab",
-                label: "Show",
-                tab: "exhibits",
-                targetId: id,
-              })
-            }
-            onAttachFolder={() => void attachFolder()}
-          />
-        </ProjectPage>
+        <ProjectChecksPage
+          workspaceId={workspaceId}
+          root={workspace?.root ?? null}
+          stamp={mapStamp}
+          active={!object && tab === "checks"}
+          targetId={checkTarget.id}
+          targetRequest={checkTarget.request}
+          onOpenFile={(location) =>
+            openTarget({ kind: "file", label: "Open", location })
+          }
+          onOpenExhibit={(id) =>
+            openTarget({
+              kind: "tab",
+              label: "Show",
+              tab: "exhibits",
+              targetId: id,
+            })
+          }
+          onAttachFolder={() => void attachFolder()}
+        />
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "journal"}>
         <ProjectPage view="journal">
@@ -742,7 +775,7 @@ export default function ProjectDestination({
                 variant={selectingRevisions ? "default" : "primary"}
                 onClick={reviewStarter(data.papers, () => setTab("review"))}
               >
-                Start a review
+                New review
               </Button>
             }
             active={!object && tab === "reviews"}
@@ -840,67 +873,20 @@ export default function ProjectDestination({
         <RetainedWorkspaceView key={view} active={!object && tab === view}>
           {view === "writing" ? (
             <div className="project-writing-workspace">
-              <div className="project-writing-main">
-                <div className="flex flex-wrap items-center gap-2">
-                  {data.papers.some((p) => p.revision && !p.paper.archived) && (
-                    <Select
-                      label="Document"
-                      size="sm"
-                      className="max-w-64"
-                      value={selectedDocument?.paper.id ?? ""}
-                      options={[
-                        { value: "", label: "Any file" },
-                        ...data.papers
-                          .filter(
-                            (p) =>
-                              p.revision &&
-                              (!p.paper.archived || p === selectedDocument),
-                          )
-                          .map((p) => ({
-                            value: p.paper.id,
-                            label: p.paper.title,
-                          })),
-                      ]}
-                      onChange={(id) => {
-                        const document = data.papers.find(
-                          (p) => p.paper.id === id,
-                        );
-                        try {
-                          flushDrafts();
-                          setRevisionId(document?.revision?.id ?? null);
-                          setInitialSelection(undefined);
-                        } catch (cause) {
-                          reportError(cause);
-                        }
-                      }}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="file-action self-start"
-                    aria-expanded={!!reviewsBeside}
-                    onClick={() => setReviewsBeside(!reviewsBeside)}
-                  >
-                    {reviewsBeside
-                      ? "Hide review findings"
-                      : "Review findings beside source"}
-                  </button>
-                </div>
-                {studio(view)}
-              </div>
+              <div className="project-writing-main">{studio(view)}</div>
               {reviewsBeside !== undefined && (
                 <aside
                   className="project-writing-reviews"
-                  aria-label="Review findings beside source"
+                  aria-label="Review findings"
                   hidden={!reviewsBeside}
                 >
-                  <button
-                    type="button"
-                    className="ui-button ui-button--sm mb-3"
+                  <Button
+                    size="sm"
+                    className="mb-3"
                     onClick={reviewStarter(data.papers, () => setTab("review"))}
                   >
-                    Start a review
-                  </button>
+                    New review
+                  </Button>
                   <ProjectReviews
                     workspaceId={workspaceId}
                     workspaceName={workspace?.name}
@@ -930,7 +916,6 @@ export default function ProjectDestination({
               }
             >
               <ResearchPanel
-                embedded
                 active={!object && tab === view}
                 title={workspaceDestinations[view].label}
                 workspace={workspace}
@@ -943,7 +928,6 @@ export default function ProjectDestination({
                 onError={reportError}
                 onChanged={onChanged}
                 onActionStart={clearError}
-                onClose={() => setTab("overview")}
                 initialTab={panelTab[view]}
                 allowedTabs={[panelTab[view]]}
                 resultsView="all"

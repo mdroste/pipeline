@@ -35,16 +35,16 @@
 }
 .console-drop-preview {
   position: absolute;
-  z-index: 40;
+  z-index: var(--ui-z-pane-overlay);
   pointer-events: none;
   border: 2px solid var(--ui-focus);
   border-radius: var(--ui-radius-md);
-  background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+  background: var(--ui-hover-strong);
   display: grid;
   place-content: center;
   color: var(--ui-text);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .console-drop-preview[data-position="left"] {
   inset: 8px auto 8px 8px;
@@ -73,13 +73,6 @@
   padding: var(--ui-space-1-5) var(--ui-space-3);
   border-bottom: 1px solid var(--ui-border);
 }
-.console-output-toolbar select {
-  min-width: 0;
-  max-width: 100%;
-  flex: 1;
-  background: transparent;
-  padding: 3px;
-}
 .console-output-reader {
   flex: 1;
   min-height: 0;
@@ -95,7 +88,7 @@
 .console-output-reader h1,
 .console-output-reader h2,
 .console-output-reader h3 {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   margin: var(--ui-space-3) 0 var(--ui-space-1-5);
   font-size: var(--ui-text-body);
 }
@@ -130,22 +123,6 @@
   padding-left: var(--ui-space-3);
   opacity: 0.85;
 }
-.console-output-reader details {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  margin: var(--ui-space-1-5) 0;
-  padding: var(--ui-space-2) var(--ui-space-2-5);
-}
-.console-output-reader summary {
-  cursor: pointer;
-  font-weight: 500;
-}
-.console-output-empty {
-  padding: var(--ui-space-4);
-  color: var(--ui-muted);
-  line-height: var(--ui-leading-relaxed);
-}
-
 .console-drag-handle:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;

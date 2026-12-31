@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import { documentType } from "../../lib/documentTypes";
 import { documentSourcePath } from "../../lib/project-overview/documentSource";
+import { plural } from "../../lib/format";
 import {
   documentLockFiles,
   indexDiscoveredPairs,
@@ -9,7 +10,7 @@ import {
 } from "../../lib/outputLockFiles";
 import { discoverOutputs } from "../../lib/projectRoots";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import BulkOutputLocks, { type BulkLockRow } from "./BulkOutputLocks";
@@ -86,7 +87,7 @@ export default function DocumentBulkOutputLocks({
         setResult({
           rows,
           notice: scan.partial
-            ? "Some files couldn't be read. Only the listed paths will be locked."
+            ? "Some files couldn’t be read. Only the listed paths will be locked."
             : undefined,
         });
       })
@@ -94,9 +95,10 @@ export default function DocumentBulkOutputLocks({
         if (!controller.signal.aborted)
           setResult({
             rows: review.rows,
-            notice:
-              "Couldn't check for paired files. Only the listed paths will be locked. " +
-              workbenchErrorMessage(error),
+            notice: couldnt(
+              "check for paired files. Only the listed paths will be locked",
+              error,
+            ),
           });
       });
     return () => controller.abort();
@@ -113,9 +115,8 @@ export default function DocumentBulkOutputLocks({
       notice={
         <>
           {review.unavailable > 0 && (
-            <p className="text-xs text-ink-muted">
-              {review.unavailable}{" "}
-              {review.unavailable === 1 ? "document has" : "documents have"} no
+            <p className="text-ui-meta text-ink-muted">
+              {plural(review.unavailable, "document has", "documents have")} no
               linked working file in this project folder.
             </p>
           )}

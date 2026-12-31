@@ -1,11 +1,9 @@
 // Building blocks for Help topics. A control is named exactly as the app shows
 // it, and a place in the app is a link that goes there.
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
+import { createContext, useContext, type ReactNode } from "react";
 import type { HelpSection } from "../../lib/router";
 import type { AppPage } from "../NavRail";
 import type { GetStartedView } from "../../lib/getStarted";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface HelpActions {
   /** Opens an app page; places are plain text without it. */
@@ -75,41 +73,5 @@ export function Terms({
         </div>
       ))}
     </dl>
-  );
-}
-
-/** Opens a web page in the browser and says so if that fails. */
-export function ExternalLink({
-  url,
-  children,
-}: {
-  url: string;
-  children: ReactNode;
-}) {
-  const [error, setError] = useState("");
-  return (
-    <span>
-      <a
-        href={url}
-        className="help-link"
-        onClick={(event) => {
-          event.preventDefault();
-          setError("");
-          void openUrl(url).catch((cause) => {
-            const detail = workbenchErrorMessage(cause);
-            setError(
-              `Couldn't open the link in your browser${detail ? `: ${detail}` : "."} You can copy the address from the link instead.`,
-            );
-          });
-        }}
-      >
-        {children}
-      </a>
-      {error && (
-        <span role="alert" className="help-link-error">
-          {error}
-        </span>
-      )}
-    </span>
   );
 }

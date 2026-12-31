@@ -4,7 +4,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "start",
     title: "Create a project",
-    body: "Click New project. You can also start one from New at the top of the sidebar, or from Projects in the sidebar. This example uses the made-up Port Harlan paper from the review tutorial, and nothing you do here is saved.",
+    body: "Click New project. You can also start one from New at the top of the sidebar, or from Projects in the sidebar. This example uses the made-up Port Harlan paper from the example review, and nothing you do here is saved.",
     target: '[data-project-tour="new-project"]',
     interaction: true,
     prompt: "Click New project",
@@ -21,13 +21,13 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "overview",
     title: "The overview",
-    body: "The overview leads with one next step, then open items, recent work and the paper's parts. The example project has a brief, a conversation, an action item, and a finished review.",
+    body: "The overview leads with one next step, then open items, recent work and the paper’s parts. The example project has a research question, a conversation, an action item, and a finished review.",
     target: ".overview-grid",
     next: "Next",
   },
   {
     id: "attention",
-    title: "Attention",
+    title: "Needs you",
     body: "Blockers, proposed decisions, and action items appear here. Open an item, pin it for today, or set it aside for 24 hours.",
     target: ".overview-decisions",
     interaction: true,
@@ -35,23 +35,23 @@ export const PROJECT_TUTORIAL_STEPS = [
   },
   {
     id: "documents",
-    title: "Working set",
+    title: "The paper",
     body: "Open the paper from its name, or compare saved versions from its menu. To edit source files or code, open Files.",
     target: ".overview-paper",
     next: "Next",
   },
   {
     id: "brief",
-    title: "Context",
-    body: "Click Edit beside the research question to see the question and assumptions behind the Port Harlan study. The assistant uses them in this project's conversations.",
+    title: "Research question",
+    body: "Click Edit beside the research question to see the question and assumptions behind the Port Harlan study. The assistant uses them in this project’s conversations.",
     target: '[data-project-tour="brief"]',
     interaction: true,
     prompt: "Click Edit",
   },
   {
     id: "briefContent",
-    title: "The brief",
-    body: "The brief holds the notes you've accepted and pinned. Edit them here, or look through All notes and Suggested. You choose which notes the assistant can use.",
+    title: "Project context",
+    body: "Project context holds the accepted notes that describe the project. Edit them here, or look through Suggested and All. You choose which notes the assistant can use.",
     target: ".overview-dialog:not([hidden])",
     interaction: true,
     next: "Next",
@@ -59,7 +59,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "notes",
     title: "Suggested notes",
-    body: "Edit the question, or open Suggested and accept or reject the assumption. You can pin an accepted note to the brief or keep it out of the assistant's context.",
+    body: "Edit the question, or open Suggested and accept or reject the assumption. You can add an accepted note to the project context, or hide it from the assistant.",
     target: ".overview-dialog",
     interaction: true,
     next: "Next",
@@ -67,7 +67,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "tasks",
     title: "Action items",
-    body: "Click Action items. The example has one: a follow-up on the event-study assumptions from the paper's review.",
+    body: "Click Action items. The example has one: a follow-up on the event-study assumptions from the paper’s review.",
     target: '[data-project-tour="status-tasks"]',
     interaction: true,
     prompt: "Click Action items",
@@ -82,7 +82,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   },
   {
     id: "conversation",
-    title: "Resume",
+    title: "Pick up",
     body: "Your latest conversation opens from here, with any unsent draft still in place.",
     target: '[aria-label="Resume work"]',
     next: "Next",
@@ -90,7 +90,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "reviews",
     title: "Reviews",
-    body: "Reviews follows each finding across review runs, and every report keeps its original comments and evidence. Click Open report to see this paper's review.",
+    body: "Reviews follows each finding across review runs, and every report keeps its original comments and evidence. Click Open report to see this paper’s review.",
     target: '.overview-dialog [data-project-tour="open-report"]',
     interaction: true,
     prompt: "Click Open report",
@@ -98,7 +98,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "report",
     title: "The review report",
-    body: "This is the Port Harlan report from the review tutorial. Look through its findings and cited pages. When you finish, the example project and your changes are discarded.",
+    body: "This is the Port Harlan report from the example review. Look through its findings and cited pages.",
     target: '[data-project-tour="report"]',
     next: "Explore on your own",
   },

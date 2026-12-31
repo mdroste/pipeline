@@ -16,7 +16,7 @@ function reference(source: string, asset: string) {
     )
   )
     throw new Error(
-      "Choose an exhibit with a plain project-relative file name.",
+      "Choose a file whose name has only letters, numbers, spaces and . _ - characters.",
     );
   while (folder.length && folder[0] === parts[0]) {
     folder.shift();
@@ -64,7 +64,7 @@ export function placeExhibit(
     );
   if (replacement) {
     if (replacement === asset)
-      throw new Error("Choose a different version of the exhibit.");
+      throw new Error("Choose a different version of this file.");
     const matches = exactLines(prior);
     if (matches.length !== 1)
       throw new Error(

@@ -27,8 +27,42 @@ function together(reviews: LeftReview[]): LeftReview[][] {
   return [...groups.values()].filter((group) => group.length > 1);
 }
 
+/** Whether Pipeline closed while the review was reading its document. */
+function wasReading(review: LeftReview): boolean {
+  return !!review.started && !!review.inputPath && !review.runId;
+}
+
+/** The notice's sentence, without its end, and the title of its list. */
+function describe(reviews: LeftReview[]): {
+  message: string;
+  ending: string;
+  title: string;
+} {
+  const one = reviews.length === 1;
+  const count = one ? "1 review" : `${reviews.length} reviews`;
+  const reading = reviews.filter(wasReading).length;
+  if (reading === 0)
+    return {
+      message: `${count} ${one ? "was" : "were"} waiting when Pipeline closed`,
+      ending: " and didn’t start.",
+      title: "Reviews that didn’t start",
+    };
+  if (reading === reviews.length)
+    return {
+      message: `${count} ${one ? "was still reading its document" : "were still reading their documents"} when Pipeline closed`,
+      ending: ".",
+      title: "Reviews that stopped while reading",
+    };
+  return {
+    message: `${count} were waiting or still reading when Pipeline closed`,
+    ending: ".",
+    title: "Reviews that didn’t start or finish reading",
+  };
+}
+
 /**
- * Names the reviews that were waiting when Pipeline last closed. Each one can
+ * Names the reviews that were waiting, or still reading their document, when
+ * Pipeline last closed. Review history has neither. Each one can
  * be set up again in New review, or for a re-run, opened in Review history,
  * and then leaves the list. Nothing starts from here.
  */
@@ -55,9 +89,7 @@ export default function LeftReviewsNotice({
       live = false;
     };
   }, []);
-  const count =
-    reviews.length === 1 ? "1 review was" : `${reviews.length} reviews were`;
-  const message = `${count} waiting when Pipeline closed`;
+  const { message, ending, title } = describe(reviews);
   const shown = useBannerTurn(
     "left-reviews",
     reviews.length > 0
@@ -85,7 +117,8 @@ export default function LeftReviewsNotice({
     );
     if (!found) {
       notify(
-        `Couldn't open ${review.title}. The original review is in Trash or was deleted.`,
+        `Couldn’t open ${review.title}. The original review is in Trash or was deleted.`,
+        "error",
       );
       return;
     }
@@ -93,6 +126,7 @@ export default function LeftReviewsNotice({
     if (router.route.page === "history") forget([review.key]);
   };
   const groups = together(reviews);
+  const mixed = reviews.some(wasReading) && !reviews.every(wasReading);
   return (
     <>
       {shown && (
@@ -104,14 +138,15 @@ export default function LeftReviewsNotice({
             </Button>
           }
         >
-          {message} and didn’t start.
+          {message}
+          {ending}
         </Banner>
       )}
       <Dialog
         open={listed}
         onClose={() => setListed(false)}
         inertBackground
-        title="Reviews that didn’t start"
+        title={title}
         closeButton
         footer={
           groups.length > 0
@@ -144,6 +179,7 @@ export default function LeftReviewsNotice({
                   {[
                     review.profileName,
                     dateTimeLabel(review.queuedAt),
+                    mixed && wasReading(review) && "Stopped while reading",
                     review.inputMissing && "Document not found",
                   ]
                     .filter(Boolean)

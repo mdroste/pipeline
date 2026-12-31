@@ -16,13 +16,18 @@ import useSecondModel from "../hooks/workspace/useSecondModel";
 import useSessionActions from "../hooks/workspace/useSessionActions";
 import { startTiming } from "../lib/performanceTrace";
 import type { AppRoute } from "../lib/router";
+import {
+  closesProjectViews,
+  confirmDiscardUnsavedText,
+  hasUnsavedText,
+} from "../lib/unsavedText";
+import { conversationClient } from "../lib/workbench/conversationClient";
 import type { ReviewHandoff } from "../lib/workbench/releaseTypes";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { listedSessions } from "../lib/workspaceSessionState";
 import Notice from "../ui/Notice";
 import Spinner from "../ui/Spinner";
 import { renameProject } from "./projectActions";
-import ReportIssueLink from "./ReportIssueLink";
 import { ProjectChatsContext } from "./WorkspaceChatList";
 import { AutomationFilesDialog } from "./WorkspaceConversationActions";
 import WorkspaceDesk from "./WorkspaceDesk";
@@ -56,7 +61,9 @@ function WorkspacePage({
   onAllProjects?: () => void;
   /** Opens any conversation, including one in another project. */
   onOpenConversation?: (sessionId: string) => void;
-  onSaveHandlerChange?: (save: (() => Promise<boolean>) | null) => void;
+  onSaveHandlerChange?: (
+    save: ((next?: AppRoute) => Promise<boolean>) | null,
+  ) => void;
   entryTarget?: Extract<AppRoute, { page: "workspace" }>;
   entryRequest?: number;
   entrySurface?: "chat" | "project";
@@ -128,12 +135,43 @@ function WorkspacePage({
     const frame = requestAnimationFrame(entryTiming);
     return () => cancelAnimationFrame(frame);
   }, [entryTiming]);
+  // Read when the leave check runs, so a reply arriving does not register the
+  // check again.
+  const opened = useRef({ workspaceId, sessions, session: snapshot?.session });
+  opened.current = { workspaceId, sessions, session: snapshot?.session };
+  const closesProject = useCallback(async (next?: AppRoute) => {
+    const { workspaceId, sessions, session } = opened.current;
+    const id = next?.page === "workspace" ? next.sessionId : undefined;
+    let project: string | null | undefined;
+    if (id) {
+      const listed =
+        session?.id === id ? session : sessions.find((item) => item.id === id);
+      // An archived conversation, or one on a later page of the list, is
+      // looked up, as entering its route does.
+      project = listed
+        ? listed.workspaceId
+        : await conversationClient.sessionSnapshot(id).then(
+            (found) => found.session.workspaceId,
+            () => undefined,
+          );
+    }
+    return closesProjectViews(next, workspaceId, project);
+  }, []);
   useEffect(() => {
-    onSaveHandlerChange?.(async () => {
+    onSaveHandlerChange?.(async (next) => {
       if (contextBusy || harnessEditor) {
         setError("Finish the open editor before leaving this project.");
         return false;
       }
+      // Text typed into the project's own views closes with them. Another
+      // section or conversation of this project keeps them, so only a move
+      // that leaves the project asks.
+      if (
+        hasUnsavedText() &&
+        (await closesProject(next)) &&
+        !(await confirmDiscardUnsavedText())
+      )
+        return false;
       try {
         await saveCurrentDraft();
         return true;
@@ -149,6 +187,7 @@ function WorkspacePage({
     contextBusy,
     harnessEditor,
     setError,
+    closesProject,
   ]);
 
   const [switcherVisible, setSwitcherVisible] = useState(false);
@@ -334,7 +373,6 @@ function WorkspacePage({
               ) : actionError ? (
                 <Notice role="alert" tone="error">
                   {actionError}
-                  <ReportIssueLink />
                 </Notice>
               ) : actionNotice ? (
                 <Notice role="status">{actionNotice}</Notice>
@@ -356,7 +394,6 @@ function WorkspacePage({
                   dismissLabel="Dismiss error"
                 >
                   {error}
-                  <ReportIssueLink />
                 </Notice>
               )}
             </>

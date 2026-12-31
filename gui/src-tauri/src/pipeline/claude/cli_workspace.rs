@@ -13,9 +13,7 @@ pub(crate) struct PreparedCliSystemPrompt {
 }
 
 pub(crate) fn prepare_cli_system_prompt(prompt: &str) -> Result<PreparedCliSystemPrompt, String> {
-    let directory = tempfile::Builder::new()
-        .prefix("pipeline_system_prompt_")
-        .tempdir()
+    let directory = crate::private_temp::dir("pipeline_system_prompt_")
         .map_err(|e| format!("Failed to create system-instruction folder: {e}"))?;
     let path = directory.path().join("system.txt");
     std::fs::write(&path, prompt)
@@ -98,9 +96,7 @@ pub(crate) fn prepare_cli_prompt(prompt: &str) -> Result<PreparedCliPrompt, Stri
         });
     }
 
-    let temp_dir = tempfile::Builder::new()
-        .prefix("pipeline_prompt_")
-        .tempdir()
+    let temp_dir = crate::private_temp::dir("pipeline_prompt_")
         .map_err(|e| format!("Failed to create prompt temp directory: {e}"))?;
     let prompt_path = temp_dir.path().join("prompt.txt");
     let mut file = std::fs::File::create(&prompt_path)

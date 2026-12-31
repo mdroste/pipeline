@@ -138,7 +138,7 @@ fn diagnostics(store: &Store, setup: &Setup, files_locked: bool) -> WorkbenchRes
             .collect::<Vec<_>>();
         if !missing.is_empty() {
             diagnostics.push(format!(
-                "Recipe '{}' is missing required inputs: {}. The recipe remains optional and plain conversation is available.",
+                "Guided task '{}' is missing required inputs: {}. You can still chat without it.",
                 recipe.name,
                 missing.join("; ")
             ));
@@ -157,6 +157,41 @@ fn diagnostics(store: &Store, setup: &Setup, files_locked: bool) -> WorkbenchRes
     Ok(diagnostics)
 }
 
+/// Instructions whose labels were renamed, as they read now and as they read
+/// before. The fingerprint hashes the old words: a new label must not start a
+/// saved conversation over or take back an automation's approval.
+const RENAMED_INSTRUCTIONS: (&str, &str) = (
+    "set File changes allowed to Yes, either for the whole project under Assistants in Project settings or for this conversation in Assistant settings (the gear beside the model picker).",
+    "choose Allow edits, either for the whole project under Assistants in Project settings or for this conversation under Access mode in Assistant settings (the gear beside the model picker).",
+);
+/// The same, for `diagnostics` and the missing inputs it lists.
+const RENAMED_DIAGNOSTICS: [(&str, &str); 3] = [
+    ("Guided task '", "Recipe '"),
+    (
+        "You can still chat without it.",
+        "The recipe remains optional and plain conversation is available.",
+    ),
+    (
+        "Run a saved command’s test successfully",
+        "Test at least one execution profile successfully",
+    ),
+];
+
+pub(super) fn instructions_before_renames(text: &str) -> String {
+    let (now, before) = RENAMED_INSTRUCTIONS;
+    text.replace(now, before)
+}
+
+/// Puts the renamed labels of `view` back as they were.
+pub(super) fn restore_renamed(view: &mut EffectiveHarness) {
+    view.developer_instructions = instructions_before_renames(&view.developer_instructions);
+    for line in &mut view.diagnostics {
+        for (now, before) in RENAMED_DIAGNOSTICS {
+            *line = line.replace(now, before);
+        }
+    }
+}
+
 /// Whether a native thread still fits: a hash of everything it was given.
 /// `effective` has none of its derived views yet.
 fn fingerprint(
@@ -171,6 +206,7 @@ fn fingerprint(
         view.preset.name = "Plain conversation".into();
         view.preset.description = "No research instructions or automatic context.".into();
     }
+    restore_renamed(&mut view);
     let mut body = serde_json::to_vec(&view).map_err(|error| {
         WorkbenchError::storage("Failed to fingerprint effective harness", error)
     })?;

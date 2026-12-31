@@ -27,6 +27,7 @@ import {
   type QuoteRequest,
 } from "./report-viewer/quoteHighlight";
 import {
+  lineHeight,
   ReaderSettingsButtons,
   ReaderSettingsContext,
   useReaderSettingsState,
@@ -64,7 +65,6 @@ import {
   remarkRepairMath,
   REPORT_KATEX_OPTIONS,
 } from "../lib/mathRepair";
-import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 import SafeMarkdownLink from "./SafeMarkdownLink";
 import { useRichTextMenu } from "./RichTextMenu";
 
@@ -177,7 +177,7 @@ const ReportMarkdown = memo(function ReportMarkdown({
         <>
           {fallback && (
             <Notice tone="warning" className="mb-4">
-              Some math in this report couldn't be rendered, so formulas are
+              Some math in this report couldn’t be rendered, so formulas are
               shown as LaTeX notation.
             </Notice>
           )}
@@ -263,7 +263,7 @@ function PartMatches({ parts, query }: { parts: ReportParts; query: string }) {
             <button
               type="button"
               key={page}
-              className="rounded-sm font-medium text-ink underline decoration-line-strong underline-offset-[0.2em] hover:decoration-current"
+              className="rounded-ui-xs font-medium text-ink underline decoration-line-strong underline-offset-[0.2em] hover:decoration-current"
               onClick={() => parts.find(page, query)}
             >
               Part {page + 1}
@@ -313,21 +313,12 @@ function ReportViewerContent({
   };
   const [compactContentsOpen, setCompactContentsOpen] = useState(false);
 
-  const contentsToggle = useRef<HTMLButtonElement>(null);
-
-  const outlineId = `${instanceId}-contents`;
   // A host that draws the reading controls itself shares its settings;
   // otherwise this reader keeps its own and shows its own toolbar.
   const localSettings = useReaderSettingsState();
   const sharedSettings = useContext(ReaderSettingsContext);
-  const { fontScale, wideReading, relaxedLeading } =
-    sharedSettings ?? localSettings;
-  const [contentsWidth, setContentsWidth] = usePersistentPanelWidth(
-    "pipeline.ui.reportContentsWidth",
-    240,
-    184,
-    360,
-  );
+  const settings = sharedSettings ?? localSettings;
+  const { fontScale, wideReading } = settings;
   const normalizedMarkdown = useMemo(
     () =>
       prepared?.source === markdown
@@ -367,7 +358,7 @@ function ReportViewerContent({
     }
   }, [findRequest, find.setOpen, find.setQuery]);
   // Only a new request opens the find bar, not one made before this mounted.
-  const hostFindRequest = (sharedSettings ?? localSettings).findRequest;
+  const hostFindRequest = settings.findRequest;
   const seenHostFind = useRef(hostFindRequest);
   useEffect(() => {
     if (hostFindRequest === seenHostFind.current) return;
@@ -405,12 +396,6 @@ function ReportViewerContent({
   const selected = selectedId ? index.get(selectedId) : undefined;
   const onlyEvidence = !!selected && readerWidth !== null && readerWidth < 840;
   const compact = readerWidth !== null && readerWidth < (selected ? 1100 : 760);
-  const outlineVisible = compact ? compactContentsOpen : contentsOpen;
-  const hideContents = () => {
-    if (compact) setCompactContentsOpen(false);
-    else setContentsOpen(false);
-    requestAnimationFrame(() => contentsToggle.current?.focus());
-  };
   // A heading's text, and its section, from the Markdown on screen.
   const richText = useRichTextMenu((anchor) => {
     const entry = navigationIndex.entries.find((item) => item.id === anchor);
@@ -520,17 +505,10 @@ function ReportViewerContent({
           contents={
             published && index.size === published.length ? published : contents
           }
-          contentsToggle={contentsToggle}
-          outlineVisible={outlineVisible}
-          outlineId={outlineId}
-          setCompactContentsOpen={setCompactContentsOpen}
-          contentsWidth={contentsWidth}
-          hideContents={hideContents}
+          open={compact ? compactContentsOpen : contentsOpen}
+          setOpen={compact ? setCompactContentsOpen : setContentsOpen}
           anchorPrefix={anchorPrefix}
           activeAnchor={activeAnchor ?? firstAnchor}
-          setContentsWidth={setContentsWidth}
-          contentsOpen={contentsOpen}
-          setContentsOpen={setContentsOpen}
         />
       )}
 
@@ -566,7 +544,7 @@ function ReportViewerContent({
           }
         >
           {!sharedSettings && (
-            <div className="sticky right-3 top-2 z-ui-sticky ml-auto mr-3 flex w-fit items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-ui-1">
+            <div className="sticky right-3 top-2 z-ui-sticky ml-auto mr-3 flex w-fit items-center gap-0.5 rounded-ui-md border border-line bg-surface p-0.5 shadow-ui-1">
               <ReaderSettingsButtons settings={localSettings} />
             </div>
           )}
@@ -587,7 +565,7 @@ function ReportViewerContent({
                       : "var(--ui-font-sans)"
                     : undefined,
                 "--report-unit": `${fontScale / 100}px`,
-                lineHeight: relaxedLeading ? 1.75 : 1.5,
+                lineHeight: lineHeight(settings),
                 // A comfortable measure of about 68 characters, or 84 when
                 // wide, plus the column's side padding.
                 maxWidth: wideReading
@@ -612,7 +590,6 @@ function ReportViewerContent({
                   ? {
                       index,
                       selected,
-                      total: review.issues.length,
                       show: (item, trigger) => {
                         if (item === selected) return closeEvidence();
                         opener.current = trigger;

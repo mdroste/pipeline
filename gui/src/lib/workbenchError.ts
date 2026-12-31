@@ -14,7 +14,7 @@ function nonEmptyString(value: unknown): string | null {
 const PLAIN_TEXT: [RegExp, string][] = [
   [
     /Cannot (?:create a session for|move a conversation into) an archived workspace\.?/g,
-    "This project is in Deleted projects. Restore it to continue.",
+    "This project is in Trash. Restore it to continue.",
   ],
 ];
 
@@ -57,12 +57,13 @@ export function withPlainDetails<T extends { detail: string }>(
   return Array.isArray(values) ? values.map(withPlainDetail) : values;
 }
 
+/** Nothing in the error says what went wrong, so this says where to take it. */
+const UNEXPLAINED =
+  "Pipeline couldn’t complete this action. If it keeps happening, choose Report a problem in Help.";
+
 function rawWorkbenchErrorMessage(cause: unknown): string {
   if (cause instanceof Error) {
-    return (
-      nonEmptyString(cause.message) ??
-      "Pipeline could not complete this action."
-    );
+    return nonEmptyString(cause.message) ?? UNEXPLAINED;
   }
 
   const direct = nonEmptyString(cause);
@@ -78,7 +79,7 @@ function rawWorkbenchErrorMessage(cause: unknown): string {
     if (recovery) return recovery;
   }
 
-  return "Pipeline could not complete this action.";
+  return UNEXPLAINED;
 }
 
 /**
@@ -87,4 +88,12 @@ function rawWorkbenchErrorMessage(cause: unknown): string {
  */
 export function workbenchErrorMessage(cause: unknown): string {
   return plainErrorText(rawWorkbenchErrorMessage(cause));
+}
+
+/**
+ * The one shape for "this didn't work": what failed, then why. Pass the act
+ * without a full stop, such as `couldnt("open this file", error)`.
+ */
+export function couldnt(act: string, cause: unknown): string {
+  return `Couldn’t ${act}. ${workbenchErrorMessage(cause)}`;
 }

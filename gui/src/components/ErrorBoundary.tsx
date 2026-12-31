@@ -4,6 +4,7 @@ import WindowControls from "./WindowControls";
 import { isWindows } from "../lib/platform";
 import { copyToClipboard } from "../lib/clipboard";
 import Button from "../ui/Button";
+import Fold from "../ui/Fold";
 
 interface Props {
   children: ReactNode;
@@ -51,10 +52,7 @@ function ErrorDetails({ message, stack }: { message: string; stack?: string }) {
   }, [copied]);
   const details = stack ? `${message}\n\n${stack}` : message;
   return (
-    <details className="mt-4">
-      <summary className="cursor-pointer text-ui-label font-medium text-ink-muted">
-        Details
-      </summary>
+    <Fold variant="quiet" title="Details" className="mt-4">
       <div className="mt-2 max-h-64 overflow-auto rounded-ui-md border border-line bg-surface p-3 font-mono text-ui-meta text-ink-muted">
         <p className="break-words">{message}</p>
         {stack && <pre className="mt-2 whitespace-pre-wrap">{stack}</pre>}
@@ -66,7 +64,7 @@ function ErrorDetails({ message, stack }: { message: string; stack?: string }) {
       >
         {copied === null ? "Copy details" : copied ? "Copied" : "Couldn’t copy"}
       </Button>
-    </details>
+    </Fold>
   );
 }
 

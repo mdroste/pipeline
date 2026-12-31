@@ -50,24 +50,21 @@ describe("WorkflowGalleryPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Workflow gallery" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Teaching" }));
-    expect(screen.getByRole("button", { name: "Teaching" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await user.click(screen.getByRole("radio", { name: "Teaching" }));
+    expect(screen.getByRole("radio", { name: "Teaching" })).toBeChecked();
     expect(
       screen.queryByRole("heading", { name: "Revision Response Check" }),
     ).not.toBeInTheDocument();
   });
 
-  it("adds a gallery item as an editable workflow without changing New review's", async () => {
+  it("adds a gallery item as an editable workflow without changing New review’s", async () => {
     const user = userEvent.setup();
     const onInstalled = vi.fn();
     render(<WorkflowGalleryPage onInstalled={onInstalled} />);
 
     const card = (
       await screen.findByRole("heading", { name: "Revision Response Check" })
-    ).closest("article")!;
+    ).closest("section")!;
     expect(card).not.toHaveTextContent(/\d+ steps/);
     const add = within(card).getByRole("button", { name: "Add workflow" });
     expect(add).not.toHaveClass("ui-button--primary");
@@ -109,12 +106,12 @@ describe("WorkflowGalleryPage", () => {
     expect(navigate).toHaveBeenCalledWith({ page: "main" });
   });
 
-  it("opens an added workflow in the designer without making it New review's", async () => {
+  it("opens an added workflow in the designer without making it New review’s", async () => {
     const user = userEvent.setup();
     render(<WorkflowGalleryPage onInstalled={vi.fn()} />);
     const card = (
       await screen.findByRole("heading", { name: "Revision Response Check" })
-    ).closest("article")!;
+    ).closest("section")!;
     await user.click(
       within(card).getByRole("button", { name: "Add workflow" }),
     );
@@ -165,7 +162,7 @@ describe("WorkflowGalleryPage", () => {
 
     const card = (
       await screen.findByRole("heading", { name: "Revision Response Check" })
-    ).closest("article")!;
+    ).closest("section")!;
     await user.click(card.querySelector("button")!);
 
     await waitFor(() =>

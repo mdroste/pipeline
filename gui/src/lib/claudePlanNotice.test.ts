@@ -5,6 +5,7 @@ import {
   claudePlanAnswer,
   claudePlanAwaitsNotice,
   claudePlanConfirmed,
+  claudePlanRefused,
   saveClaudePlanAnswer,
 } from "./claudePlanNotice";
 import type { DepStatus, DepsReport } from "./settingsTypes";
@@ -75,7 +76,17 @@ it("finds a signed-in Claude plan that still waits for the notice", () => {
   expect(claudePlanAwaitsNotice({ ready: true, deps: [] })).toBe(false);
   expect(
     claudePlanAwaitsNotice(
-      report({ cli_auth_status: "signed_in", plan_notice_needed: true }),
+      report({
+        cli_auth_status: "signed_in",
+        plan_notice_needed: true,
+        plan_waits_for_notice: true,
+      }),
+    ),
+  ).toBe(true);
+  // Reviews on an API key are ready, and a conversation can still use the plan.
+  expect(
+    claudePlanAwaitsNotice(
+      report({ authenticated: true, plan_waits_for_notice: true }),
     ),
   ).toBe(true);
   expect(claudePlanAwaitsNotice(report({ cli_auth_status: "signed_in" }))).toBe(
@@ -87,4 +98,14 @@ it("finds a signed-in Claude plan that still waits for the notice", () => {
       report({ cli_auth_status: "signed_out", plan_notice_needed: true }),
     ),
   ).toBe(false);
+});
+
+it("knows the refusal of a message that waits for the notice", () => {
+  expect(
+    claudePlanRefused(
+      "Confirm the Claude plan notice before Pipeline uses your Claude plan. Open Settings → Models → Anthropic. No request was sent.",
+    ),
+  ).toBe(true);
+  expect(claudePlanRefused("Claude could not complete this turn")).toBe(false);
+  expect(claudePlanRefused(null)).toBe(false);
 });

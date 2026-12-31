@@ -1,9 +1,8 @@
 /* Pangram's labels on the paper. Shading and a dashed underline tell the two
    labels apart without color; human-written text has no mark. */
 .pangram-note {
-  color: var(--ui-muted);
+  margin-bottom: var(--ui-space-6);
   font-family: var(--ui-font-sans);
-  font-size: var(--ui-text-body);
 }
 .paper-passage.is-generated {
   background: var(--ui-highlight);
@@ -14,10 +13,7 @@
   text-underline-offset: 0.3em;
 }
 .review-reader {
-  --pangram-line: #b45309;
-}
-.dark .review-reader {
-  --pangram-line: #d9a520;
+  --pangram-line: var(--ui-warning);
 }
 .pangram-swatch {
   display: inline-block;
@@ -50,26 +46,11 @@
 .pangram-bar > * {
   white-space: nowrap;
 }
-.pangram-key {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-1) var(--ui-space-2);
-  border-radius: var(--ui-radius-sm);
-  font-weight: 500;
-}
-.pangram-key:hover {
-  background: var(--ui-hover);
-}
-.pangram-key[aria-pressed="false"] {
-  color: var(--ui-muted);
-  font-weight: 400;
-}
 .pangram-key[aria-pressed="false"] .pangram-swatch {
   opacity: 0.3;
 }
 .pangram-share {
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   font-variant-numeric: tabular-nums;
   color: var(--ui-muted);
 }
@@ -89,51 +70,29 @@
   min-width: 5.25rem;
   text-align: center;
 }
-.pangram-contents {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--ui-text-label);
-  line-height: var(--ui-leading-snug);
-}
+/* The list is narrow, so its columns sit close together. */
 .pangram-contents :is(th, td) {
   padding: var(--ui-space-1-5) var(--ui-space-1);
-  font-weight: 400;
-  text-align: right;
-  vertical-align: baseline;
 }
 .pangram-contents :is(th, td):first-child {
   padding-left: var(--ui-space-2);
-  text-align: left;
-}
-.pangram-contents thead th {
-  padding-bottom: var(--ui-space-2);
-  font-weight: 600;
-  vertical-align: middle;
 }
 .pangram-contents td {
   width: 2.9rem;
-  white-space: nowrap;
   color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
 }
 .pangram-contents tbody tr:not(.is-unchecked) {
   cursor: pointer;
-}
-.pangram-contents tbody tr:not(.is-unchecked):hover {
-  background: var(--ui-hover);
-}
-.pangram-contents tbody tr[data-current] {
-  background: var(--ui-selection-soft);
-}
-.pangram-contents tbody tr[data-current] th {
-  box-shadow: inset 3px 0 var(--ui-selection-indicator);
-  font-weight: 500;
 }
 .pangram-contents button {
   text-align: left;
 }
 .pangram-contents .is-unchecked :is(th, td) {
   color: var(--ui-muted);
+}
+/* It opens nothing, so it does not light up like the rows that do. */
+.pangram-contents .is-unchecked:hover {
+  background: none;
 }
 .pangram-details {
   padding: var(--ui-space-3);

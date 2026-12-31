@@ -4,7 +4,6 @@
  * holds the run itself. */
 import WorkStatus from "../../ui/WorkStatus";
 import { executionClient } from "../../lib/workbench/executionClient";
-import { relativeTime } from "../../lib/time";
 import { useSource } from "./data";
 import { List, project, Row, type Props } from "./Rows";
 import { limitOf } from "./layout";
@@ -53,7 +52,7 @@ export default function Code({ tile, projects, revision }: Props) {
       errors={data.error ? [{ id: "code", message: data.error }] : []}
       projects={projects}
       limit={limit}
-      empty="No runs in this view."
+      empty="No code runs."
       rows={runs.map((run) => (
         <Row
           key={run.id}
@@ -61,11 +60,11 @@ export default function Code({ tile, projects, revision }: Props) {
           meta={[
             adapters[run.adapter] ?? run.adapter,
             [name(run.workspaceId), run.folderName].filter(Boolean).join(" / "),
-            relativeTime(run.endedAt ?? run.startedAt ?? run.createdAt),
           ]
             .filter(Boolean)
             .join(" · ")}
           status={<WorkStatus state={run.outcome} />}
+          time={run.endedAt ?? run.startedAt ?? run.createdAt}
           onClick={() => project(run.workspaceId, "files", run.folderId)}
         />
       ))}

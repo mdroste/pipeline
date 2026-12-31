@@ -328,3 +328,25 @@ fn a_thread_from_before_sign_in_with_chatgpt_hands_its_history_over() {
         .unwrap();
     assert!(history.contains("Remember the calibration is 0.95"));
 }
+
+#[test]
+fn shortening_keeps_the_summary_until_no_message_is_left() {
+    let past = json!([
+        {"role":MEMORY,"text":"Task: compare the tables."},
+        {"role":"user","text":"oldest"},
+        {"role":"assistant","speaker":"Local model","text":"older"},
+        {"role":"user","text":"newest"}
+    ]);
+    let prompt = format!("{HEADER}\n{past}{TRUNCATED}false\n\nCurrent user message:\nWhich?");
+    let (shorter, freed) = shorten(&prompt, 1).unwrap();
+    assert!(freed > 1 && !shorter.contains("oldest"));
+    for kept in ["compare the tables", "older", "newest", "Which?"] {
+        assert!(shorter.contains(kept), "{kept}");
+    }
+    let (shorter, _) = shorten(&shorter, 10_000).unwrap();
+    assert!(shorter.contains("compare the tables") && !shorter.contains("newest"));
+    // It is given up rather than the turn.
+    let (shorter, _) = shorten(&shorter, 1).unwrap();
+    assert!(!shorter.contains("compare the tables") && shorter.contains("Which?"));
+    assert!(shorten(&shorter, 1).is_none());
+}

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import RunUsageEstimate from "./RunUsageEstimate";
 import type { UsageEstimate } from "../lib/usageEstimate";
 
@@ -145,6 +146,16 @@ describe("RunUsageEstimate", () => {
       .closest("details")!;
     expect(disclosure).not.toHaveAttribute("open");
     expect(disclosure).toHaveTextContent(/Retries, how much each reviewer/);
+  });
+
+  it("offers the limits in Settings, whether or not one is set", async () => {
+    const onLimits = vi.fn();
+    render(<RunUsageEstimate estimate={base} onLimits={onLimits} />);
+    expect(screen.getByText("Limits").parentElement).toHaveTextContent("None");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Change in Settings" }));
+    expect(onLimits).toHaveBeenCalledOnce();
   });
 
   it("renders nothing without an estimate", () => {

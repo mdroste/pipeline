@@ -2,10 +2,12 @@
 // the files and decides which paths are documents or folders.
 import { useState } from "react";
 import { inputSlotExtensions } from "../../lib/workflowPlaceholders";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import Notice from "../../ui/Notice";
+import SettingRow from "../../ui/SettingRow";
 import { useReviewSetupEnvironment } from "../reviewSetupEnvironment";
 import { useReviewDrop } from "./useReviewDrop";
 
@@ -69,7 +71,7 @@ export function AttachmentList({
                 disabled={disabled}
                 onClick={() => remove(path)}
               >
-                <Icon name="close" size="sm" />
+                <Icon name="close" />
               </IconButton>
             )}
           </li>
@@ -131,7 +133,7 @@ export default function OptionalDocuments({
       if (selection && root.current)
         add(Array.isArray(selection) ? selection : [selection]);
     } catch (cause) {
-      setError(`Couldn't open the picker. ${workbenchErrorMessage(cause)}`);
+      setError(couldnt("open the picker", cause));
     } finally {
       setPicking(false);
     }
@@ -142,61 +144,50 @@ export default function OptionalDocuments({
       className="review-attachments"
       data-drag-over={over || undefined}
     >
-      <div className="review-design-row">
-        <div className="review-design-copy">
-          <h3>
-            Optional documents
-            {paths.length ? ` (${paths.length}/${LIMIT})` : ""}
-          </h3>
-          <p>
-            {!available
+      <div>
+        <SettingRow
+          label={`Optional documents${paths.length ? ` (${paths.length}/${LIMIT})` : ""}`}
+          description={
+            !available
               ? "No step in this workflow reads optional documents. Remove them or choose another workflow."
-              : batch
-                ? "Every review in this batch shares these files and folders."
-                : "Drop references, data files or code folders here for context."}
-          </p>
-        </div>
-        {available && (
-          <div className="review-drop-actions">
-            <Button
-              size="sm"
-              onClick={() => choose(false)}
-              disabled={busy || paths.length >= LIMIT}
-            >
-              Add files…
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => choose(true)}
-              disabled={busy || paths.length >= LIMIT}
-            >
-              Add folders…
-            </Button>
-          </div>
-        )}
+              : batch &&
+                "Every review in this batch shares these files and folders."
+          }
+        >
+          {available && (
+            <>
+              <Button
+                size="sm"
+                onClick={() => choose(false)}
+                disabled={busy || paths.length >= LIMIT}
+              >
+                Add files…
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => choose(true)}
+                disabled={busy || paths.length >= LIMIT}
+              >
+                Add folders…
+              </Button>
+            </>
+          )}
+        </SettingRow>
       </div>
       {paths.length > 0 && (
-        <>
-          <AttachmentList
-            paths={paths}
-            disabled={busy}
-            remove={(path) => {
-              setError(null);
-              onChange(paths.filter((other) => other !== path));
-            }}
-          />
-          {available && (
-            <p className="review-meta">
-              By default, model steps that read the main document can consult
-              these files. See Details for this workflow.
-            </p>
-          )}
-        </>
+        <AttachmentList
+          paths={paths}
+          disabled={busy}
+          remove={(path) => {
+            setError(null);
+            onChange(paths.filter((other) => other !== path));
+          }}
+        />
       )}
       {error && (
-        <p role="alert" className="text-ui-label text-danger">
+        <Notice variant="inline" tone="error" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
     </div>
   );

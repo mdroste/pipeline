@@ -4,8 +4,9 @@
 import { useRef, useState, type RefObject } from "react";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "../../ui";
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
-import Tooltip from "../../ui/Tooltip";
+import { ACCESS_LEVELS } from "../../lib/assistantAccess";
 import type { ConversationProvider } from "../../lib/workspaceProviders";
 import type { Recipient, SecondKind } from "../../lib/secondModel";
 
@@ -80,7 +81,6 @@ export function SecondOpinionButton({
   second,
   disabled,
   selected,
-  className = "workspace-copy-button",
   iconOnly = false,
   onMenu,
 }: {
@@ -88,7 +88,6 @@ export function SecondOpinionButton({
   disabled: boolean;
   /** A passage selected in an answer, to ask about instead of the latest answer. */
   selected?: { itemId: string; passage: string };
-  className?: string;
   /** A small icon button with a tooltip, as in a message's actions. */
   iconOnly?: boolean;
   /** Told when the choice of model opens and closes. */
@@ -121,23 +120,22 @@ export function SecondOpinionButton({
           aria-expanded={second.name ? undefined : open}
           onClick={() => (second.name ? ask() : setOpen(!open))}
         >
-          <Icon name="review" className="h-4 w-4" />
+          <Icon name="review" />
         </IconButton>
       ) : (
-        <Tooltip label={hint}>
-          <button
-            ref={trigger}
-            type="button"
-            className={className}
-            disabled={disabled}
-            aria-haspopup={second.name ? undefined : "menu"}
-            aria-expanded={second.name ? undefined : open}
-            onClick={() => (second.name ? ask() : setOpen(!open))}
-          >
-            <Icon name="review" className="h-4 w-4 shrink-0" />
-            <span>Second opinion</span>
-          </button>
-        </Tooltip>
+        <Button
+          ref={trigger}
+          size="sm"
+          variant="quiet"
+          tooltip={hint}
+          disabled={disabled}
+          aria-haspopup={second.name ? undefined : "menu"}
+          aria-expanded={second.name ? undefined : open}
+          onClick={() => (second.name ? ask() : setOpen(!open))}
+        >
+          <Icon name="review" />
+          <span>Second opinion</span>
+        </Button>
       )}
       <Menu
         open={open}
@@ -185,19 +183,17 @@ export function RecipientChip({ second }: { second: SecondModelView }) {
           <span className="text-ink-muted">
             {second.recipient === "both"
               ? ` · ${second.name} is read only`
-              : " · Read only"}
+              : ` · ${ACCESS_LEVELS.read}`}
           </span>
         )}
       </span>
-      <Tooltip label={`Send to ${first} only`}>
-        <button
-          type="button"
-          aria-label={`Send to ${first} only`}
-          onClick={() => second.setRecipient(null)}
-        >
-          <Icon name="close" className="h-3.5 w-3.5" />
-        </button>
-      </Tooltip>
+      <IconButton
+        size="sm"
+        label={`Send to ${first} only`}
+        onClick={() => second.setRecipient(null)}
+      >
+        <Icon name="close" />
+      </IconButton>
     </div>
   );
 }
@@ -277,21 +273,20 @@ export function AddressButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Tooltip label="Address this message to another model (or type @)">
-        <button
-          ref={trigger}
-          type="button"
-          className="workspace-address-button"
-          aria-label="Address this message"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          data-set={second.recipient ? true : undefined}
-          disabled={disabled}
-          onClick={() => setOpen((value) => !value)}
-        >
-          @
-        </button>
-      </Tooltip>
+      <IconButton
+        ref={trigger}
+        size="sm"
+        className="workspace-address-button"
+        label="Address this message"
+        tooltip="Address this message to another model (or type @)"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-set={second.recipient ? true : undefined}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+      >
+        @
+      </IconButton>
       <Menu
         open={open}
         onClose={() => setOpen(false)}

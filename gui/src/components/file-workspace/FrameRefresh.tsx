@@ -3,8 +3,8 @@ import { createTwoFilesPatch } from "diff";
 import { compareFrames, updateFrames } from "../../lib/deckOrigins";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
 import { studioClient, type EditorFile } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { Button, Checkbox, Notice } from "../../ui";
+import { couldnt } from "../../lib/workbenchError";
+import { Button, Checkbox, Fold, Notice } from "../../ui";
 
 export default function FrameRefresh({
   workspaceId,
@@ -33,7 +33,7 @@ export default function FrameRefresh({
       setComparison(await compareFrames(source, parent));
       setParentHash(parent.hash);
     } catch (e) {
-      setError(`Couldn't check the frames. ${workbenchErrorMessage(e)}`);
+      setError(couldnt("check the frames", e));
     } finally {
       setBusy(false);
     }
@@ -60,7 +60,7 @@ export default function FrameRefresh({
         ),
       );
     } catch (e) {
-      setError(`Couldn't stage the frames. ${workbenchErrorMessage(e)}`);
+      setError(couldnt("stage the frames", e));
     } finally {
       setBusy(false);
     }
@@ -85,8 +85,7 @@ export default function FrameRefresh({
                   )
                 }
               />
-              <details>
-                <summary>View frame changes</summary>
+              <Fold title="View frame changes">
                 <pre className="overflow-auto">
                   {createTwoFilesPatch(
                     source.path,
@@ -95,7 +94,7 @@ export default function FrameRefresh({
                     u.after,
                   )}
                 </pre>
-              </details>
+              </Fold>
             </div>
           ))}
           {comparison.conflicts.length > 0 && (

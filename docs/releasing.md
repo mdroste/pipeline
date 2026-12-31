@@ -75,7 +75,9 @@ produce an AppImage.
 4. Start **Release** on that tag. Choose `all` for a full release, or one
    platform to rebuild missing installers. The default, `macos`, builds both
    Apple Silicon and Intel installers. Both macOS architectures always build
-   together.
+   together. Only one run works on a tag at a time, and GitHub cancels a waiting
+   run when you start another, so let each run finish before starting the next.
+   A run started on a branch fails without building anything.
 
 The workflow first checks that the version matches, that GitHub verifies the
 tag signature, and that the tag points at the workflow's commit. It creates a
@@ -217,9 +219,9 @@ Before you publish, test the candidate by hand.
   application show **Michael Droste** as the verified publisher. Signing
   doesn't guarantee that every SmartScreen reputation warning disappears
   immediately.
-- Update from the previous release on each platform. Choose **Install version**
-  with the new number, then **Restart now**, and check that the new version
-  opens with its data. On macOS, repeat this from an account that isn't an
+- Update from the previous release on each platform. Choose **Install** in the
+  banner, then **Restart now**, and check that the new version opens with its
+  data. On macOS, repeat this from an account that isn't an
   administrator. On Windows, check that the installer shows only its progress
   and reopens Pipeline.
 - Hold one conversation and run one review with each connection: ChatGPT,
@@ -317,8 +319,8 @@ that depend on it.
 
 On macOS, try **Voice chat** with microphone and speech recognition access
 denied, then granted. Ask two questions in one conversation. Check that
-the microphone turns off during replies and when you switch conversations.
-Try **Mute mic**, **Skip reply**, and **End voice chat**.
+the microphone turns off during answers and when you switch conversations.
+Try **Mute mic**, **Skip answer**, and **End voice chat**.
 
 #### Web access
 
@@ -357,7 +359,10 @@ Try **Mute mic**, **Skip reply**, and **End voice chat**.
   Confirm Python and subprocess commands work, and cleanup preserves unrelated commands.
 - On Linux, check read-only and editable folders without `.env`. Create `.env`
   during a command and confirm it stays unreadable. Check FUSE access and
-  app-specific namespace permissions with AppArmor enabled.
+  app-specific namespace permissions with AppArmor enabled. On Ubuntu with its
+  default AppArmor settings, **Access** must say that the system
+  doesn't let Pipeline create the sandbox. Allow namespaces, choose **Check
+  again**, and confirm that commands run without restarting Pipeline.
 - On Windows, run from a standard account. Accept and decline the firewall
   guard's administrator prompt, and verify that offline commands need no prompt.
   Check that a networked command still works after reopening Pipeline, and that
@@ -390,6 +395,8 @@ Explorer** on Windows, **Show in folder** on Linux) and **Print…**.
 
 On Windows, test Claude inside WSL2 with paths containing spaces and Unicode,
 a separate Linux sign-in, and cancellation that stops Linux child processes.
+Send at least one message: no automated test starts the launcher that runs
+Claude Code there.
 Check native ChatGPT commands and native research jobs separately.
 
 #### LaTeX on Windows
@@ -478,7 +485,7 @@ Each build signs a package for Pipeline's updater: an app archive on macOS, and
 the installer itself on Windows and Linux. The final job adds a `latest.json` file
 that lists them, and checks every signature against the public key in
 `gui/src-tauri/tauri.conf.json`. A release without those files still shows
-researchers the update, with **Download version** in place of **Install version**.
+researchers the update, with **Download** in place of **Install**.
 
 Copies of Pipeline trust only that public key, and they can't update themselves
 past a change to it. Keep the private key and its password in a password manager.

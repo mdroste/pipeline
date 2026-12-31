@@ -6,8 +6,8 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { listenNative } from "../lib/nativeEvents";
 import type { EngineDownloadProgress, EngineStatus } from "../lib/engineTypes";
 import EngineInstallStatus, { type PhaseStatus } from "./EngineInstallStatus";
-import ReportIssueLink from "./ReportIssueLink";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { isWindows } from "../lib/platform";
+import { couldnt, workbenchErrorMessage } from "../lib/workbenchError";
 import { Badge, Button, Notice, Skeleton } from "../ui";
 
 /** Cap the streamed install log kept in memory. */
@@ -20,7 +20,7 @@ const BACKGROUND_POLL_MS = 2500;
  * Installable native extraction engines: the Full Parser and, on Windows, its
  * graphics card recognition. Everything lands under ~/.pipeline/native/ and
  * is removed by Uninstall. Researchers know the parser only as the Full
- * Parser; engines.rs names the PaddleOCR-VL model once, in its description.
+ * Parser, so its description in engines.rs, which names its model, isn't shown.
  */
 export default function EnginesPanel({
   onSystemChange,
@@ -79,9 +79,7 @@ export default function EnginesPanel({
         if (refreshGeneration.current !== generation) return;
         setEngines([]);
         onEngineStatusChange?.([]);
-        setEngineStatusError(
-          `Couldn’t check the Full Parser: ${workbenchErrorMessage(reason)}`,
-        );
+        setEngineStatusError(couldnt("check the Full Parser", reason));
       },
     );
     void Promise.allSettled([engineRequest]).then(() => {
@@ -95,9 +93,7 @@ export default function EnginesPanel({
     try {
       await storageClient.openDirectory();
     } catch (e) {
-      setOpenDirError(
-        `Couldn’t open ~/.pipeline/: ${workbenchErrorMessage(e)}`,
-      );
+      setOpenDirError(couldnt("open ~/.pipeline/", e));
     } finally {
       setOpeningPipelineDir(false);
     }
@@ -139,9 +135,7 @@ export default function EnginesPanel({
         registered.forEach((unlisten) => unlisten());
         if (live && failed) {
           setListenerError(
-            `Couldn’t follow install progress: ${workbenchErrorMessage(
-              failed.reason,
-            )}. Retry before you install or uninstall the parser.`,
+            `${couldnt("follow install progress", failed.reason)} Retry before you install or uninstall the parser.`,
           );
         }
         return;
@@ -184,7 +178,7 @@ export default function EnginesPanel({
         "This removes its installed software and model files. You can install it again later.",
         {
           title: "Uninstall the Full Parser?",
-          confirmLabel: "Uninstall",
+          confirmLabel: "Uninstall Full Parser",
           destructive: true,
         },
       ))
@@ -216,7 +210,7 @@ export default function EnginesPanel({
     try {
       await engineClient.cancelInstall();
     } catch (caught) {
-      setError(`Couldn’t stop the install: ${workbenchErrorMessage(caught)}`);
+      setError(couldnt("stop the install", caught));
     }
   };
 
@@ -259,7 +253,6 @@ export default function EnginesPanel({
       {openDirError && (
         <Notice tone="error" role="alert">
           {openDirError}
-          <ReportIssueLink />
         </Notice>
       )}
 
@@ -274,7 +267,6 @@ export default function EnginesPanel({
           }
         >
           {engineStatusError}
-          <ReportIssueLink />
         </Notice>
       )}
 
@@ -292,7 +284,6 @@ export default function EnginesPanel({
           }
         >
           {listenerError}
-          <ReportIssueLink />
         </Notice>
       )}
 
@@ -305,13 +296,13 @@ export default function EnginesPanel({
         // number is worth showing.
         const version =
           engine.version && !engine.version.startsWith("paddleocr-")
-            ? ` · ${engine.version}`
-            : "";
+            ? engine.version
+            : null;
         return (
           <section
             key={engine.id}
             aria-label={engine.label}
-            className="space-y-3 rounded-ui-md border border-line p-4"
+            className="space-y-3 border-t border-line pt-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -321,7 +312,14 @@ export default function EnginesPanel({
                 {!available ? (
                   <Badge showLabel kind="attention" label="Unavailable" />
                 ) : engine.installed ? (
-                  <Badge showLabel kind="ok" label={`Installed${version}`} />
+                  <>
+                    <Badge showLabel kind="ok" label="Installed" />
+                    {version && (
+                      <span className="text-ui-meta text-ink-muted">
+                        {version}
+                      </span>
+                    )}
+                  </>
                 ) : engine.damaged ? (
                   <Badge showLabel kind="attention" label="Damaged" />
                 ) : (
@@ -361,7 +359,7 @@ export default function EnginesPanel({
                         onClick={() => uninstall(engine.id)}
                         disabled={actionBlocked}
                       >
-                        {engine.update_version ? "Remove" : "Uninstall"}
+                        Uninstall
                       </Button>
                     )}
                   </>
@@ -378,9 +376,18 @@ export default function EnginesPanel({
               </div>
             </div>
 
-            <p className="text-ui-meta leading-relaxed text-ink-muted">
-              {engine.description}
-            </p>
+            {engine.id !== "paddleocr-vl-parser" ? (
+              <p className="text-ui-meta text-ink-muted">
+                {engine.description}
+              </p>
+            ) : (
+              isWindows && (
+                <p className="text-ui-meta text-ink-muted">
+                  On supported computers, the graphics card is set up
+                  automatically (up to 2 GB extra).
+                </p>
+              )
+            )}
 
             {!available && engine.unavailable_reason && (
               <Notice tone="warning">{engine.unavailable_reason}</Notice>
@@ -404,12 +411,6 @@ export default function EnginesPanel({
               </p>
             ) : (
               <>
-                {isBusy && (
-                  <Notice role="status">
-                    Installation continues in the background if you leave this
-                    page.
-                  </Notice>
-                )}
                 {(isBusy || (error && logLines.length > 0)) && (
                   <EngineInstallStatus
                     active={isBusy}
@@ -417,6 +418,12 @@ export default function EnginesPanel({
                     download={download}
                     logLines={logLines}
                   />
+                )}
+                {isBusy && (
+                  <p className="text-ui-meta text-ink-muted" role="status">
+                    Installation continues in the background if you leave this
+                    page.
+                  </p>
                 )}
               </>
             )}
@@ -436,15 +443,14 @@ export default function EnginesPanel({
       {engines.length > 0 && (
         <p className="text-ui-meta text-ink-muted">
           Installed in{" "}
-          <button
-            type="button"
+          <Button
+            variant="link"
             onClick={openPipelineDir}
             disabled={openingPipelineDir}
             aria-busy={openingPipelineDir || undefined}
-            className="font-mono underline underline-offset-2 hover:text-ink"
           >
             ~/.pipeline/
-          </button>
+          </Button>
           .
         </p>
       )}
@@ -458,7 +464,6 @@ export default function EnginesPanel({
       {error && (
         <Notice tone="error" role="alert">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
     </div>

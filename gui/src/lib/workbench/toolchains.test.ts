@@ -62,7 +62,7 @@ describe("execution adapter templates", () => {
     expect(ADAPTER_HELP.stata).not.toContain("oldstata");
   });
 
-  it("uses the platform's Stata batch flag and declares the log", () => {
+  it("uses the platform’s Stata batch flag and declares the log", () => {
     expect(adapterTemplate("stata", "macos")).toEqual({
       argv: ["stata-mp", "-b", "do", "main.do"],
       outputs: ["main.log"],
@@ -111,7 +111,7 @@ describe("detected tools", () => {
     expect(toolsForAdapter(report, "command")).toHaveLength(4);
   });
 
-  it("fills a template but keeps a researcher's own script and options", () => {
+  it("fills a template but keeps a researcher’s own script and options", () => {
     const stata = report.tools[0];
     expect(
       JSON.parse(

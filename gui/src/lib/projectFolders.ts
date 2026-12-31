@@ -24,6 +24,9 @@ export interface ProjectFolder {
   filesStamp?: string | null;
 }
 
+/** Where a folder's path goes until one is chosen on this computer. */
+export const NOT_SET_UP_HERE = "Not set up on this computer";
+
 const operation = () => `folder-${crypto.randomUUID()}`;
 /** Further folders seen so far, and the project each belongs to. */
 const projects = new Map<string, string>();

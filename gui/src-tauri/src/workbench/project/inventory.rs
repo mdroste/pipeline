@@ -635,7 +635,11 @@ pub(crate) struct InventoryScan {
     workspace_root: Option<String>,
     settings_revision: i64,
     root: std::path::PathBuf,
+    /// The folder's identity now, which must hold until the list is saved.
     root_identity: String,
+    /// The one it was registered with, under which the list is saved, so that a
+    /// list from an earlier mount is one of the same folder.
+    registered_identity: String,
     settings: ProjectHomeSettings,
     /// The saved inventory's revision, or 0 when there is none.
     old_revision: i64,
@@ -720,6 +724,7 @@ impl InventoryScan {
             settings_revision: home.revision,
             root,
             root_identity,
+            registered_identity: workspace.root_identity.unwrap_or_default(),
             settings,
             old_revision,
             previous,
@@ -748,6 +753,14 @@ impl InventoryScan {
             *trust_times,
             ScanMode::Timed,
         )?;
+        if inventory.root_identity != self.root_identity {
+            return Err(WorkbenchError::conflict(
+                "Project folder changed during the scan; refresh again",
+            ));
+        }
+        inventory
+            .root_identity
+            .clone_from(&self.registered_identity);
         // An earlier build listed nested worktrees; their files are not missing.
         let left_out =
             |path: &str| ignored(path, &settings.ignored_paths) || inside_any(path, &worktrees);
@@ -907,9 +920,7 @@ impl ScannedInventory {
         let scan = &self.scan;
         // A different command/process may move the workspace root without this
         // feature's project lock. Revalidate after I/O, before publishing hashes.
-        if crate::workbench::store::root_identity(&scan.root)? != self.inventory.root_identity
-            || self.inventory.root_identity != scan.root_identity
-        {
+        if crate::workbench::store::root_identity(&scan.root)? != scan.root_identity {
             return Err(WorkbenchError::conflict(
                 "Project folder or preferences changed during the scan; refresh again",
             ));
@@ -926,7 +937,7 @@ impl ScannedInventory {
                 if workspace.archived_at.is_some()
                     || workspace.revision != scan.workspace_revision
                     || workspace.root != scan.workspace_root
-                    || workspace.root_identity.as_deref() != Some(scan.root_identity.as_str())
+                    || workspace.root_identity.as_deref() != Some(scan.registered_identity.as_str())
                     || super::home::home_record_on(connection, &scan.workspace_id)?.revision
                         != scan.settings_revision
                 {
@@ -957,36 +968,4 @@ fn update_inventory(
     InventoryScan::prepare(store, workspace_id, trust_times, true)?
         .scan()?
         .commit(store)
-}
-
-#[cfg(test)]
-#[test]
-fn inventory_limits_a_single_wide_directory() {
-    use crate::workbench::store::CreateWorkspaceRequest;
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().join("project");
-    fs::create_dir(&dir).unwrap();
-    let store = Store::open_at(&temp.path().join("store")).unwrap();
-    let ws = store
-        .create_workspace(CreateWorkspaceRequest {
-            name: "Scan".into(),
-            root: Some(dir.to_string_lossy().into()),
-            operation_id: "scan".into(),
-        })
-        .unwrap()
-        .record
-        .id;
-    fs::write(dir.join("zz_original.txt"), b"keep").unwrap();
-    refresh(&store, &ws).unwrap();
-    for i in 0..MAX_FILES {
-        fs::write(dir.join(i.to_string()), []).unwrap();
-    }
-    let scan: Inventory = decode(&refresh(&store, &ws).unwrap()).unwrap();
-    assert!(scan.files.len() <= MAX_FILES);
-    assert!(!scan.complete);
-    assert!(scan.warnings.iter().any(|w| w == LIMIT_WARNING));
-    assert!(scan
-        .files
-        .iter()
-        .any(|f| f.path == "zz_original.txt" && f.hash.is_some() && f.status != "missing"));
 }

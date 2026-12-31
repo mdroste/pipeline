@@ -509,7 +509,9 @@ pub fn reconcile_job(store: &Store, ws: &str, id: &str) -> WorkbenchResult<Resea
             [id],
             |r| r.get(0),
         )
-        .map_err(|e| WorkbenchError::storage("Failed to read finalization journal", e))?;
+        .optional()
+        .map_err(|e| WorkbenchError::storage("Failed to read finalization journal", e))?
+        .flatten();
     let v: Value = serde_json::from_str(&body.ok_or_else(|| {
         WorkbenchError::invalid("No completed adoption journal exists; the outcome remains unknown")
     })?)

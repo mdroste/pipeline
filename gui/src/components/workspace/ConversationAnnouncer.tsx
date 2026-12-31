@@ -63,8 +63,8 @@ export default function ConversationAnnouncer({
         setEnded(
           latest.current.failure ??
             (reply.trim()
-              ? `${answered} replied: ${shorten(reply.trim())}`
-              : `${answered} finished responding.`),
+              ? `${answered} answered: ${shorten(reply.trim())}`
+              : `${answered} finished.`),
         ),
       250,
     );

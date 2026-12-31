@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { Notice, Spinner } from "../../ui";
+import { EmptyState, Notice, Spinner } from "../../ui";
 import {
   conflictRows,
   newFileRows,
@@ -11,7 +11,13 @@ import {
   type DiffRequest,
   type FileDiff,
 } from "../../lib/versionControlClient";
+import { plural } from "../../lib/format";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import {
+  DiffNote,
+  DiffRow as Line,
+  DiffTable,
+} from "../file-workspace/DiffRows";
 
 /** A long regenerated file stays readable and the page stays responsive. */
 const MAX_ROWS = 4000;
@@ -33,30 +39,17 @@ function rowsFor(diff: FileDiff): DiffRow[] {
 const Rows = memo(function Rows({ rows }: { rows: DiffRow[] }) {
   const visible = rows.slice(0, MAX_ROWS);
   return (
-    <div className="vc-diff-table" role="table" aria-label="Changed lines">
+    <DiffTable>
       {visible.map((row, index) => (
-        <div key={index} role="row" className={`vc-diff-row is-${row.kind}`}>
-          <span className="vc-diff-number" aria-hidden="true">
-            {row.oldLine ?? ""}
-          </span>
-          <span className="vc-diff-number" aria-hidden="true">
-            {row.newLine ?? ""}
-          </span>
-          <span className="vc-diff-mark" aria-hidden="true">
-            {row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}
-          </span>
-          <span role="cell" className="vc-diff-text">
-            {row.text || " "}
-          </span>
-        </div>
+        <Line key={index} row={row} />
       ))}
       {rows.length > MAX_ROWS && (
-        <p className="vc-diff-message">
+        <DiffNote>
           Showing the first {MAX_ROWS.toLocaleString()} of{" "}
-          {rows.length.toLocaleString()} lines.
-        </p>
+          {plural(rows.length, "line")}.
+        </DiffNote>
       )}
-    </div>
+    </DiffTable>
   );
 });
 
@@ -119,8 +112,7 @@ export default memo(function DiffView({
       </div>
     );
   const message = MESSAGES[diff.kind];
-  if (message) return <p className="vc-diff-message">{message}</p>;
-  if (!rows.length)
-    return <p className="vc-diff-message">No changes to show.</p>;
+  if (message) return <EmptyState title={message} />;
+  if (!rows.length) return <EmptyState title="No changes to show." />;
   return <Rows rows={rows} />;
 });

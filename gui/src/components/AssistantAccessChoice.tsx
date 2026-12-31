@@ -1,25 +1,28 @@
 import { useId } from "react";
+import {
+  FILE_CHANGES_ALLOWED,
+  FILE_CHANGES_CHOICES,
+  READ_ONLY_MEANING,
+  type AccessMode,
+} from "../lib/assistantAccess";
 import { muted } from "../ui/classes";
 import Notice from "../ui/Notice";
 import Radio from "../ui/Radio";
 
-export type AssistantAccess = "inspect" | "edit";
+export type AssistantAccess = AccessMode;
 
 export const isAssistantAccess = (value: unknown): value is AssistantAccess =>
   value === "inspect" || value === "edit";
 
-const choices: Array<[AssistantAccess, string, string]> = [
-  [
-    "inspect",
-    "Read only",
-    "Assistants read files in this folder and explain what they find.",
-  ],
-  ["edit", "Allow edits", "Assistants can create and change files here."],
-];
+const descriptions: Record<AssistantAccess, string> = {
+  inspect: READ_ONLY_MEANING,
+  edit: "Assistants can create and change files here.",
+};
 
 /**
- * The project's default access for assistant conversations. A conversation
- * can still choose differently with Access below its message box.
+ * Whether assistants may change a project's files, for its conversations. A
+ * conversation can still choose a level of its own with Access below its
+ * message box.
  */
 export default function AssistantAccessChoice({
   value,
@@ -34,17 +37,17 @@ export default function AssistantAccessChoice({
 }) {
   const group = useId();
   return (
-    <fieldset className="space-y-1.5 text-xs" disabled={disabled}>
-      <legend className="mb-1">Assistant access</legend>
-      {choices.map(([id, label, description]) => (
+    <fieldset className="space-y-1.5 text-ui-meta" disabled={disabled}>
+      <legend className="mb-1">{FILE_CHANGES_ALLOWED}</legend>
+      {FILE_CHANGES_CHOICES.map((choice) => (
         <Radio<AssistantAccess>
-          key={id}
+          key={choice.value}
           name={group}
-          value={id}
-          checked={value === id}
+          value={choice.value}
+          checked={value === choice.value}
           onChange={onChange}
-          label={label}
-          description={description}
+          label={choice.label}
+          description={descriptions[choice.value]}
         />
       ))}
       {value === "edit" && (

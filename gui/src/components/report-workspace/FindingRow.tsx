@@ -10,14 +10,13 @@ import { InlineMathText } from "../report-viewer/CompactMarkdown";
 import SeverityLabel from "../report-viewer/SeverityLabel";
 import FindingDetail from "./FindingDetail";
 import type { Annotation } from "./findingNotes";
-import { QUOTE_CHECK_LABELS, type QuoteCheck } from "./quoteStatus";
+import { quoteCheckPhrase, type QuoteCheck } from "./quoteStatus";
 import "./findings.css";
 
 interface FindingRowProps {
   issue: Issue;
   /** The finding's number in the report, shown as "#7". */
   number: number;
-  total: number;
   annotation: Annotation | undefined;
   /** Opened in place, on a narrow report. */
   isOpen: boolean;
@@ -28,10 +27,8 @@ interface FindingRowProps {
   /** The finding a link opened this view at. */
   isCurrent: boolean;
   annotationsLoaded: boolean;
-  /** When notes were last saved; only an open row needs it. */
-  savedAt: Date | null;
   pagesUnavailable: boolean;
-  /** "On revision list" and the like, in a project. */
+  /** "On revision list" and the like, in a project, once it is decided. */
   revisionStatus?: string;
   quote: QuoteCheck | null;
   onOpenEvidence:
@@ -53,14 +50,12 @@ const QUOTE_TONES: Partial<Record<QuoteCheck, string>> = {
 const FindingRow = memo(function FindingRow({
   issue,
   number,
-  total,
   annotation,
   isOpen,
   isSelected,
   split,
   isCurrent,
   annotationsLoaded,
-  savedAt,
   pagesUnavailable,
   revisionStatus,
   quote,
@@ -119,8 +114,9 @@ const FindingRow = memo(function FindingRow({
             </span>
             {!split && (
               <Icon
+                size="sm"
                 name="chevron-down"
-                className={`mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform ${isOpen ? "rotate-180" : ""}`}
+                className={`mt-1 shrink-0 text-ink-muted transition-transform ${isOpen ? "rotate-180" : ""}`}
               />
             )}
           </span>
@@ -137,7 +133,7 @@ const FindingRow = memo(function FindingRow({
                   {meta.length > 0 && (
                     <span className="text-ink-muted"> · </span>
                   )}
-                  {QUOTE_CHECK_LABELS[quoteProblem]}
+                  {quoteCheckPhrase(quoteProblem)}
                 </span>
               )}
               {annotation?.note?.trim() && (
@@ -155,10 +151,8 @@ const FindingRow = memo(function FindingRow({
           <FindingDetail
             issue={issue}
             number={number}
-            total={total}
             annotation={annotation}
             annotationsLoaded={annotationsLoaded}
-            savedAt={savedAt}
             pagesUnavailable={pagesUnavailable}
             onOpenEvidence={onOpenEvidence}
             onNote={onNote}

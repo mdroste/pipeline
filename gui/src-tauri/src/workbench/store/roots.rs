@@ -1,6 +1,20 @@
 //! Registration and dispatch share the same project-root authority checks.
+//!
+//! A folder's identity is its device and inode number when it was registered, and
+//! every record made in the folder keeps that string: edits, connections, command
+//! approvals and automations. A replaced folder has another inode. The device
+//! number is the system's name for the volume, handed out again at each mount, so
+//! it can change while the folder stays the same. An inode alone doesn't show that
+//! it stayed: two drives prepared the same way give their first folders the same
+//! numbers. `folder_volumes` therefore holds the volume of each saved identity, and
+//! a different device number is accepted only on that volume (`volume.rs`).
 use super::{Store, WorkbenchError, WorkbenchResult, Workspace};
+use rusqlite::{params, Connection, OptionalExtension as _};
 use std::path::{Path, PathBuf};
+
+#[cfg(all(test, unix))]
+pub(crate) mod test_drive;
+mod volume;
 
 pub(crate) fn canonical_workspace_root(root: &Path, store_root: &Path) -> WorkbenchResult<PathBuf> {
     if !root.is_absolute() {
@@ -48,6 +62,8 @@ pub(crate) fn canonical_workspace_root(root: &Path, store_root: &Path) -> Workbe
     Ok(canonical)
 }
 
+/// The folder's identity as the system gives it now. Compare a saved one with
+/// `is_folder` or `is_copy`, not with this string.
 pub(crate) fn root_identity(root: &Path) -> WorkbenchResult<String> {
     #[cfg(unix)]
     let metadata = std::fs::metadata(root).map_err(|error| {
@@ -56,7 +72,10 @@ pub(crate) fn root_identity(root: &Path) -> WorkbenchResult<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
-        Ok(format!("unix:{}:{}", metadata.dev(), metadata.ino()))
+        let device = metadata.dev();
+        #[cfg(test)]
+        let device = device + test_drive::mounts();
+        Ok(format!("unix:{device}:{}", metadata.ino()))
     }
     #[cfg(windows)]
     {
@@ -89,6 +108,170 @@ pub(crate) fn root_identity(root: &Path) -> WorkbenchResult<String> {
     }
 }
 
+/// The device and inode of a Unix identity. A Windows one names its volume by a
+/// serial number, which stays, so it is only ever compared whole.
+fn numbers(identity: &str) -> Option<(&str, &str)> {
+    let (device, inode) = identity.strip_prefix("unix:")?.split_once(':')?;
+    Some((device, inode.split(':').next()?))
+}
+
+fn same_inode(saved: &str, current: &str) -> bool {
+    matches!((numbers(saved), numbers(current)), (Some(a), Some(b)) if a.1 == b.1)
+}
+
+/// Whether the folder that is `current` on the volume `now` is the one saved as
+/// `saved` on the volume `known`.
+fn still_same(saved: &str, current: &str, known: Option<&str>, now: Option<&str>) -> bool {
+    match (known, now) {
+        (Some(known), Some(now)) if known == now => saved == current || same_inode(saved, current),
+        // Another drive can be handed the number this one had. A share only goes
+        // by its address, and one share can have several.
+        (Some(known), Some(now)) => {
+            saved == current && (volume::is_share(known) || volume::is_share(now))
+        }
+        _ => saved == current,
+    }
+}
+
+fn recorded_volume(
+    connection: &Connection,
+    workspace: &str,
+    identity: &str,
+) -> WorkbenchResult<Option<String>> {
+    connection
+        .query_row(
+            "SELECT volume FROM folder_volumes WHERE workspace_id=?1 AND identity=?2",
+            [workspace, identity],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read the volume of a folder", error))
+}
+
+/// Saves the volume of a folder just seen to be exactly the one saved as `identity`.
+fn remember_volume(connection: &Connection, workspace: &str, identity: &str, volume: &str) {
+    // Whatever else is writing comes first; the next use saves it.
+    let _ = connection
+        .busy_timeout(std::time::Duration::ZERO)
+        .and_then(|()| {
+            connection.execute(
+                "INSERT OR IGNORE INTO folder_volumes(workspace_id,identity,volume) VALUES(?1,?2,?3)",
+                [workspace, identity, volume],
+            )
+        });
+}
+
+/// Whether the folder at `root` is still the one that `workspace`'s records call
+/// `saved`, on any mount of its volume.
+pub(crate) fn is_folder(
+    connection: &Connection,
+    workspace: &str,
+    saved: &str,
+    root: &Path,
+) -> WorkbenchResult<bool> {
+    let current = root_identity(root)?;
+    if saved != current && !same_inode(saved, &current) {
+        return Ok(false);
+    }
+    let known = recorded_volume(connection, workspace, saved)?;
+    let now = known.is_some().then(|| volume::of(root)).flatten();
+    Ok(still_same(
+        saved,
+        &current,
+        known.as_deref(),
+        now.as_deref(),
+    ))
+}
+
+/// Whether the edit copy, or other folder of Pipeline's, at `path` is still the one
+/// saved as `saved`. `holder`, which it is in, is known to be the same as before: it
+/// is the project folder, already checked, or the research data folder, where the
+/// record itself lies. A new device number that the two share is their volume
+/// mounted again.
+pub(crate) fn is_copy(holder: &Path, saved: &str, path: &Path) -> WorkbenchResult<bool> {
+    let current = root_identity(path)?;
+    if saved == current {
+        return Ok(true);
+    }
+    let holder = root_identity(holder)?;
+    let device = |identity| numbers(identity).map(|(device, _)| device);
+    Ok(same_inode(saved, &current)
+        && device(&current) == device(&holder)
+        && volume::of(path).is_some())
+}
+
+/// The identity that `workspace`'s records hold for the folder that is `current` on
+/// `volume`, the one it is registered with first. It has had the folder before.
+fn identity_on(
+    connection: &Connection,
+    workspace: &Workspace,
+    current: &str,
+    volume: &str,
+) -> WorkbenchResult<Option<String>> {
+    let failed = |error| WorkbenchError::storage("Failed to read the volume of a folder", error);
+    let mut statement = connection
+        .prepare(
+            "SELECT identity FROM folder_volumes WHERE workspace_id=?1 AND volume=?2 ORDER BY identity IS ?3 DESC,rowid",
+        )
+        .map_err(failed)?;
+    let saved = statement
+        .query_map(
+            params![workspace.id, volume, workspace.root_identity],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failed)?;
+    Ok(saved.into_iter().find(|saved| same_inode(saved, current)))
+}
+
+/// The identity to save for a folder the researcher has just chosen. Choosing a
+/// folder the project has now or had before keeps the identity its records hold. An
+/// earlier version saved no volume with it; there, the same place and inode and this
+/// choice say which volume it was on. A folder on another drive that was handed the
+/// same numbers gets `:2` after them, so that the records of the first stay apart.
+pub(super) fn choose(
+    connection: &Connection,
+    workspace: &Workspace,
+    root: &Path,
+) -> WorkbenchResult<String> {
+    let current = root_identity(root)?;
+    let now = volume::of(root);
+    let mut identity = current.clone();
+    if let Some(now) = &now {
+        if let Some(saved) = identity_on(connection, workspace, &current, now)? {
+            identity = saved;
+        } else if let Some(saved) = &workspace.root_identity {
+            if workspace.root.as_deref().map(Path::new) == Some(root)
+                && same_inode(saved, &current)
+                && recorded_volume(connection, &workspace.id, saved)?.is_none()
+            {
+                identity.clone_from(saved);
+            }
+        }
+        let mut drives = 1;
+        while recorded_volume(connection, &workspace.id, &identity)?
+            .is_some_and(|known| known != *now)
+        {
+            drives += 1;
+            identity = format!("{current}:{drives}");
+        }
+    }
+    let saved = match &now {
+        Some(volume) => connection.execute(
+            "INSERT OR REPLACE INTO folder_volumes(workspace_id,identity,volume) VALUES(?1,?2,?3)",
+            params![workspace.id, identity, volume],
+        ),
+        None => connection.execute(
+            "DELETE FROM folder_volumes WHERE workspace_id=?1 AND identity=?2",
+            [&workspace.id, &identity],
+        ),
+    };
+    saved
+        .map_err(|error| WorkbenchError::storage("Failed to save the volume of a folder", error))?;
+    Ok(identity)
+}
+
 impl Store {
     pub(crate) fn registered_root(&self, workspace: &Workspace) -> WorkbenchResult<PathBuf> {
         let registered = workspace
@@ -96,100 +279,55 @@ impl Store {
             .as_deref()
             .ok_or_else(|| WorkbenchError::invalid("Register a project folder first"))?;
         let canonical = canonical_workspace_root(Path::new(registered), &self.root)?;
-        if workspace.root_identity.as_deref() != Some(root_identity(&canonical)?.as_str()) {
+        let saved = workspace.root_identity.as_deref().unwrap_or_default();
+        let current = root_identity(&canonical)?;
+        let now = volume::of(&canonical);
+        let connection = self.pooled_connection()?;
+        let known = recorded_volume(&connection, &workspace.id, saved)?;
+        if !still_same(saved, &current, known.as_deref(), now.as_deref()) {
             return Err(WorkbenchError::invalid(
-                "The registered project folder has changed. Register the folder again before continuing",
+                "This project's folder has changed: it was replaced, or another disk is in its place. Choose the folder again in Project settings",
             ));
         }
+        if let (None, Some(volume)) = (known, now) {
+            remember_volume(&connection, &workspace.id, saved, &volume);
+        }
         Ok(canonical)
+    }
+
+    /// `is_folder`, for a caller without a connection of its own.
+    pub(crate) fn is_folder(
+        &self,
+        workspace: &str,
+        saved: &str,
+        root: &Path,
+    ) -> WorkbenchResult<bool> {
+        is_folder(&*self.pooled_connection()?, workspace, saved, root)
+    }
+
+    /// The identity to save in a record about `root`: the one `workspace` was
+    /// registered with while that is this folder, so records made on different
+    /// mounts agree, and otherwise the one it has now.
+    pub(crate) fn folder_identity(
+        &self,
+        workspace: &Workspace,
+        root: &Path,
+    ) -> WorkbenchResult<String> {
+        let Some(saved) = &workspace.root_identity else {
+            return root_identity(root);
+        };
+        let connection = self.pooled_connection()?;
+        if !is_folder(&connection, &workspace.id, saved, root)? {
+            return root_identity(root);
+        }
+        if recorded_volume(&connection, &workspace.id, saved)?.is_none() {
+            if let Some(volume) = volume::of(root) {
+                remember_volume(&connection, &workspace.id, saved, &volume);
+            }
+        }
+        Ok(saved.clone())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::{
-        CreateSessionRequest, CreateWorkspaceRequest, RegisterWorkspaceRootRequest,
-    };
-    use super::*;
-    fn fixture() -> (tempfile::TempDir, Store, Workspace, String) {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("project");
-        std::fs::create_dir(&root).unwrap();
-        let store = Store::open_at(&t.path().join("store")).unwrap();
-        let ws = store
-            .create_workspace(CreateWorkspaceRequest {
-                name: "test".into(),
-                root: Some(root.to_string_lossy().into()),
-                operation_id: "workspace".into(),
-            })
-            .unwrap()
-            .record;
-        let session = store
-            .create_session(CreateSessionRequest {
-                workspace_id: Some(ws.id.clone()),
-                title: "test".into(),
-                operation_id: "session".into(),
-            })
-            .unwrap()
-            .record
-            .id;
-        (t, store, ws, session)
-    }
-    #[test]
-    fn runtime_rejects_missing_or_replaced_root_until_explicit_registration() {
-        let (t, s, ws, session) = fixture();
-        let root = PathBuf::from(ws.root.as_ref().unwrap());
-        assert_eq!(s.runtime_root(&session).unwrap(), root);
-        std::fs::rename(&root, t.path().join("original")).unwrap();
-        assert!(s.runtime_root(&session).is_err());
-        std::fs::create_dir(&root).unwrap();
-        assert!(s
-            .runtime_root(&session)
-            .unwrap_err()
-            .message
-            .contains("changed"));
-        s.register_workspace_root(RegisterWorkspaceRootRequest {
-            workspace_id: ws.id,
-            root: root.to_string_lossy().into(),
-            operation_id: "register".into(),
-            expected_revision: ws.revision,
-        })
-        .unwrap();
-        assert_eq!(s.runtime_root(&session).unwrap(), root);
-    }
-    #[cfg(unix)]
-    #[test]
-    fn runtime_rejects_symlink_substitution_including_private_storage() {
-        for private in [false, true] {
-            let (t, s, ws, session) = fixture();
-            let root = PathBuf::from(ws.root.unwrap());
-            std::fs::rename(&root, t.path().join("original")).unwrap();
-            let target = if private {
-                s.root.clone()
-            } else {
-                let p = t.path().join("other");
-                std::fs::create_dir(&p).unwrap();
-                p
-            };
-            std::os::unix::fs::symlink(target, &root).unwrap();
-            assert!(s.runtime_root(&session).is_err());
-        }
-    }
-    #[test]
-    fn rootless_conversations_keep_their_private_owned_root() {
-        let (_t, s, _ws, _session) = fixture();
-        let id = s
-            .create_session(CreateSessionRequest {
-                workspace_id: None,
-                title: "unfiled".into(),
-                operation_id: "unfiled".into(),
-            })
-            .unwrap()
-            .record
-            .id;
-        assert_eq!(
-            s.runtime_root(&id).unwrap(),
-            s.root.join("jobs/conversations").join(id)
-        );
-    }
-}
+mod tests;

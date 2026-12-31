@@ -428,7 +428,7 @@ describe("usePipeline run queue", () => {
     unmount();
   });
 
-  it("prepends a marker line when a run's log history is truncated", async () => {
+  it("prepends a marker line when a run’s log history is truncated", async () => {
     showPage("main");
     const { result, unmount } = await renderReady();
 
@@ -578,7 +578,7 @@ describe("usePipeline run queue", () => {
     expect(result.current.views[RUN].stageHistory[0].status).toBe("failed");
     expect(result.current.views["run-b"].state).toMatchObject({
       kind: "error",
-      message: "Cancelled before it started.",
+      message: "Stopped before it started.",
     });
     unmount();
   });
@@ -654,7 +654,7 @@ describe("usePipeline run queue", () => {
     await waitFor(() =>
       expect(result.current.setupError).toEqual({
         message:
-          "Could not receive review updates. Reload the window to reconnect.",
+          "Couldn’t receive review updates. Reload the window to reconnect.",
         details: "event permission denied",
       }),
     );
@@ -666,7 +666,7 @@ describe("usePipeline run queue", () => {
     consoleError.mockRestore();
   });
 
-  it("exposes each run's detected review routing summary", async () => {
+  it("exposes each run’s detected review routing summary", async () => {
     const { result, unmount } = await renderReady();
 
     act(() =>
@@ -682,7 +682,7 @@ describe("usePipeline run queue", () => {
       pass_key: "technical/claude",
       label: "Step: Technical",
       provider: "claude",
-      message: "You've hit your limit · resets 3am",
+      message: "You’ve hit your limit · resets 3am",
       status: "fallback_starting",
       fallback_provider: "codex",
       fallback_model: null,

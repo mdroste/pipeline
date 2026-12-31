@@ -11,15 +11,15 @@ import type {
   PaperWithRevision,
   ResearchNote,
 } from "../../lib/workbench/researchTypes";
-import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import type { Workspace } from "../../lib/workbench/sessionTypes";
+import { dateTimeLabel } from "../../lib/time";
 
 export type ProjectTab =
   import("../../lib/workspaceNavigation").WorkspaceDestination;
 
-import { button, linkButton, input, muted } from "../../ui/classes";
+import { muted } from "../../ui/classes";
 import "./ProjectPage.css";
-export { button, linkButton, input, muted };
+export { muted };
 
 export const op = () => `project-${crypto.randomUUID()}`;
 
@@ -53,7 +53,7 @@ const EDIT_STATES: Record<string, string> = {
   accepted: "Accepted",
   rejected: "Discarded",
   recovery_required: "Interrupted",
-  imported: "From the sender's computer; nothing changed here",
+  imported: "From the sender’s computer",
 };
 /** An assistant edit's state in plain words. */
 export const editStateLabel = (state: string) =>
@@ -69,16 +69,6 @@ export const TASK_STATUSES: Array<[string, string]> = [
 export const isOpenTask = (status: string) =>
   !["completed", "rejected"].includes(status);
 
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-/** Renders an ISO timestamp for reading; unparseable values are shown as stored. */
-export function formatDate(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? iso : dateFormat.format(parsed);
-}
 export const folderName = (path: string) =>
   path
     .replace(/[\\/]+$/, "")
@@ -87,26 +77,12 @@ export const folderName = (path: string) =>
 
 export const versionLabel = (paper: PaperWithRevision) =>
   paper.revision
-    ? `${paper.paper.title} · ${formatDate(paper.revision.capturedAt)}`
+    ? `${paper.paper.title} · ${dateTimeLabel(paper.revision.capturedAt)}`
     : paper.paper.title;
 /** A version that is no longer its document's latest, named by when it was
  * saved. */
 export const earlierVersionLabel = (capturedAt?: string | null) =>
-  capturedAt ? `Version of ${formatDate(capturedAt)}` : "Earlier version";
-
-const RUN_OUTCOMES: Record<ResearchExecution["outcome"], string> = {
-  queued: "Waiting to start",
-  running: "Running",
-  completed: "Finished",
-  failed: "Failed",
-  interrupted: "Stopped",
-  timed_out: "Timed out",
-  outcome_unknown: "Result not known",
-};
-/** A run's outcome in plain words. */
-export const runOutcomeLabel = (outcome: string) =>
-  RUN_OUTCOMES[outcome as ResearchExecution["outcome"]] ??
-  outcome.replaceAll("_", " ");
+  capturedAt ? `Version of ${dateTimeLabel(capturedAt)}` : "Earlier version";
 
 /** Shared state and actions the tab components receive from the surface. */
 export interface SurfaceApi {
@@ -115,7 +91,12 @@ export interface SurfaceApi {
   workspace: Workspace | null;
   act: (action: ProjectAction) => Promise<void>;
   run: (operation: () => Promise<unknown>) => Promise<void>;
-  saveSettings: (patch: Partial<HomeSettings>) => Promise<void>;
+  /** A control that shows its own failure passes `failed`; without it the
+   * failure goes to the project banner. */
+  saveSettings: (
+    patch: Partial<HomeSettings>,
+    failed?: (cause: unknown) => void,
+  ) => Promise<void>;
   /** Shows a failure in the project banner; any caught error is safe to pass. */
   reportError: (cause: unknown) => void;
   openAnnotation: (annotation: ProjectRecord<Annotation>) => void;

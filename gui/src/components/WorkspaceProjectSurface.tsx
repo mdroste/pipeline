@@ -16,7 +16,6 @@ import { projectClient } from "../lib/projectClient";
 import { briefNotes } from "../lib/project-overview/conversations";
 import { isThinProject } from "../lib/project-overview/manuscript";
 import {
-  button,
   folderName,
   muted,
   op,
@@ -29,7 +28,6 @@ import { useProjectSelectionActions } from "./project-surface/useProjectSelectio
 import ProjectDestination from "./project-surface/ProjectDestination";
 import ProjectSubnav from "./project-surface/ProjectSubnav";
 import type { WorkspaceProjectSurfaceProps } from "./project-surface/types";
-import ReportIssueLink from "./ReportIssueLink";
 import Notice from "../ui/Notice";
 import Button from "../ui/Button";
 import Spinner from "../ui/Spinner";
@@ -324,7 +322,7 @@ function WorkspaceProjectSurface({
     const paper = data?.papers.find((p) => p.paper.id === revision.paperId);
     if (!paper)
       throw new Error(
-        "This version's document is no longer in the project, so it can't take a new version.",
+        "This version’s document is no longer in the project, so it can’t take a new version.",
       );
     return paper;
   };
@@ -399,7 +397,7 @@ function WorkspaceProjectSurface({
           <Notice
             tone="error"
             role="alert"
-            title="Couldn't open this project."
+            title="Couldn’t open this project."
             action={
               <Button
                 size="sm"
@@ -413,7 +411,6 @@ function WorkspaceProjectSurface({
             }
           >
             {error}
-            <ReportIssueLink />
           </Notice>
         ) : (
           <Spinner label="Opening project…" />
@@ -492,10 +489,8 @@ function WorkspaceProjectSurface({
           </div>
           <nav aria-label="Project sections" className="flex flex-wrap gap-2">
             {workspaceSections.map((section) => (
-              <button
+              <Button
                 key={section.id}
-                type="button"
-                className={button}
                 aria-current={
                   workspaceDestinations[tab].section === section.id
                     ? "page"
@@ -507,7 +502,7 @@ function WorkspaceProjectSurface({
                 }}
               >
                 {section.label}
-              </button>
+              </Button>
             ))}
           </nav>
         </header>
@@ -521,7 +516,6 @@ function WorkspaceProjectSurface({
           dismissLabel="Dismiss this error"
         >
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {/* The header names the section and shows its views as tabs. Changes

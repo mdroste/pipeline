@@ -58,6 +58,10 @@ export default {
         scrim: "var(--ui-scrim)",
         ground: "var(--ui-ground)",
         hover: "var(--ui-hover)",
+        "hover-strong": "var(--ui-hover-strong)",
+        mark: "var(--ui-mark)",
+        "diff-add": "var(--ui-diff-add)",
+        "diff-del": "var(--ui-diff-del)",
         active: "var(--ui-active)",
         // Outline of a text field or select (3:1); not for dividers.
         "line-control": "var(--ui-control-border)",

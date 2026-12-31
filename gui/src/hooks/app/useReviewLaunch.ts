@@ -21,7 +21,7 @@ import { releaseClient } from "../../lib/workbench/releaseClient";
 import { confirmRerunRequirements } from "./rerunRequirements";
 import type { ReviewSetup } from "./useReviewSetup";
 import type { AppNavigation } from "./useAppNavigation";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import { rememberBatch } from "../../lib/reviewBatch";
 import { confirmationReasons } from "../../components/review-setup/estimateSummary";
 import {
@@ -246,13 +246,13 @@ export function useReviewLaunch(
     if (!reopen) {
       setLaunchError({
         message:
-          "The review changed while you were entering run options. Start it again to use the updated version.",
+          "The workflow changed while you were entering the review options. Start the review again to use the updated version.",
       });
       return;
     }
     setLaunchError({
       message:
-        "The review changed while you were entering run options. Check them against the updated version, then continue.",
+        "The workflow changed while you were entering the review options. Check them against the updated version, then continue.",
       submitted: {
         snapshot: pending,
         ...carriedOptions(submitted, snapshot, latest),
@@ -300,12 +300,12 @@ export function useReviewLaunch(
       if (error instanceof BatchReadinessError) {
         showReadiness(error.readiness);
         setLaunchError({
-          message: `Couldn't prepare the reviews. ${error.message}`,
+          message: `Couldn’t prepare the reviews. ${error.message}`,
         });
         return;
       }
       await rejectLaunch(
-        `Couldn't prepare the review. ${workbenchErrorMessage(error)}`,
+        couldnt("prepare the review", error),
         snapshot,
         variables,
         extraInputs,
@@ -398,7 +398,7 @@ export function useReviewLaunch(
       setPrepared(null);
       setDetails({ open: false, confirm: false });
       await rejectLaunch(
-        `Couldn't queue the review. ${workbenchErrorMessage(error)}`,
+        couldnt("queue the review", error),
         preparedLaunch.snapshot,
         preparedLaunch.variables,
         preparedLaunch.extraInputs,
@@ -455,7 +455,7 @@ export function useReviewLaunch(
         snapshot.profileConfigSnapshotId !== expectedProfileConfigSnapshotId
       ) {
         setRunConfigError(
-          "The active review or settings changed while run inputs were being collected. Review the updated setup and try again.",
+          "The workflow or settings changed while you were setting up this review. Check the setup, then try again.",
         );
         return;
       }
@@ -567,7 +567,7 @@ export function useReviewLaunch(
     const [first] = reviews;
     const refuse = (reason: string) => {
       const what = reviews.length === 1 ? first.title : "these reviews";
-      notify(`Couldn't set up ${what} again. ${reason}`);
+      notify(`Couldn’t set up ${what} again. ${reason}`, "error");
       return false;
     };
     const paths = [
@@ -580,7 +580,7 @@ export function useReviewLaunch(
       interpretation === "document" || interpretation === "batch"
         ? "file"
         : "folder";
-    const gone = `The workflow ${first.profileName} can't be opened. It may have been deleted.`;
+    const gone = `The workflow ${first.profileName} can’t be opened. It may have been deleted.`;
     let mode: string;
     try {
       const config = await workflowProfileClient.profileConfig({
@@ -621,7 +621,7 @@ export function useReviewLaunch(
     }
     if (handoff && !linked)
       notify(
-        "The link to this review's project is gone, so its results won't appear in the project.",
+        "The link to this review’s project is gone, so its results won’t appear in the project.",
         "info",
       );
     return true;
@@ -635,7 +635,7 @@ export function useReviewLaunch(
       const run = await enqueueRerun(runId, { onlyFailed, ...confirmed });
       await openRun(run.key);
     } catch (error) {
-      notify(`Couldn't queue the re-run. ${workbenchErrorMessage(error)}`);
+      notify(couldnt("queue the re-run", error), "error");
     }
   };
 

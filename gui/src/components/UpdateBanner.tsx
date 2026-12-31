@@ -2,18 +2,17 @@ import { flushDrafts } from "../lib/flushDrafts";
 import { useEffect, useState, type ReactNode } from "react";
 import { updateClient } from "../lib/updateClient";
 import { listenNative } from "../lib/nativeEvents";
+import {
+  readOptionalPreference,
+  writeOptionalPreference,
+} from "../lib/optionalPreference";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
-import ReportIssueLink from "./ReportIssueLink";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
-import Switch from "../ui/Switch";
+import Progress from "../ui/Progress";
 import { BANNER_PRIORITY, useBannerTurn } from "./app/bannerSlot";
-import type {
-  UpdateInfo,
-  UpdateInstallState,
-  UpdateStatus,
-} from "../lib/updateTypes";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import type { UpdateInfo, UpdateInstallState } from "../lib/updateTypes";
+import { couldnt, workbenchErrorMessage } from "../lib/workbenchError";
 
 const DISMISS_KEY = "pipeline:update-dismissed-version";
 const IDLE: UpdateInstallState = {
@@ -33,12 +32,11 @@ export default function UpdateBanner({
 }) {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [install, setInstall] = useState<UpdateInstallState>(IDLE);
-  /** Null hides the setting, as in source builds, which never check alone. */
-  const [automatic, setAutomatic] = useState<boolean | null>(null);
+
   const [dismissed, setDismissed] = useState(() =>
-    localStorage.getItem(DISMISS_KEY),
+    readOptionalPreference(DISMISS_KEY),
   );
-  /** "Later" hides the banner until Pipeline next starts. */
+  /** Closing a finished download hides the banner until Pipeline next starts. */
   const [postponed, setPostponed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -46,10 +44,7 @@ export default function UpdateBanner({
     let cancelled = false;
     let heardEvent = false;
     let heardInstall = false;
-    let heardPreference = false;
     const stops: (() => void)[] = [];
-    const applyPreference = (status: UpdateStatus) =>
-      setAutomatic(status.automatic_available ? status.automatic : null);
     const keep = (stop: () => void) => {
       if (cancelled) stop();
       else stops.push(stop);
@@ -70,10 +65,6 @@ export default function UpdateBanner({
         if (event.payload.phase !== "idle") setPostponed(false);
         setInstall(event.payload);
       }).then(keep),
-      listenNative("update-status", (event) => {
-        heardPreference = true;
-        applyPreference(event.payload);
-      }).then(keep),
     ])
       .catch(() => {})
       .then(() => {
@@ -87,10 +78,8 @@ export default function UpdateBanner({
         return updateClient.status();
       })
       .then((status) => {
-        if (cancelled || !status) return;
-        if (!heardPreference) applyPreference(status);
         // A live event is never replaced by an older saved result.
-        if (!heardEvent) offer(status.info);
+        if (!cancelled && status && !heardEvent) offer(status.info);
       })
       .catch(() => {
         // Silent on failure — don't nag the user offline.
@@ -131,9 +120,7 @@ export default function UpdateBanner({
     try {
       await openUrl(url);
     } catch (error) {
-      setActionError(
-        `Couldn't open the release page: ${workbenchErrorMessage(error)}`,
-      );
+      setActionError(couldnt("open the release page", error));
     }
   };
 
@@ -159,21 +146,14 @@ export default function UpdateBanner({
     await stopInstall();
   };
 
+  // Storage that refuses the write must not keep the banner open: it then
+  // stays closed until Pipeline next starts.
   const dismiss = () => {
     if (info) {
-      localStorage.setItem(DISMISS_KEY, info.latest);
+      writeOptionalPreference(DISMISS_KEY, info.latest);
       setDismissed(info.latest);
     }
     void stopInstall();
-  };
-
-  const saveAutomatic = async (enabled: boolean) => {
-    setActionError(null);
-    try {
-      await updateClient.setAutomatic({ enabled });
-    } catch {
-      setActionError("Couldn't save the update setting.");
-    }
   };
 
   const version = install.version ?? info?.latest ?? "";
@@ -196,19 +176,11 @@ export default function UpdateBanner({
     actions = (
       <>
         {percent !== null && (
-          <div
-            role="progressbar"
-            aria-label="Update download"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            className="h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-running-soft"
-          >
-            <div
-              className="h-full rounded-full bg-running transition-[width]"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
+          <Progress
+            label="Update download"
+            value={percent}
+            className="w-32 shrink-0"
+          />
         )}
         <Button size="sm" onClick={() => void stopInstall()}>
           Stop
@@ -223,15 +195,11 @@ export default function UpdateBanner({
       </>
     );
     actions = (
-      <>
-        <Button variant="primary" size="sm" onClick={() => void restart()}>
-          Restart now
-        </Button>
-        <Button size="sm" onClick={() => void later()}>
-          Later
-        </Button>
-      </>
+      <Button variant="primary" size="sm" onClick={() => void restart()}>
+        Restart now
+      </Button>
     );
+    onDismiss = () => void later();
   } else if (install.phase === "installing") {
     summary = (
       <span className="ui-banner-title">
@@ -247,7 +215,6 @@ export default function UpdateBanner({
             : "Couldn’t install the update."}
         </span>{" "}
         {install.error}
-        <ReportIssueLink />
       </span>
     );
     actions = (
@@ -265,12 +232,9 @@ export default function UpdateBanner({
     onDismiss = dismiss;
   } else if (offered) {
     summary = (
-      <>
-        <span className="ui-banner-title">
-          Version {offered.latest} is available.
-        </span>{" "}
-        You have version {offered.current}.
-      </>
+      <span className="ui-banner-title">
+        Version {offered.latest} is available.
+      </span>
     );
     actions = (
       <>
@@ -280,7 +244,7 @@ export default function UpdateBanner({
             size="sm"
             onClick={() => void startInstall()}
           >
-            Install version {offered.latest}
+            Install
           </Button>
         ) : (
           <Button
@@ -290,19 +254,12 @@ export default function UpdateBanner({
               void openPage(offered.download_url ?? offered.release_url)
             }
           >
-            Download version {offered.latest}
+            Download
           </Button>
         )}
         <Button size="sm" onClick={() => void openPage(offered.release_url)}>
           Release notes
         </Button>
-        {automatic !== null && (
-          <Switch
-            label="Check automatically"
-            checked={automatic}
-            onChange={(enabled) => void saveAutomatic(enabled)}
-          />
-        )}
       </>
     );
     onDismiss = dismiss;

@@ -13,11 +13,13 @@ import { notify } from "./DialogService";
 /** Presentation only: local pane choices and global display defaults share one menu. */
 export default function ViewMenu({
   label = "View",
+  size = "sm",
   scope,
   children,
   onReset,
 }: {
   label?: string;
+  size?: "xs" | "sm";
   scope?: string;
   children?: ReactNode;
   onReset?: () => void;
@@ -30,7 +32,7 @@ export default function ViewMenu({
     try {
       action();
     } catch {
-      notify("Couldn't save the view preference.");
+      notify("Couldn’t save the view preference.", "error");
     }
   };
   return (
@@ -38,13 +40,13 @@ export default function ViewMenu({
       <Button
         ref={anchor}
         variant="quiet"
-        size="sm"
+        size={size}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         {label}
-        <Icon name="chevron-down" className="h-3.5 w-3.5" />
+        <Icon size="sm" name="chevron-down" />
       </Button>
       <Menu
         open={open}

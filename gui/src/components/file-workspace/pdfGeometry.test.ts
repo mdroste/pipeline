@@ -16,7 +16,7 @@ it("finds the PDF point under a point on screen", () => {
   expect(clientToPdfPoint(viewport, bounds, 300, 250)).toEqual([210, 620]);
 });
 
-it("measures a point from the page's top-left corner", () => {
+it("measures a point from the page’s top-left corner", () => {
   expect(pagePoint(viewport, [10, 820])).toEqual({ x: 0, y: 0 });
   expect(pagePoint(viewport, [210, 620])).toEqual({ x: 200, y: 200 });
 });

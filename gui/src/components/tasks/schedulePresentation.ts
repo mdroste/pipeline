@@ -96,7 +96,7 @@ export function eventDescription(on: EventMatch, projectName?: string | null) {
         on.profileName
           ? `run of “${on.profileName}”`
           : on.profileId
-            ? "run of one profile"
+            ? "run of one command"
             : "run",
       )} ${where}`;
     case "files":

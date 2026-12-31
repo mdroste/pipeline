@@ -381,14 +381,7 @@ pub(super) fn launch_profile(
             None,
         )
     } else {
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("pipeline-stata-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            builder.permissions(fs::Permissions::from_mode(0o700));
-        }
-        let scratch = builder.tempdir().map_err(fail)?;
+        let scratch = crate::private_temp::scratch("pipeline-stata-").map_err(fail)?;
         let cwd = scratch.path().canonicalize().map_err(fail)?;
         let input = crate::external_path::system_path(&cwd.join("input.do"));
         let root = crate::external_path::system_path(root);

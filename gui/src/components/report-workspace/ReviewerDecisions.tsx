@@ -1,10 +1,9 @@
 import { useState } from "react";
 import Checkbox from "../../ui/Checkbox";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
 import type { PipelineReport } from "../../lib/reviewTypes";
 import { InlineMathText } from "../report-viewer/CompactMarkdown";
-import { Icon } from "../../ui/icons";
-import "../../ui/fold.css";
 
 const outcomes: Record<string, string> = {
   selected: "Selected",
@@ -31,8 +30,8 @@ export default function ReviewerDecisions({
   if (!set.paper_review.comments)
     return (
       <Notice tone="warning" className="mt-6">
-        Reviewer decisions couldn't be matched to the reviewers' original
-        comments. Open Reviewer responses in Sources to read each full response.
+        Reviewer decisions couldn’t be matched to the reviewers’ original
+        comments. Each full response is under Reviewers in Sources.
       </Notice>
     );
   const labels = new Map(
@@ -53,70 +52,60 @@ export default function ReviewerDecisions({
   });
   const omitted = rows.filter((r) => r.omitted).length;
   return (
-    <details className="ui-fold mt-8">
-      <summary>
-        <Icon name="chevron-right" className="h-3.5 w-3.5" />
-        Reviewer comments
-        <span className="rounded bg-sunken px-1.5 text-ui-meta font-medium tabular-nums">
-          {rows.length}
-        </span>
-        <span className="font-normal text-ink-muted">
-          ·{" "}
-          {omitted
-            ? `${omitted} outside the final report`
-            : "all reflected in the final report"}
-        </span>
-      </summary>
-      <div className="ui-fold-body">
-        {omitted > 0 && (
-          <Checkbox
-            label="Show only comments outside the final report"
-            checked={omittedOnly}
-            onChange={setOmittedOnly}
-            className="text-ui-label"
-          />
-        )}
-        <ul className="divide-y divide-line">
-          {rows
-            .filter((row) => !omittedOnly || row.omitted)
-            .map(({ comment, targets }) => (
-              <li
-                className="py-4 text-ui-body text-ink"
-                key={comment.comment_id}
+    <Fold
+      className="mt-8"
+      title="Reviewer comments"
+      detail={`${rows.length} · ${
+        omitted
+          ? `${omitted} outside the final report`
+          : "all reflected in the final report"
+      }`}
+    >
+      {omitted > 0 && (
+        <Checkbox
+          label="Show only comments outside the final report"
+          checked={omittedOnly}
+          onChange={setOmittedOnly}
+          className="text-ui-label"
+        />
+      )}
+      <ul className="divide-y divide-line">
+        {rows
+          .filter((row) => !omittedOnly || row.omitted)
+          .map(({ comment, targets }) => (
+            <li className="py-4 text-ui-body text-ink" key={comment.comment_id}>
+              <div
+                className="text-ui-label text-ink-muted"
+                title={comment.comment_id}
               >
-                <div
-                  className="text-ui-label text-ink-muted"
-                  title={comment.comment_id}
-                >
-                  {labels.get(comment.reviewer) || comment.reviewer} · Comment{" "}
-                  {comment.comment_id.split(":").at(-1)}
-                </div>
-                <div className="mt-1 font-medium">
-                  <InlineMathText text={comment.title} />
-                </div>
-                <p className="mt-2 text-ui-label">
+                {labels.get(comment.reviewer) || comment.reviewer} · Comment{" "}
+                {comment.comment_id.split(":").at(-1)}
+              </div>
+              <div className="mt-1 font-medium">
+                <InlineMathText text={comment.title} />
+              </div>
+              <p className="mt-2 text-ui-label">
+                <strong>
+                  {comment.disposition === "included"
+                    ? "Consolidated"
+                    : outcomes[comment.disposition]}
+                </strong>{" "}
+                · {comment.reason}
+              </p>
+              {targets.map(({ id, decision, rank }) => (
+                <p className="mt-1 text-ui-label" key={id}>
                   <strong>
-                    {comment.disposition === "included"
-                      ? "Consolidated"
-                      : outcomes[comment.disposition]}
-                  </strong>{" "}
-                  · {comment.reason}
+                    {decision
+                      ? outcomes[decision.disposition] || decision.disposition
+                      : "Finding"}
+                    {rank ? " #" + rank : ""}
+                  </strong>
+                  {decision && <> · {decision.reason}</>}
                 </p>
-                {targets.map(({ id, decision, rank }) => (
-                  <p className="mt-1 text-ui-label" key={id}>
-                    <strong>
-                      {decision
-                        ? outcomes[decision.disposition] || decision.disposition
-                        : "Finding"}
-                      {rank ? " #" + rank : ""}
-                    </strong>
-                    {decision && <> · {decision.reason}</>}
-                  </p>
-                ))}
-              </li>
-            ))}
-        </ul>
-      </div>
-    </details>
+              ))}
+            </li>
+          ))}
+      </ul>
+    </Fold>
   );
 }

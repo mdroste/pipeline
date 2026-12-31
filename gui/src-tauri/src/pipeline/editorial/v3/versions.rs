@@ -7,6 +7,7 @@ use crate::pipeline::analyzers::UpstreamReport;
 use crate::pipeline::editorial::v2::merge::Folded;
 use crate::pipeline::editorial::v2::numbers;
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 const MAX_VERSIONS: usize = 3;
@@ -221,6 +222,7 @@ pub(super) fn screen(
         .collect();
     // The sentences that joins offered so far take in.
     let mut joined = Vec::new();
+    let mut answered = HashSet::new();
     for (_, report) in reports {
         for written in report.marks {
             let Some(mark) = marked
@@ -230,6 +232,7 @@ pub(super) fn screen(
             else {
                 continue;
             };
+            answered.insert(mark.id.clone());
             let Some(passage) = passages.get(mark.paragraph - 1) else {
                 continue;
             };
@@ -296,6 +299,10 @@ pub(super) fn screen(
             mark.versions = versions;
             mark.question = written.question.trim().to_string();
         }
+    }
+    // A document can have more marks than the writers take, and a call can fail.
+    for mark in &mut marked.marks {
+        mark.unwritten = mark.versions.is_empty() && !answered.contains(&mark.id);
     }
     if dropped > 0 {
         marked.notes.push(format!(

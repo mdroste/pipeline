@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { template, output } from "./taskTemplates";
 import { taskTime, stateLabel } from "./taskPresentation";
+import { dateTimeLabel } from "./time";
 import { type Step } from "./taskTypes";
 import reviewChain from "../../src-tauri/src/orchestration/fixtures/review-chain.json";
 function flatten(steps: Step[]): Step[] {
@@ -109,16 +110,9 @@ describe("task templates", () => {
 });
 
 describe("task presentation", () => {
-  it("retains waiting and status labels including fallback casing", () => {
-    expect(taskTime(null)).toBe("Waiting for input");
-    expect(taskTime(0)).toBe(
-      new Date(0).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      }),
-    );
+  it("shows no time for none, and status labels including fallback casing", () => {
+    expect(taskTime(null)).toBe("");
+    expect(taskTime(0)).toBe(dateTimeLabel(0));
     expect(
       [
         "attention",

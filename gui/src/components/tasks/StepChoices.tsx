@@ -1,5 +1,5 @@
-/** The choices a step makes from the conversation it runs in: a command to run
- * as a check, and a model with its thinking level. Both are read when a step
+/** The choices a step makes from the conversation it runs in: a command to
+ * run, and a model with its thinking level. Both are read when a step
  * that needs them opens, so opening setup never connects a provider. */
 import useLoaded from "../../hooks/useLoaded";
 import { loadCatalog } from "../../hooks/useWorkspaceModelCatalog";
@@ -8,6 +8,7 @@ import type { SessionChoice } from "../../lib/taskTypes";
 import { executionClient } from "../../lib/workbench/executionClient";
 import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
 import type { WorkspaceModel } from "../../lib/workbench/runtimeTypes";
+import Notice from "../../ui/Notice";
 import SelectField from "./SelectField";
 
 /** Where an automation's steps run, as far as their choices depend on it. */
@@ -39,9 +40,11 @@ export function CheckField({
   return (
     <>
       <SelectField
-        label="Check"
+        label="Command"
         placeholder={
-          items?.length === 0 ? "No commands in this project" : "Select a check"
+          items?.length === 0
+            ? "No commands in this project"
+            : "Select a command"
         }
         disabled={!items?.length && !missing}
         value={items ? value : ""}
@@ -58,14 +61,16 @@ export function CheckField({
         ]}
       />
       {error ? (
-        <p role="alert">{error}</p>
+        <Notice variant="inline" tone="error" role="alert">
+          {error}
+        </Notice>
       ) : !workspaceId ? (
-        <p className="task-muted">
-          Choose a conversation in a project to see its checks.
+        <p className="ui-muted">
+          Choose a conversation in a project to see its commands.
         </p>
       ) : (
         items?.length === 0 && (
-          <p className="task-muted">
+          <p className="ui-muted">
             Add one in Project settings → Commands, then test it.
           </p>
         )
@@ -105,7 +110,7 @@ export function ModelFields({
           value={model}
           onChange={(next) => onChange(next ? { model: next } : {})}
           options={[
-            { value: "", label: "The conversation's model" },
+            { value: "", label: "The conversation’s model" },
             ...(model && !known.some((item) => item.model === model)
               ? [{ value: model, label: model }]
               : []),
@@ -126,7 +131,11 @@ export function ModelFields({
           />
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice variant="inline" tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
     </>
   );
 }

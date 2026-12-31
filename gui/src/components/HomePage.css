@@ -20,7 +20,7 @@
   --home-hover: color-mix(in srgb, var(--ui-raised) 50%, var(--ui-sunken));
 }
 .home-column {
-  max-width: 60rem;
+  max-width: var(--ui-page-width-reading);
 }
 /* Home's own decorative tones for the conversation and automation cards;
    status green and amber are not decoration. */
@@ -116,7 +116,7 @@
 }
 .home-action-title {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-text);
 }
 .home-action-hint {
@@ -150,7 +150,7 @@
 }
 .home-label {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-text);
 }
 
@@ -160,7 +160,7 @@
   background: var(--home-card);
   box-shadow: var(--ui-shadow-1);
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .home-button:hover:not(:disabled) {
   background: var(--home-hover);
@@ -241,7 +241,7 @@
 }
 .home-row-title {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-text);
 }
 .home-row-detail {
@@ -267,18 +267,16 @@
   height: 1.375rem;
   padding: 0 var(--ui-space-2);
   border-radius: 999px;
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .home-row[data-live="running"] .home-pill {
   background: var(--ui-running-soft);
 }
 .home-row[data-live="queued"] .home-pill {
   background: var(--home-well);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
-.home-row[data-live="running"] .ui-status-dot {
-  animation: home-pulse 1.6s ease-in-out infinite;
-}
+
 .home-row[data-live="running"]::after {
   position: absolute;
   bottom: 0;
@@ -290,11 +288,7 @@
   content: "";
   animation: home-progress 1.8s ease-in-out infinite;
 }
-@keyframes home-pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
+
 @keyframes home-progress {
   from {
     transform: translateX(-100%);
@@ -323,7 +317,7 @@
   flex: 1 1 auto;
   margin: 0;
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-text);
 }
 .home-onboarding-actions {
@@ -341,9 +335,7 @@
   .home-action:hover .home-action-arrow {
     transform: none;
   }
-  .home-row[data-live="running"] .ui-status-dot {
-    animation: none;
-  }
+
   .home-row[data-live="running"]::after {
     display: none;
   }

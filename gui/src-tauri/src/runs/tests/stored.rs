@@ -47,6 +47,36 @@ fn a_file_is_read_as_itself_then_from_its_compressed_copy() {
 }
 
 #[test]
+fn a_file_retired_as_it_is_read_is_read_from_its_compressed_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let run = temp.path().canonicalize().unwrap();
+    let plain = run.join("notes.txt");
+    fs::write(&plain, b"text").unwrap();
+    fs::write(run.join("notes.txt.gz"), gzip(b"text")).unwrap();
+    let mut reads = 0;
+    let read = read_found(
+        locate(&run, "notes.txt").unwrap(),
+        || locate(&run, "notes.txt"),
+        |stored| {
+            reads += 1;
+            // Compaction removes the plain file after it was found.
+            let _ = fs::remove_file(&plain);
+            stored.read_at_most(100)
+        },
+    );
+    assert_eq!(read.unwrap().0, b"text");
+    assert_eq!(reads, 2);
+
+    // A file that is really gone fails with the first error.
+    fs::write(&plain, b"text").unwrap();
+    fs::remove_file(run.join("notes.txt.gz")).unwrap();
+    let found = locate(&run, "notes.txt").unwrap();
+    fs::remove_file(&plain).unwrap();
+    let again = || locate(&run, "notes.txt");
+    assert!(read_found(found, again, |stored| stored.read_at_most(100)).is_err());
+}
+
+#[test]
 fn a_removed_page_is_located_through_the_record() {
     let temp = tempfile::tempdir().unwrap();
     let run = temp.path().canonicalize().unwrap();

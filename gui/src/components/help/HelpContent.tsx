@@ -1,24 +1,21 @@
 // The Help page: topics and search on the left, one topic on the right, laid
 // out like Settings.
 import {
-  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from "react";
-import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
+import { plural } from "../../lib/format";
 import { openGetStarted } from "../../lib/getStarted";
 import { router, type HelpSection } from "../../lib/router";
 import type { ProfileSummary } from "../../lib/workflowTypes";
-import { Icon } from "../../ui/icons";
 import PageHeader from "../../ui/PageHeader";
 import type { AppPage } from "../NavRail";
-import ResizeHandle from "../ResizeHandle";
+import SectionSidebar from "../SectionSidebar";
 import { HelpContext, type HelpActions } from "./parts";
 import { BUILTIN_REVIEWS, TOPIC_GROUPS, TOPICS } from "./topics";
 import "./HelpPage.css";
@@ -84,12 +81,6 @@ export default function HelpContent({
   );
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<HelpSection[] | null>(null);
-  const [navWidth, setNavWidth] = usePersistentPanelWidth(
-    "pipeline.ui.helpNavWidth",
-    224,
-    192,
-    320,
-  );
 
   // A search shows its best match, and clearing it returns to the topic that
   // was open.
@@ -229,55 +220,21 @@ export default function HelpContent({
 
   return (
     <HelpContext.Provider value={actions}>
-      <div
-        className="help-sidebar"
-        style={{ "--help-nav-width": `${navWidth}px` } as CSSProperties}
-      >
-        <h2 className="help-sidebar-title">Help</h2>
-        <div className="help-search">
-          <Icon name="search" className="help-search-icon" />
-          <input
-            ref={searchRef}
-            className="ui-input"
-            type="search"
-            aria-label="Search Help"
-            aria-keyshortcuts="/"
-            placeholder="Search Help…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setQuery("");
-            }}
-          />
-        </div>
-        <nav aria-label="Help topics">
-          {listed.map((group, index) => (
-            <Fragment key={group[0].id}>
-              {index > 0 && <div className="help-nav-gap" />}
-              {group.map(({ id, title }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="help-nav-item"
-                  aria-current={shown === id ? "page" : undefined}
-                  onClick={() => select(id)}
-                >
-                  {title}
-                </button>
-              ))}
-            </Fragment>
-          ))}
-        </nav>
-        {footer}
-        <ResizeHandle
-          currentWidth={navWidth}
-          defaultWidth={224}
-          label="Resize Help topics"
-          min={192}
-          max={320}
-          onResize={setNavWidth}
-        />
-      </div>
+      <SectionSidebar
+        title="Help"
+        searchLabel="Search Help"
+        searchRef={searchRef}
+        searchShortcut="/"
+        query={query}
+        onQueryChange={setQuery}
+        navLabel="Help topics"
+        groups={listed}
+        current={shown}
+        onSelect={select}
+        widthKey="pipeline.ui.helpNavWidth"
+        resizeLabel="Resize Help topics"
+        footer={footer}
+      />
       <div ref={paneRef} className="help-pane">
         <article className="help-article">
           <div ref={titleRef}>
@@ -298,8 +255,7 @@ export default function HelpContent({
         </article>
       </div>
       <p role="status" className="sr-only">
-        {matches &&
-          `${matches.length} ${matches.length === 1 ? "topic" : "topics"} found.`}
+        {matches && `${plural(matches.length, "topic")} found.`}
       </p>
     </HelpContext.Provider>
   );

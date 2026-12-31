@@ -1,4 +1,4 @@
-//! Named immutable milestones and ordinary, human-readable handoff bundles.
+//! Named immutable snapshots and ordinary, human-readable handoff bundles.
 use super::{
     blob, blob_read, bounded, documents, err, files, hash, lock_waiting, now, record, research,
     root, scope, Store, WorkbenchError, WorkbenchResult, MAX_FILE,
@@ -68,7 +68,7 @@ pub fn capture(store: &Store, ws: &str, request: SubmissionRequest) -> Workbench
         || request.records.len() > 100
         || request.executions.len() > 30
     {
-        return Err(WorkbenchError::invalid("Name the milestone and select at most 200 files, 30 documents, 100 records, and 30 runs"));
+        return Err(WorkbenchError::invalid("Name the snapshot and select at most 200 files, 30 documents, 100 records, and 30 runs"));
     }
     let mut output = Vec::new();
     if !request.files.is_empty() {
@@ -194,7 +194,7 @@ pub fn capture(store: &Store, ws: &str, request: SubmissionRequest) -> Workbench
         &serde_json::to_vec_pretty(&evidence).map_err(err)?,
         json!({"type":"selected exact records"}),
     )?;
-    let readme = format!("# {}\n\nCaptured {}. This milestone is a researcher-created record, not proof of submission to a service.\n\n{}\n\n## Package\n\nOrdinary files are in files/ and saved documents in documents/. evidence.json contains selected exact records; manifest.json lists SHA-256 hashes. Source-tree revisions are references: select required source files separately. Working files and saved revisions can differ; their hashes and origins are separate. Unsaved buffers are excluded. Checks cover declared inputs, not scientific correctness.\n\n## Included files\n\n{}\n", request.title, now(), request.handoff, output.iter().map(|file| format!("- {} ({} bytes)", file["path"].as_str().unwrap_or(""), file["size"])).collect::<Vec<_>>().join("\n"));
+    let readme = format!("# {}\n\nCaptured {}. This snapshot is a researcher-created record, not proof of submission to a service.\n\n{}\n\n## Package\n\nOrdinary files are in files/ and saved documents in documents/. evidence.json contains selected exact records; manifest.json lists SHA-256 hashes. Source-tree revisions are references: select required source files separately. Working files and saved revisions can differ; their hashes and origins are separate. Unsaved buffers are excluded. Checks cover declared inputs, not scientific correctness.\n\n## Included files\n\n{}\n", request.title, now(), request.handoff, output.iter().map(|file| format!("- {} ({} bytes)", file["path"].as_str().unwrap_or(""), file["size"])).collect::<Vec<_>>().join("\n"));
     retain(
         store,
         ws,
@@ -224,7 +224,7 @@ pub fn export(
     let snapshot = desk::record(store, ws, id)?;
     if snapshot.kind != "submission" || snapshot.content_hash != expected_hash {
         return Err(WorkbenchError::conflict(
-            "Choose the exact submission snapshot shown in the preview",
+            "Choose the snapshot shown in the preview",
         ));
     }
     let target = Path::new(destination);

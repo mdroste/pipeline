@@ -272,7 +272,7 @@ describe("ReportViewer", () => {
     );
   });
 
-  it("shows a caller's notice when the text was cut before it arrived", () => {
+  it("shows a caller’s notice when the text was cut before it arrived", () => {
     render(
       <ReportViewer
         markdown={"# Report\n\nStart."}
@@ -394,7 +394,7 @@ describe("ReportViewer", () => {
     expect(screen.getByText("Contents")).toBeVisible();
   });
 
-  it("gives a numbered finding without an index the reader's neutral header", () => {
+  it("gives a numbered finding without an index the reader’s neutral header", () => {
     const { container } = render(
       <ReportViewer markdown={"**#1. Identification strategy is unclear**"} />,
     );
@@ -566,7 +566,7 @@ describe("ReportViewer", () => {
 
     expect(container.querySelectorAll("mark.search-hit")).toHaveLength(2);
     expect(container.querySelector(".katex-mathml mark")).toBeNull();
-    expect(screen.getByText("1/2")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2")).toBeInTheDocument();
   });
 
   it("updates edited text in place and remounts only after find has marked it", async () => {
@@ -617,7 +617,7 @@ describe("ReportViewer", () => {
     );
 
     expect(container.querySelectorAll("mark.search-hit")).toHaveLength(1000);
-    expect(screen.getByText("1/1000+")).toBeInTheDocument();
+    expect(screen.getByText("1 of 1000+")).toBeInTheDocument();
   });
 
   it("never presents internal Pipeline run-detail boundary markers", () => {
@@ -639,7 +639,7 @@ describe("ReportViewer", () => {
   });
 });
 
-it("collapses contents by the reader's own width and keeps a local outline available", async () => {
+it("collapses contents by the reader’s own width and keeps a local outline available", async () => {
   const user = userEvent.setup();
   const geometry = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -676,7 +676,7 @@ it("reads and searches beyond the old display limit without exporting", async ()
   render(<ReportViewer markdown={markdown} />);
   expect(screen.queryByText("A unique late finding.")).not.toBeInTheDocument();
   // The reader's one find bar names the other parts that contain the text.
-  await user.click(screen.getByRole("button", { name: "Find in report" }));
+  await user.click(screen.getByRole("button", { name: "Find" }));
   await user.type(
     screen.getByRole("textbox", { name: "Find in report" }),
     "unique late",

@@ -141,22 +141,22 @@ fn run(
             ));
         }
         if printed > limits.max_output {
-            break Ok(None);
+            break Ok(false);
         }
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(Some(status)),
-            Ok(None)
+        match crate::process_tree::child_exited(&mut child) {
+            Ok(true) => break Ok(true),
+            Ok(false)
                 if limits
                     .cancel
                     .is_some_and(|cancel| cancel.load(std::sync::atomic::Ordering::Relaxed)) =>
             {
                 break Err(WorkbenchError::invalid("Stopped before Git finished."));
             }
-            Ok(None) if started.elapsed() < limits.timeout => {
+            Ok(false) if started.elapsed() < limits.timeout => {
                 std::thread::sleep(wait);
                 wait = (wait * 2).min(Duration::from_millis(25));
             }
-            Ok(None) => {
+            Ok(false) => {
                 break Err(WorkbenchError::invalid(
                     "Git operation timed out; inspect task state before retrying",
                 ))
@@ -164,14 +164,18 @@ fn run(
             Err(e) => break Err(err(e)),
         }
     };
-    // Reap descendants even after leader exit. Kill the leader directly too,
-    // so a job that could not be terminated never turns a timeout into an
-    // unbounded wait.
+    // Stop descendants even after leader exit, while the leader that is not yet
+    // reaped keeps its ID theirs. Kill the leader directly too, so a job that
+    // could not be terminated never turns a timeout into an unbounded wait.
     crate::process_tree::kill_independent_process(pid);
     let _ = child.kill();
-    let _ = child.wait();
+    let ended = child.wait();
     crate::process_tree::unregister_independent_child_pid(pid);
-    let status = result?;
+    let status = if result? {
+        Some(ended.map_err(err)?)
+    } else {
+        None
+    };
     use std::io::{Seek, SeekFrom};
     let mut out = out;
     let mut error = error;
@@ -183,3 +187,6 @@ fn run(
         .map_err(err)?;
     Ok((status, bytes, error))
 }
+
+#[cfg(all(test, unix))]
+mod tests;

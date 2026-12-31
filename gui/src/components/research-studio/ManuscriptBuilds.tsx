@@ -1,13 +1,28 @@
 // The Builds side panel: past builds, the chosen build's errors, and the tools
 // that connect a build's PDF to its source. A chosen build is read-only history.
 import { lazy, Suspense, useState } from "react";
-import { Button, EmptyState, Fold, Spinner, TextField } from "../../ui";
+import {
+  Button,
+  EmptyState,
+  Fact,
+  Facts,
+  Fold,
+  Spinner,
+  TextField,
+} from "../../ui";
 import { plainLabel } from "../research-panel/format";
-import { relativeTime } from "../../lib/time";
+import { plural } from "../../lib/format";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
+import { runOutcomeLabel } from "../../lib/workStatus";
 import { studioClient, type BuildReceipt } from "../../lib/studioClient";
-import { Select, Inspect } from "./shared";
+import { CopyDetails, manifestPaths, Select } from "./shared";
 import type { ManuscriptBuildsState } from "./useManuscriptBuilds";
 import type { ManuscriptNavigationState } from "./useManuscriptNavigation";
+
+/** When a build ended, short enough for a row, with the date in full on hover. */
+const When = ({ at }: { at: string }) => (
+  <span title={dateTimeLabel(at)}>{relativeTime(at)}</span>
+);
 
 const PdfComparison = lazy(() => import("../file-workspace/PdfComparison"));
 
@@ -68,41 +83,36 @@ export default function ManuscriptBuilds({
   const validLine = Number.isInteger(lineNumber) && lineNumber > 0;
   const finished = receipts.map((r) => r.id);
   const known = new Set(builds.map((e) => `build_${e.id}`));
+  const built =
+    builds.find((e) => `build_${e.id}` === shownBuild)?.endedAt ??
+    receipts.find((r) => r.id === shownBuild)?.updatedAt;
+  const sources = manifestPaths(receipt?.sourceManifest);
   return (
-    <div className="manuscript-builds">
+    <div className="manuscript-side-content">
       {!builds.length && !receipts.length && (
-        <EmptyState
-          compact
-          title="No builds yet."
-          description="Choose Build to make the first one."
-        />
+        <EmptyState compact title="No builds yet." />
       )}
-      {receipt && (
-        <>
-          {" "}
-          {receipt.diagnostics.length > 0 && (
-            <ul aria-label="Build messages" className="manuscript-messages">
-              {[...receipt.diagnostics]
-                .sort((a, b) => {
-                  const rank = (d: typeof a) =>
-                    d.severity === "error" ? (d.path && d.line ? 0 : 1) : 2;
-                  return rank(a) - rank(b);
-                })
-                .map((d, i) => (
-                  <li key={i} data-severity={d.severity}>
-                    <strong>{plainLabel(d.severity)}</strong>
-                    {d.path && d.line ? (
-                      <button onClick={() => onNavigate(d.path!, d.line!)}>
-                        {prefix}
-                        {d.path}:{d.line}
-                      </button>
-                    ) : null}{" "}
-                    {d.message}
-                  </li>
-                ))}
-            </ul>
-          )}
-        </>
+      {receipt && receipt.diagnostics.length > 0 && (
+        <ul aria-label="Build messages" className="manuscript-messages">
+          {[...receipt.diagnostics]
+            .sort((a, b) => {
+              const rank = (d: typeof a) =>
+                d.severity === "error" ? (d.path && d.line ? 0 : 1) : 2;
+              return rank(a) - rank(b);
+            })
+            .map((d, i) => (
+              <li key={i} data-severity={d.severity}>
+                <strong>{plainLabel(d.severity)}</strong>
+                {d.path && d.line ? (
+                  <button onClick={() => onNavigate(d.path!, d.line!)}>
+                    {prefix}
+                    {d.path}:{d.line}
+                  </button>
+                ) : null}{" "}
+                {d.message}
+              </li>
+            ))}
+        </ul>
       )}
       <ul aria-label="Builds" className="manuscript-build-list">
         {builds.slice(0, 12).map((e) => {
@@ -110,6 +120,8 @@ export default function ManuscriptBuilds({
           return (
             <li key={e.id}>
               <button
+                type="button"
+                className="ui-row"
                 aria-current={id === shownBuild ? "true" : undefined}
                 disabled={busy}
                 onClick={() =>
@@ -126,10 +138,8 @@ export default function ManuscriptBuilds({
                   })
                 }
               >
-                <span>{plainLabel(e.outcome)}</span>
-                <span>
-                  {relativeTime(e.endedAt ?? e.startedAt ?? e.createdAt)}
-                </span>
+                <span>{runOutcomeLabel(e.outcome)}</span>
+                <When at={e.endedAt ?? e.startedAt ?? e.createdAt} />
               </button>
             </li>
           );
@@ -141,11 +151,13 @@ export default function ManuscriptBuilds({
             return (
               <li key={r.id}>
                 <button
+                  type="button"
+                  className="ui-row"
                   aria-current={r.id === shownBuild ? "true" : undefined}
                   onClick={() => onSelect(r.id)}
                 >
-                  <span>{plainLabel(body.outcome)}</span>
-                  <span>{relativeTime(r.updatedAt)}</span>
+                  <span>{runOutcomeLabel(body.outcome)}</span>
+                  <When at={r.updatedAt} />
                 </button>
               </li>
             );
@@ -213,7 +225,7 @@ export default function ManuscriptBuilds({
                   </Button>
                 </div>
                 {syncCandidates.map((c, i) => (
-                  <div className="flex gap-2 text-xs" key={i}>
+                  <div className="flex gap-2 text-ui-meta" key={i}>
                     {c.page && (
                       <Button size="sm" onClick={() => setPdfPage(c.page!)}>
                         Open build page {c.page}
@@ -231,7 +243,7 @@ export default function ManuscriptBuilds({
                   </div>
                 ))}
                 {sync && (
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-ui-meta">
                     {sync}
                   </pre>
                 )}
@@ -249,7 +261,7 @@ export default function ManuscriptBuilds({
                     )
                     .map((r) => ({
                       value: r.id,
-                      label: `${plainLabel((r.body as BuildReceipt).outcome)} · ${relativeTime(r.updatedAt)}`,
+                      label: `${runOutcomeLabel((r.body as BuildReceipt).outcome)} · ${relativeTime(r.updatedAt)}`,
                     }))}
                 />
                 {comparison?.pdf?.revision && (
@@ -275,9 +287,6 @@ export default function ManuscriptBuilds({
                 )}
               </Fold>
               <Fold title="Record a page check">
-                <p className="text-xs text-ink-muted">
-                  Mark the pages you checked in this PDF.
-                </p>
                 <Button
                   size="sm"
                   disabled={busy}
@@ -296,7 +305,7 @@ export default function ManuscriptBuilds({
                   Record inspection of build page {pdfPage}
                 </Button>
                 {receipt.inspectedPages?.length ? (
-                  <p className="text-xs">
+                  <p className="text-ui-meta">
                     Pages marked as inspected:{" "}
                     {receipt.inspectedPages.join(", ")}
                   </p>
@@ -304,15 +313,31 @@ export default function ManuscriptBuilds({
               </Fold>
             </>
           ) : (
-            <p className="text-sm">
+            <p className="text-ui-body">
               This build did not produce a PDF. Select an earlier successful
               build to view its PDF.
             </p>
           )}
-          <Inspect
-            value={receipt.sourceManifest}
-            label="Captured build dependencies"
-          />
+          <Fold title="Build details">
+            <Facts>
+              <Fact label="Result">{runOutcomeLabel(receipt.outcome)}</Fact>
+              {built && <Fact label="Built">{dateTimeLabel(built)}</Fact>}
+              {sources.length > 0 && (
+                <Fact label="Files used">
+                  {plural(sources.length, "file")}
+                  <ul className="manuscript-inputs">
+                    {sources.map((path) => (
+                      <li key={path}>
+                        {prefix}
+                        {path}
+                      </li>
+                    ))}
+                  </ul>
+                </Fact>
+              )}
+            </Facts>
+            <CopyDetails value={receipt.sourceManifest} />
+          </Fold>
         </>
       )}
     </div>

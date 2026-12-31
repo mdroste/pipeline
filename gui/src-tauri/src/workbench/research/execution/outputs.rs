@@ -226,7 +226,7 @@ fn stage_files(
                 || entry["sizeBytes"] != size
                 || size > remaining
             {
-                not_retained.push(json!({"path":relative,"reason":"Declared inputs changed after authorization or exceed the snapshot budget."}));
+                not_retained.push(json!({"path":relative,"reason":"Input files changed after approval or exceed the size kept for a run."}));
                 break;
             }
             remaining -= size;

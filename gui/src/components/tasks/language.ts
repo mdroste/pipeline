@@ -2,17 +2,19 @@
 // one user-facing name and one sentence form; the outline editor, previews,
 // and run detail all render from here so internal kind ids never reach copy.
 
+import { plural } from "../../lib/format";
 import type { Binding, Chain, Condition, Step } from "../../lib/taskTypes";
+import { dateTimeLabel } from "../../lib/time";
 
 export const STEP_KIND_LABELS: Record<Step["kind"], string> = {
   workspace: "Ask the assistant",
   review: "Run a review",
   snapshot: "Save a version",
-  check: "Run a check",
+  check: "Run a command",
   capturedCheck: "Run a saved analysis plan",
   literatureLookup: "Look up literature",
   paperSearch: "Search arXiv",
-  digest: "Gather the week's work",
+  digest: "Gather the week’s work",
   deliver: "Deliver a result",
   input: "Wait for me",
   delay: "Wait",
@@ -40,12 +42,12 @@ export const OUTPUT_FIELDS: Partial<
   ],
   workspace: [{ pointer: "/answer", label: "assistant reply text" }],
   snapshot: [{ pointer: "", label: "saved file" }],
-  input: [{ pointer: "", label: "provided input" }],
+  input: [{ pointer: "", label: "answer" }],
   literatureLookup: [{ pointer: "", label: "lookup results" }],
   paperSearch: [{ pointer: "/works", label: "papers found" }],
   digest: [{ pointer: "/projects", label: "work across projects" }],
-  check: [{ pointer: "", label: "check result" }],
-  capturedCheck: [{ pointer: "", label: "check result" }],
+  check: [{ pointer: "", label: "command result" }],
+  capturedCheck: [{ pointer: "", label: "analysis result" }],
 };
 
 /** Steps visible to a binding at `path` (all steps before it, at any level). */
@@ -191,9 +193,9 @@ export function describeStep(
     case "check":
       return step.profileId
         ? "Run this command and record whether it passed"
-        : "Choose a check";
+        : "Choose a command";
     case "capturedCheck":
-      return `Run captured check ${step.planId}`;
+      return `Run saved analysis plan ${step.planId}`;
     case "literatureLookup":
       return `Search literature for “${firstLine(step.query)}”`;
     case "paperSearch":
@@ -204,23 +206,16 @@ export function describeStep(
       return `Deliver ${describeBinding(chain, step.input)}`;
     case "delay":
       return step.seconds % 3600 === 0
-        ? `Wait ${step.seconds / 3600} hour${step.seconds === 3600 ? "" : "s"}`
-        : `Wait ${Math.round(step.seconds / 60)} minutes`;
+        ? `Wait ${plural(step.seconds / 3600, "hour")}`
+        : `Wait ${plural(Math.round(step.seconds / 60), "minute")}`;
     case "until":
-      return `Wait until ${new Date(step.at * 1000).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })}`;
+      return `Wait until ${dateTimeLabel(new Date(step.at * 1000))}`;
     case "input":
       return `Pause and ask me: “${firstLine(step.prompt)}”`;
     case "if":
       return `Only if ${describeCondition(chain, step.condition)}`;
     case "repeat":
-      return `Repeat up to ${step.maxIterations} time${
-        step.maxIterations === 1 ? "" : "s"
-      } until ${describeCondition(chain, step.until)}`;
+      return `Repeat up to ${plural(step.maxIterations, "time")} until ${describeCondition(chain, step.until)}`;
     case "while":
       return `Repeat while ${describeCondition(chain, step.condition)} (up to ${step.maxIterations})`;
     case "parallel":
@@ -347,30 +342,140 @@ export function blankStep(kind: Step["kind"], existing: Set<string>): Step {
 
 const INPUT_REFERENCE = /\{\{input:([a-zA-Z0-9_-]+)(?:#[^}]*)?\}\}/g;
 
-/** The named inputs a definition's steps can't run without, as
- *  `required_inputs` in orchestration/definition.rs finds them. `item` and
- *  `index` come from the enclosing For each item, and `event` from the timing. */
-export function namedInputs(steps: Step[], given: string[] = []): string[] {
-  const needed = new Set<string>();
-  const optional = new Set<string>();
-  const visit = (node: unknown, fallback: boolean) => {
-    if (Array.isArray(node)) return node.forEach((one) => visit(one, fallback));
-    if (!node || typeof node !== "object") return;
-    const value = node as Record<string, unknown>;
-    if (value.kind === "literal") return;
-    // A step that waits for input has the same kind, and no key.
-    if (value.kind === "input" && typeof value.key === "string")
-      return void (fallback ? optional : needed).add(value.key);
-    if (value.kind === "workspace" && typeof value.prompt === "string")
-      for (const match of value.prompt.matchAll(INPUT_REFERENCE))
-        needed.add(match[1]);
-    const loose =
-      fallback || value.op === "exists" || value.kind === "firstAvailable";
-    Object.values(value).forEach((one) => visit(one, loose));
+/** The names an existence test supplies wherever it came out as `truth`. */
+function supplied(condition: Condition, truth: boolean): string[] {
+  switch (condition.op) {
+    case "exists":
+      return truth && condition.value.kind === "input"
+        ? [condition.value.key]
+        : [];
+    case "not":
+      return supplied(condition.condition, !truth);
+    case "all":
+    case "any": {
+      const each = condition.conditions.map((part) => supplied(part, truth));
+      // Where every part holds, each part's names do; otherwise only the
+      // names all of them share.
+      if ((condition.op === "all") === truth) return each.flat();
+      return each.length
+        ? each.reduce((shared, names) =>
+            shared.filter((name) => names.includes(name)),
+          )
+        : [];
+    }
+    default:
+      return [];
+  }
+}
+
+/** The names a step can read without anyone naming them, where it stands:
+ *  `given` come from the timing or an enclosing For each item, and `tested`
+ *  adds the ones an existence test supplies in this branch. */
+interface InputScope {
+  given: ReadonlySet<string>;
+  tested: ReadonlySet<string>;
+}
+
+/** Walks the steps as `required_inputs` in orchestration/definition.rs does:
+ *  a test supplies a name only in the branch it guards, and `item` and `index`
+ *  belong to their own For each item. The cases in
+ *  orchestration/fixtures/named-inputs.json run through both. */
+function inputUse(steps: Step[], given: string[]) {
+  const mentioned = new Set<string>();
+  const required = new Set<string>();
+  const within = (scope: InputScope, tested: string[]): InputScope => ({
+    given: scope.given,
+    tested: new Set([...scope.tested, ...tested]),
+  });
+  const read = (name: string, scope: InputScope, optional: boolean) => {
+    if (scope.given.has(name)) return;
+    mentioned.add(name);
+    if (!optional && !scope.tested.has(name)) required.add(name);
   };
-  visit(steps, false);
-  const known = new Set(["item", "index", ...given, ...optional]);
-  return [...needed].filter((name) => !known.has(name)).sort();
+  const binding = (value: Binding, scope: InputScope, optional = false) => {
+    if (value.kind === "input") read(value.key, scope, optional);
+    // Whichever alternative has a value is used, so none of them is required.
+    else if (value.kind === "firstAvailable")
+      for (const one of value.values) binding(one, scope, true);
+  };
+  const condition = (value: Condition, scope: InputScope) => {
+    switch (value.op) {
+      case "equals":
+      case "lessThan":
+        binding(value.left, scope);
+        break;
+      case "exists":
+        binding(value.value, scope, true);
+        break;
+      case "not":
+        condition(value.condition, scope);
+        break;
+      case "all":
+      case "any": {
+        // A test beside a comparison decides the whole condition when its
+        // name is missing, so the comparison never reads that name.
+        const inside = within(scope, supplied(value, value.op === "all"));
+        for (const part of value.conditions) condition(part, inside);
+      }
+    }
+  };
+  const walk = (list: Step[], scope: InputScope) => {
+    for (const step of list)
+      switch (step.kind) {
+        case "workspace":
+          for (const match of step.prompt.matchAll(INPUT_REFERENCE))
+            read(match[1], scope, false);
+          break;
+        case "review":
+        case "snapshot":
+        case "deliver":
+          binding(step.input, scope);
+          break;
+        case "forEach":
+          binding(step.input, scope);
+          walk(step.steps, {
+            given: new Set([...scope.given, "item", "index"]),
+            tested: scope.tested,
+          });
+          break;
+        case "if":
+          condition(step.condition, scope);
+          walk(step.thenSteps, within(scope, supplied(step.condition, true)));
+          walk(
+            step.elseSteps ?? [],
+            within(scope, supplied(step.condition, false)),
+          );
+          break;
+        case "while":
+          condition(step.condition, scope);
+          walk(step.steps, within(scope, supplied(step.condition, true)));
+          break;
+        case "repeat":
+          walk(step.steps, scope);
+          condition(step.until, scope);
+          break;
+        case "parallel":
+          for (const branch of step.branches) walk(branch, scope);
+          break;
+        case "chain":
+          walk(step.chain.steps, scope);
+          break;
+      }
+  };
+  walk(steps, { given: new Set(given), tested: new Set() });
+  return { mentioned, required };
+}
+
+/** Every named input the steps mention, so each can be given a value. `event`
+ *  comes from the timing of an automation that starts when something happens. */
+export function namedInputs(steps: Step[], given: string[] = []): string[] {
+  return [...inputUse(steps, given).mentioned].sort();
+}
+
+/** The named inputs a step can't run without. One that is read only under a
+ *  test for it, or beside a fallback, may be left out. */
+export function requiredInputs(steps: Step[], given: string[] = []): string[] {
+  return [...inputUse(steps, given).required].sort();
 }
 
 /** Named inputs are a JSON object of values the steps refer to by name. */

@@ -3,18 +3,60 @@
 
 use crate::models::ExhibitKind;
 use regex::Regex;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-/// `\includegraphics` in every form TeX accepts. Staging and the bundle must
-/// agree, or a figure is copied but never attached to its node.
+/// `\includegraphics` in every form TeX accepts, including a base name in its
+/// own braces, `{{fig_beta0.5}.pdf}`. Staging and the bundle must agree, or a
+/// figure is copied but never attached to its node.
 pub(crate) const TEX_GRAPHICS_PATTERN: &str =
-    r"\\includegraphics\*?(?:\s*(?:<[^>]*>|\[[^\]]*\]))*\s*\{([^}]+)\}";
+    r"\\includegraphics\*?(?:\s*(?:<[^>]*>|\[[^\]]*\]))*\s*\{(\{[^{}]*\}[^{}]*|[^}]+)\}";
 
 /// An include or graphics target as TeX reads it. pdflatex and xelatex accept
 /// `\input{"chapters/Chapter 1"}`, and the quotes are not part of the name.
-/// Staging, expansion and the bundle all key the capture map with this.
+/// Braces around a figure's base name hide its dots from graphicx and are not
+/// part of the name either. Staging, expansion and the bundle all key the
+/// capture map with this.
 pub(crate) fn tex_file_name(raw: &str) -> String {
-    raw.trim().replace('"', "")
+    let name = raw.trim().replace('"', "");
+    if let Some((base, rest)) = name
+        .strip_prefix('{')
+        .and_then(|inner| inner.split_once('}'))
+    {
+        return format!("{}{rest}", base.trim());
+    }
+    name
+}
+
+/// `path` with `.extension` after the whole of its name. TeX adds a default
+/// extension this way, so `results_v1.2` is `results_v1.2.tex`, where
+/// `Path::set_extension` would replace the `.2`.
+pub(crate) fn with_appended_extension(path: &Path, extension: &str) -> PathBuf {
+    let mut whole = path.as_os_str().to_os_string();
+    whole.push(".");
+    whole.push(extension);
+    whole.into()
+}
+
+/// The files an `\includegraphics` name can stand for, in the order to look.
+/// graphicx adds its extensions after a name whose suffix it does not know,
+/// so `fig_3.1` is `fig_3.1.pdf`. A name that already ends in one of
+/// `extensions` is only itself, because staging counts every lookup.
+pub(crate) fn graphic_file_names(name: &Path, extensions: &[&str]) -> Vec<PathBuf> {
+    let suffix = name.extension();
+    let mut names = Vec::new();
+    if suffix.is_some() {
+        names.push(name.to_path_buf());
+    }
+    if !suffix.is_some_and(|suffix| {
+        extensions
+            .iter()
+            .any(|known| suffix.eq_ignore_ascii_case(known))
+    }) {
+        let whole = |extension: &&str| with_appended_extension(name, extension);
+        names.extend(extensions.iter().map(whole));
+    }
+    names
 }
 
 /// True when the byte offset falls inside a LaTeX comment (an unescaped `%`
@@ -36,6 +78,36 @@ pub(crate) fn inside_latex_comment(content: &str, offset: usize) -> bool {
         }
     }
     false
+}
+
+/// The part of an included file TeX reads: through the line that holds
+/// `\endinput`. Only a line with nothing else on it counts, and only outside
+/// an open `\if`, where TeX may pass over it: reading too much of a file is
+/// better than leaving out part of the paper.
+pub(crate) fn until_endinput(content: &str) -> &str {
+    if !content.contains("\\endinput") {
+        return content;
+    }
+    let conditionals = crate::regex_cache::regex(r"\\(if[A-Za-z@]*|fi)\b");
+    let mut open = 0usize;
+    let mut end = 0;
+    for line in content.split_inclusive('\n') {
+        end += line.len();
+        let code = latex_without_comments(line);
+        if open == 0 && code.trim() == "\\endinput" {
+            return &content[..end];
+        }
+        for command in conditionals.captures_iter(&code) {
+            match &command[1] {
+                "fi" => open = open.saturating_sub(1),
+                // An arrow in a formula, and a test that takes its two
+                // branches as arguments. Neither has a `\fi`.
+                "iff" | "ifthenelse" => {}
+                _ => open += 1,
+            }
+        }
+    }
+    content
 }
 
 pub(crate) fn latex_without_comments(content: &str) -> String {

@@ -4,6 +4,7 @@
  * handles; its contents stay inert. The corner handle is the keyboard's way
  * to resize, and the Customize panel's buttons do the rest. */
 import IconButton from "../../ui/IconButton";
+import SectionHeading from "../../ui/SectionHeading";
 import Tag from "../../ui/Tag";
 import { Icon } from "../../ui/icons";
 import { heightOf, modules, sizeLabel, type Tile } from "./layout";
@@ -39,7 +40,7 @@ export default function Board({
   const arrange = useArrange({ tiles, reorder, change: env.change, select });
   const moving = tiles.find((t) => t.id === arrange.moving);
   const card = (item: Tile) => {
-    const [label] = modules[item.kind];
+    const label = modules[item.kind];
     const { ids } = scopeOf(item, env.board, env.projects);
     const style = {
       gridColumn: item.wide ? "1 / -1" : undefined,
@@ -84,14 +85,16 @@ export default function Board({
         />
         <div className="dash-arrangehead">
           <Icon name="grip" size="md" className="dash-grip" />
-          <h2>{label}</h2>
+          <SectionHeading level={2} className="min-w-0 truncate">
+            {label}
+          </SectionHeading>
           {tag && <Tag>{tag}</Tag>}
           <IconButton
             label={"Remove " + label}
             size="sm"
             onClick={() => remove(item.id)}
           >
-            <Icon name="close" size="md" />
+            <Icon name="close" />
           </IconButton>
         </div>
         <div inert className="dash-content" key={JSON.stringify(ids)}>
@@ -161,7 +164,7 @@ export default function Board({
           style={{ left: arrange.ghost.x, top: arrange.ghost.y }}
         >
           <Icon name="grip" size="md" />
-          {modules[moving.kind][0]}
+          {modules[moving.kind]}
         </div>
       )}
     </div>

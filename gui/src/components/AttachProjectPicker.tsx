@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
@@ -8,6 +8,8 @@ import Button from "../ui/Button";
 import Spinner from "../ui/Spinner";
 import Notice from "../ui/Notice";
 import Select from "../ui/Select";
+import Field from "../ui/Field";
+import TextField from "../ui/TextField";
 
 export default function AttachProjectPicker({
   onMove,
@@ -29,7 +31,7 @@ export default function AttachProjectPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const projectLabelId = useId();
+
   const active = useRef(true);
   const busyRef = useRef(false);
   const busyCallback = useRef(onBusy);
@@ -83,7 +85,7 @@ export default function AttachProjectPicker({
       }
       if (!(await onMove(id)))
         setError(
-          "Couldn't move this conversation. Choose the project and try again.",
+          "Couldn’t move this conversation. Choose the project and try again.",
         );
     } catch (cause) {
       setError(workbenchErrorMessage(cause));
@@ -109,33 +111,30 @@ export default function AttachProjectPicker({
   return (
     <div className="space-y-3 text-ui-meta">
       <p>
-        Choose a project for these files and this conversation. Your draft moves
-        with it.
-      </p>
-      <p className="text-ink-muted">
-        The conversation will use the project’s settings and saved context.
+        The conversation and its draft move to the project and take on its
+        settings.
       </p>
       {loading ? (
         <Spinner inline label="Loading projects…" />
       ) : (
         <>
-          <div>
-            <span id={projectLabelId} className="block">
-              Project
-            </span>
-            <Select
-              labelledBy={projectLabelId}
-              className="mt-1 w-full"
-              disabled={busy}
-              value={target}
-              placeholder="Choose a project"
-              onChange={setTarget}
-              options={projects.map((project) => ({
-                value: project.id,
-                label: project.name,
-              }))}
-            />
-          </div>
+          <Field label="Project">
+            {(field) => (
+              <Select
+                id={field.id}
+                labelledBy={field.labelId}
+                className="w-full"
+                disabled={busy}
+                value={target}
+                placeholder="Choose a project"
+                onChange={setTarget}
+                options={projects.map((project) => ({
+                  value: project.id,
+                  label: project.name,
+                }))}
+              />
+            )}
+          </Field>
           <Button
             disabled={busy || !target}
             onClick={() => void proceed(false)}
@@ -143,17 +142,17 @@ export default function AttachProjectPicker({
             {busy ? "Moving conversation…" : "Move conversation and continue"}
           </Button>
           <div className="border-t border-line pt-3">
-            <label className="block">
-              New project name
-              <input
-                className="ui-input mt-1 block w-full"
-                value={name}
-                maxLength={200}
-                disabled={busy}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
+            <TextField
+              label="Project name"
+              value={name}
+              maxLength={200}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+            />
             <div className="mt-2">
+              <span className="mb-1 block">
+                Folder <span className="text-ink-muted">(required)</span>
+              </span>
               <Button
                 disabled={busy}
                 onClick={() => {
@@ -166,9 +165,9 @@ export default function AttachProjectPicker({
               >
                 Choose folder…
               </Button>
-              <p className="mt-1 break-words text-ink-muted">
-                {folder ?? "A folder is required for the new project."}
-              </p>
+              {folder && (
+                <p className="mt-1 break-words text-ink-muted">{folder}</p>
+              )}
             </div>
             <Button
               className="mt-2"

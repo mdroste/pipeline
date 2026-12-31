@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ReportIssueLink, { ISSUES_URL } from "./ReportIssueLink";
@@ -15,15 +15,15 @@ describe("ReportIssueLink", () => {
   it("opens the issues page in the browser, without the error text", async () => {
     render(
       <p role="alert">
-        Could not read /Users/researcher/private/draft.pdf
+        Couldn’t read /Users/researcher/private/draft.pdf
         <ReportIssueLink />
       </p>,
     );
 
-    const link = screen.getByRole("link", { name: "GitHub Issues" });
+    const link = screen.getByRole("link", { name: "Report this" });
     expect(link).toHaveAttribute("href", ISSUES_URL);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "If this looks like a bug, you can report it with this message on GitHub Issues.",
+      "Couldn’t read /Users/researcher/private/draft.pdf",
     );
 
     await userEvent.click(link);
@@ -38,13 +38,10 @@ describe("ReportIssueLink", () => {
     openUrl.mockRejectedValue(new Error("no browser"));
     render(<ReportIssueLink />);
 
-    await userEvent.click(screen.getByRole("link", { name: "GitHub Issues" }));
+    await userEvent.click(screen.getByRole("link", { name: "Report this" }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(/go to github\.com\/mdroste\/pipeline\/issues/),
-      ).toBeInTheDocument(),
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t open your browser. Go to github.com/mdroste/pipeline/issues.",
     );
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });

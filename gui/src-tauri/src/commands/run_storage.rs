@@ -60,13 +60,15 @@ pub(super) fn create_run_workspace(
     pending_meta: crate::runs::RunFinishMeta,
     preprocessing_log: Option<&std::path::Path>,
 ) -> Result<(crate::runs::RunWriter, String), String> {
-    let mut writer = crate::runs::RunWriter::create_unique(paper_hash)
-        .map_err(|error| format!("Could not create the durable run workspace: {error}"))?;
-    writer
-        .set_pending_meta(pending_meta)
-        .map_err(|error| format!("Could not initialize the durable run manifest: {error}"))?;
-
-    crate::run_scope::current().set_run_id(Some(writer.run_id().to_string()));
+    let writer = super::run_queue::waiting::leaving_for_folder(|| {
+        let mut writer = crate::runs::RunWriter::create_unique(paper_hash)
+            .map_err(|error| format!("Could not create the durable run workspace: {error}"))?;
+        writer
+            .set_pending_meta(pending_meta)
+            .map_err(|error| format!("Could not initialize the durable run manifest: {error}"))?;
+        crate::run_scope::current().set_run_id(Some(writer.run_id().to_string()));
+        Ok(writer)
+    })?;
 
     super::orchestration::mark_run(writer.dir())?;
     match adopt_run_log(&writer.dir().join("logs"), preprocessing_log) {

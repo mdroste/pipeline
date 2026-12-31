@@ -40,7 +40,7 @@ describe("ReviewRoutingCard", () => {
     ).toHaveTextContent(/^Formal Proofs$/);
   });
 
-  it("keeps the discipline on a subject chip from outside the paper's domain", () => {
+  it("keeps the discipline on a subject chip from outside the paper’s domain", () => {
     render(
       <ReviewRoutingCard
         routing={{

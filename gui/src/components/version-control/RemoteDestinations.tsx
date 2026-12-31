@@ -1,9 +1,13 @@
-import { useId, useState } from "react";
+// The Remotes panel: which remote and branch the current branch pushes to and
+// pulls from, and how the two compare. It opens from the page's ⋯ menu and from
+// Choose remote. It stays mounted while closed, so a choice made here survives.
+import { useState, type ReactNode } from "react";
+import { remoteAddress } from "../../lib/repositoryClient";
 import type {
   RepositoryView,
   VersionControlAction,
 } from "../../lib/versionControlClient";
-import { Button, Select, TextField } from "../../ui";
+import { Button, Field, Select, Sheet, TextField } from "../../ui";
 import DiffView from "./DiffView";
 
 export default function RemoteDestinations({
@@ -11,17 +15,20 @@ export default function RemoteDestinations({
   view,
   busy,
   open,
-  onOpen,
+  onClose,
   onAct,
   onAdd,
+  status,
 }: {
   workspaceId: string;
   view: RepositoryView;
   busy: boolean;
   open: boolean;
-  onOpen: (open: boolean) => void;
+  onClose: () => void;
   onAct: (action: VersionControlAction) => Promise<boolean>;
   onAdd: () => void;
+  /** A failed action or one that is running, which the panel would cover. */
+  status?: ReactNode;
 }) {
   const remotes =
     view.remotes ?? (view.status.remote ? [view.status.remote] : []);
@@ -34,41 +41,43 @@ export default function RemoteDestinations({
       : own,
   );
   const selected = remotes.find((remote) => remote.name === name);
-  const remoteLabel = useId();
   const [comparison, setComparison] = useState<{
     base: string;
     target: string;
   } | null>(null);
   return (
-    <details
-      className="p-3 text-xs"
-      open={open}
-      onToggle={(event) => onOpen(event.currentTarget.open)}
-    >
-      <summary>Remote destinations</summary>
-      <div className="mt-2 flex flex-wrap items-end gap-2">
-        <div className="ui-field">
-          <span id={remoteLabel} className="ui-field-label">
-            Remote
-          </span>
-          <Select
-            labelledBy={remoteLabel}
-            size="sm"
-            value={name}
-            placeholder="Choose a remote"
-            onChange={(next) => {
-              setName(next);
-              const to = remotes.find((remote) => remote.name === next);
-              setBranch(to?.provider === "overleaf" ? "" : own);
-            }}
-            options={remotes.map((remote) => ({
-              value: remote.name,
-              label: `${remote.name} · ${[remote.host, remote.owner, remote.repo].filter(Boolean).join("/")}`,
-            }))}
-          />
-        </div>
+    <Sheet open={open} onClose={onClose} title="Remotes" width={560}>
+      {status}
+      <div className="space-y-4 p-4 text-ui-label">
+        <Field label="Remote" help="Push and pull use this remote.">
+          {(field) => (
+            <Select
+              id={field.id}
+              labelledBy={field.labelId}
+              describedBy={field.describedBy}
+              className="w-full"
+              value={name}
+              placeholder="Choose a remote"
+              onChange={(next) => {
+                setName(next);
+                const to = remotes.find((remote) => remote.name === next);
+                setBranch(to?.provider === "overleaf" ? "" : own);
+              }}
+              options={remotes.map((remote) => {
+                const address = remoteAddress(remote);
+                return {
+                  value: remote.name,
+                  label:
+                    address === remote.name
+                      ? remote.name
+                      : `${remote.name} · ${address}`,
+                };
+              })}
+            />
+          )}
+        </Field>
         <TextField
-          label="Destination branch"
+          label="Branch on the remote"
           value={branch}
           spellCheck={false}
           autoCapitalize="off"
@@ -80,60 +89,66 @@ export default function RemoteDestinations({
               : (view.status.branch ?? "main")
           }
         />
-        <Button
-          disabled={busy || !name || !branch}
-          onClick={() => void onAct({ kind: "selectRemote", name, branch })}
-        >
-          Select destination
-        </Button>
-        <Button disabled={busy} onClick={onAdd}>
-          Add remote…
-        </Button>
-        <Button
-          disabled={busy || !view.status.remote}
-          onClick={() => void onAct({ kind: "fetch" })}
-        >
-          Check selected remote
-        </Button>
-        <Button
-          disabled={busy || !view.status.head || !view.status.remoteHead}
-          onClick={() =>
-            setComparison({
-              base: view.status.head!,
-              target: view.status.remoteHead!,
-            })
-          }
-        >
-          Compare with selected remote
-        </Button>
-      </div>
-      <p className="mt-2">
-        Pull and publish use this destination. Adding another remote preserves
-        existing addresses.
-      </p>
-      {selected?.provider === "overleaf" && (
-        <p className="mt-2">
-          Local review branches publish to Overleaf’s existing main or master
-          branch. Check the remote first. Git exchange can lose tracked changes
-          and comments; use an export copy when those must be preserved.
-        </p>
-      )}
-      {comparison && (
-        <div className="mt-3 max-h-96 overflow-auto">
+        {selected?.provider === "overleaf" && (
           <p>
-            Committed versions: local {comparison.base.slice(0, 10)} → remote{" "}
-            {comparison.target.slice(0, 10)}. Working edits are separate.
-            {(comparison.base !== view.status.head ||
-              comparison.target !== view.status.remoteHead) &&
-              " The destination changed; compare again before applying."}
+            Local review branches publish to Overleaf’s existing main or master
+            branch. Check the remote first. Git exchange can lose tracked
+            changes and comments. Use an export copy when those must be
+            preserved.
           </p>
-          <DiffView
-            workspaceId={workspaceId}
-            request={{ kind: "compare", ...comparison }}
-            stamp={comparison.target}
-          />
+        )}
+        <div className="ui-actions">
+          <Button
+            variant="primary"
+            disabled={busy || !name || !branch}
+            onClick={() =>
+              void onAct({ kind: "selectRemote", name, branch }).then(
+                (done) => done && onClose(),
+              )
+            }
+          >
+            Use this remote
+          </Button>
+          <Button disabled={busy} onClick={onAdd}>
+            Add remote…
+          </Button>
         </div>
-      )}
-    </details>
+        <div className="ui-actions border-t border-line pt-4">
+          <Button
+            disabled={busy || !view.status.remote}
+            onClick={() => void onAct({ kind: "fetch" })}
+          >
+            Check selected remote
+          </Button>
+          <Button
+            disabled={busy || !view.status.head || !view.status.remoteHead}
+            onClick={() =>
+              setComparison({
+                base: view.status.head!,
+                target: view.status.remoteHead!,
+              })
+            }
+          >
+            Compare with selected remote
+          </Button>
+        </div>
+        {comparison && (
+          <>
+            <p>
+              Committed versions: local {comparison.base.slice(0, 10)} → remote{" "}
+              {comparison.target.slice(0, 10)}. Working edits are separate.
+              {(comparison.base !== view.status.head ||
+                comparison.target !== view.status.remoteHead) &&
+                " The remote changed. Compare again before applying."}
+            </p>
+            <DiffView
+              workspaceId={workspaceId}
+              request={{ kind: "compare", ...comparison }}
+              stamp={comparison.target}
+            />
+          </>
+        )}
+      </div>
+    </Sheet>
   );
 }

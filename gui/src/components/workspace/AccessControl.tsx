@@ -6,12 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import Popover from "../../ui/Popover";
 import Button from "../../ui/Button";
 import type { ChatApprovalMode } from "../../lib/workbench/runtimeTypes";
-import {
-  accessLevel,
-  accessOptions,
-  type AccessLevel,
-  type AccessMode,
-} from "./conversationAccess";
+import type { AccessLevel, AccessMode } from "../../lib/assistantAccess";
+import { accessLevel, accessOptions } from "./conversationAccess";
 import { ChoicePanel, ClearApprovals, ComposerChip } from "./composerChoices";
 
 export interface AccessProps {
@@ -60,11 +56,10 @@ export function AccessChoices({
 }: Omit<AccessProps, "onOpen"> & { onDone?: () => void }) {
   const options = accessOptions(assistant, reviews);
   const level = accessLevel(savedMode ?? inheritedMode, approvalMode, reviews);
-  const source = inProject ? "project" : "default";
   return (
     <ChoicePanel<AccessLevel>
       title="Access"
-      meta={savedMode ? "This conversation" : `Follows the ${source} setting`}
+      meta={savedMode ? "This conversation" : undefined}
       disabled={disabled}
       value={level ?? ""}
       options={options.map((option) => ({

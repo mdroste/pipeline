@@ -8,7 +8,7 @@ import {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { fetchRange, ExpiredStream } from "../../lib/fileWorkspaceClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 
 /** Sidebar and comparison previews share pages with the main viewer. PDF.js
  * releases their image data and drawing commands only outside its page buffer.
@@ -89,5 +89,4 @@ export function forgetVersionPositions(positionKey: string) {
   }
 }
 /** A failure to load or draw the PDF, in the words its notice uses. */
-export const pdfError = (cause: unknown) =>
-  `Couldn't show this PDF. ${workbenchErrorMessage(cause)}`;
+export const pdfError = (cause: unknown) => couldnt("show this PDF", cause);

@@ -403,10 +403,10 @@ it("keeps the finished answer and a newer save when the save lands during the re
 it("separates assistant messages that stream within one turn", async () => {
   const { result, unmount } = await draftFixture({ activeBinding: binding });
   await sendAcknowledged(result);
-  await stream("agent-1", "I'll open the do-file first.");
+  await stream("agent-1", "I’ll open the do-file first.");
   await stream("agent-2", "## Results");
   expect(result.current.conversation.streamStore.get()).toBe(
-    "I'll open the do-file first.\n\n## Results",
+    "I’ll open the do-file first.\n\n## Results",
   );
   unmount();
 });
@@ -428,7 +428,7 @@ it("a stopped response keeps its prompt in the transcript instead of restoring i
     turnId: "turn-1",
     status: "interrupted",
   });
-  expect(result.current.conversation.notice).toBe("Response stopped.");
+  expect(result.current.conversation.notice).toBe("Answer stopped.");
   await waitFor(() =>
     expect(result.current.conversation.streamStore.get()).toBe(""),
   );
@@ -468,7 +468,7 @@ it("keeps an acknowledged message out of the composer when the saved page no lon
     turnId: "turn-1",
     status: "failed",
   });
-  expect(result.current.conversation.error).toBe("The response failed.");
+  expect(result.current.conversation.error).toBe("The answer failed.");
   await waitFor(() =>
     expect(result.current.conversation.pendingUser).toBeNull(),
   );
@@ -476,7 +476,7 @@ it("keeps an acknowledged message out of the composer when the saved page no lon
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
   expect(openDraft(result.current)).toBe("");
-  expect(result.current.conversation.error).toBe("The response failed.");
+  expect(result.current.conversation.error).toBe("The answer failed.");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBeNull();
   expect(mocks.updateSession).not.toHaveBeenCalledWith(
     expect.objectContaining({ draft: "Question" }),
@@ -489,7 +489,7 @@ it("describes a closed connection in plain words", async () => {
   await sendAcknowledged(result);
   await emit({ epoch: 1, kind: "connectionClosed" });
   expect(result.current.conversation.error).toBe(
-    "The connection to the assistant closed before the response finished.",
+    "The connection to the assistant closed before the answer finished.",
   );
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));

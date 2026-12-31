@@ -164,7 +164,10 @@ fn a_reviewable_edit_whose_copy_vanished_says_so_plainly() {
     let (cp, root) = working_copy(&f, &session);
     fs::remove_dir_all(&root).unwrap();
     let error = session_task_root(&f.store, &f.ws, &cp).unwrap_err();
-    assert!(error.message.contains("Task copy is missing"), "{error:?}");
+    assert!(
+        error.message.contains("The edit’s copy is missing"),
+        "{error:?}"
+    );
 }
 #[test]
 fn a_copy_from_an_earlier_build_still_settles_with_a_generated_file_in_it() {

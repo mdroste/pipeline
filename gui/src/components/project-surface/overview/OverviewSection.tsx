@@ -1,6 +1,7 @@
 // Overview previews share a heading and a named destination or an inline
 // expansion button. Only the latter reports an expanded state.
 import type { ReactNode } from "react";
+import Button from "../../../ui/Button";
 import { Icon, type IconName } from "../../../ui/icons";
 
 /** How many rows a section shows before the section action. */
@@ -40,15 +41,15 @@ export function OverviewSection({
         <span className="ov-section-actions">
           {actions}
           {seeAll && (
-            <button
-              type="button"
-              className="ov-see-all"
+            <Button
+              size="sm"
+              variant="quiet"
               aria-expanded={seeAll.expanded}
               onClick={seeAll.onClick}
             >
               {seeAll.label ?? (seeAll.expanded ? "Show fewer" : "Show more")}
               {seeAll.label && <Icon name="chevron-right" />}
-            </button>
+            </Button>
           )}
         </span>
       </div>

@@ -3,6 +3,7 @@
  * next reading's change counts on its own day. History starts when a
  * project is first read. The grid is neutral gray; deeper means more words,
  * full once the day reaches the goal. */
+import { plural } from "../../lib/format";
 import { projectMapClient } from "../../lib/project-map/client";
 import { useSource } from "./data";
 import { List, project, Row, type Props } from "./Rows";
@@ -11,7 +12,6 @@ import { ymd } from "./days";
 
 const WEEKS = 12;
 const DAY = 86_400_000;
-const number = (n: number) => n.toLocaleString();
 
 /** Words added on each of the last WEEKS·7 days, oldest first. */
 export function added(days: Record<string, number>, now = Date.now()) {
@@ -65,7 +65,7 @@ export default function Writing({ tile, projects, revision }: Props) {
       errors={data.error ? [{ id: "writing", message: data.error }] : []}
       projects={projects}
       limit={limitOf(tile)}
-      empty="No paper found in this view's projects."
+      empty="No papers found."
       rows={rows.map(({ p, series, today, week }) => {
         const top = Math.max(goal ?? 0, ...series.map((d) => d.words), 1);
         const run = goal ? streak(series, goal) : 0;
@@ -74,8 +74,8 @@ export default function Writing({ tile, projects, revision }: Props) {
             key={p.workspaceId}
             title={projects.find((x) => x.id === p.workspaceId)?.name ?? ""}
             meta={[
-              number(today) + " words today",
-              number(week) + " this week",
+              plural(today, "word") + " today",
+              week.toLocaleString() + " this week",
               run > 1 && run + "-day streak",
             ]
               .filter(Boolean)

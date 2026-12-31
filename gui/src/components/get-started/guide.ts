@@ -1,6 +1,7 @@
 // Content and pure status derivation for the Get started sheet.
 
 import type { AccountStatus } from "../../lib/chatgptAccountClient";
+import { SIGN_IN_AGAIN } from "../../lib/chatgptNotes";
 import { claudePlanConfirmed } from "../../lib/claudePlanNotice";
 import {
   chatgptConnectionState,
@@ -76,7 +77,7 @@ export const API_PROVIDERS = [
     target: "openai-provider",
   },
   {
-    label: "Google",
+    label: "Gemini",
     provider: "antigravity",
     field: "google_api_key",
     target: "google-provider",
@@ -118,7 +119,7 @@ function chatgptRow({
     case "checking":
       return { ...row, state };
     case "not-checked":
-      return { ...row, state, detail: "Couldn't read the ChatGPT account." };
+      return { ...row, state, detail: "Couldn’t read the ChatGPT account." };
     case "problem":
       return {
         ...row,
@@ -126,7 +127,7 @@ function chatgptRow({
         detail:
           accountError ??
           account?.error ??
-          "Pipeline can't use your ChatGPT plan yet. Turn on plan use to continue.",
+          "Pipeline can’t use your ChatGPT plan yet. Turn on plan use to continue.",
       };
     case "connected": {
       const { email } = account!.account;
@@ -146,12 +147,7 @@ function chatgptRow({
         : {
             ...row,
             state: null,
-            ...(account?.signInAgain
-              ? {
-                  detail:
-                    "Pipeline connects to ChatGPT in a new way. Sign in again to keep using it.",
-                }
-              : {}),
+            ...(account?.signInAgain ? { detail: SIGN_IN_AGAIN } : {}),
           };
   }
 }
@@ -215,7 +211,7 @@ function apiRow({ settings, apiCheck }: ConnectionInputs): ConnectionRow {
     return {
       ...row,
       state: "not-checked",
-      detail: "Couldn't read your saved keys.",
+      detail: "Couldn’t read your saved keys.",
     };
   const saved = savedApiProviders(settings);
   if (!saved.length) return { ...row, state: null };
@@ -233,7 +229,7 @@ function apiRow({ settings, apiCheck }: ConnectionInputs): ConnectionRow {
       state: "connected",
       detail: `Verified: ${apiCheck.verified.join(", ")}.${
         apiCheck.failed.length
-          ? ` Couldn't verify ${apiCheck.failed.join(", ")}.`
+          ? ` Couldn’t verify ${apiCheck.failed.join(", ")}.`
           : ""
       }`,
     };
@@ -241,7 +237,7 @@ function apiRow({ settings, apiCheck }: ConnectionInputs): ConnectionRow {
     return {
       ...row,
       state: "problem",
-      detail: `Couldn't verify ${apiCheck.failed.join(", ")}. Check the key and your network connection, then verify again.`,
+      detail: `Couldn’t verify ${apiCheck.failed.join(", ")}. Check the key and your network connection, then verify again.`,
     };
   return {
     ...row,
@@ -295,7 +291,7 @@ export function readyConnections(
     .filter((row) => row.state === "connected")
     .flatMap((row) =>
       row.id === "api" && verified?.length
-        ? verified.map((name) => `${name} API`)
+        ? verified.map((name) => `${name} API key`)
         : [row.name],
     );
 }
@@ -355,7 +351,7 @@ export function pdfMethodStatus({
   if (!settings)
     return {
       method: "the method chosen in Settings",
-      detail: "Pipeline could not read your PDF settings.",
+      detail: "Couldn’t read your PDF settings.",
       tone: "idle",
     };
   const automatic = settings.pdf_extractor === "auto";
@@ -380,7 +376,7 @@ export function pdfMethodStatus({
         ? {
             method: parserDamaged
               ? "the Full Parser, which is damaged"
-              : "the Full Parser, which isn't installed",
+              : "the Full Parser, which isn’t installed",
             detail: `Reviews of PDFs stop with an error until you ${
               parserDamaged ? "repair" : "install"
             } it.`,
@@ -393,15 +389,15 @@ export function pdfMethodStatus({
     case "llm":
       return settings.preferred_provider === "local"
         ? {
-            method: "your selected model, which can't read PDFs",
+            method: "your model, which can’t read PDFs",
             detail:
-              "A local model server can't read PDFs. Install the Full Parser, or choose pdftotext in Settings.",
+              "A local model server can’t read PDFs. Install the Full Parser, or choose Text layer in Settings. Text layer can’t read scanned pages.",
             tone: "attention",
           }
         : {
             requiresModel: true,
-            method: "your selected model",
-            detail: `The PDF is sent to your model's provider, and reading it uses model calls.${
+            method: "your model",
+            detail: `The PDF is sent to your model’s provider, and reading it uses model calls.${
               automatic
                 ? " Install the Full Parser to read PDFs on this computer instead."
                 : ""
@@ -410,14 +406,14 @@ export function pdfMethodStatus({
           };
     case "pdftotext":
       return {
-        method: "pdftotext",
+        method: "the PDF’s text layer",
         detail: "It loses page layout and usually equations.",
         tone: "ok",
       };
     default:
       return {
-        method: "a method Pipeline doesn't recognize",
-        detail: "Choose a PDF extraction method in Settings.",
+        method: "a method Pipeline doesn’t recognize",
+        detail: "Choose a PDF reading method in Settings.",
         tone: "attention",
       };
   }

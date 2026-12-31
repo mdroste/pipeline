@@ -168,6 +168,13 @@ pub(super) fn build(records: &Records) -> EditSet {
     }
 }
 
+/// Says which paragraphs that read as AI had their sentences checked, in a
+/// list a run saved before lists said so, from the answers the run kept. Only
+/// the list in hand changes: nothing saved is written again.
+pub fn say_what_was_checked(set: &mut EditSet, outputs: &[StepOutput]) {
+    super::v3::say_what_was_checked(set, outputs);
+}
+
 /// The edit list of a finished run, or `None` when its workflow made none or
 /// its verification did not finish. `document` is the run's saved readable
 /// text, read only when needed. The editors' own copy of it opens with a

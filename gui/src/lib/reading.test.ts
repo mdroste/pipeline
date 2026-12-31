@@ -213,7 +213,7 @@ describe("sections", () => {
       expect(names([...body, end])).toEqual([end, ...body]);
   });
 
-  it("are found again at the paper's own headings", () => {
+  it("are found again at the paper’s own headings", () => {
     expect(paperOpenings(rows)).toEqual([
       "Abstract and introduction",
       "1. Data",
@@ -313,7 +313,7 @@ describe("decisions", () => {
     const [one, two] = joined.sentences;
     const accept = { status: "accept", version: "1" };
 
-    it("offer only the one that wasn't used", () => {
+    it("offer only the one that wasn’t used", () => {
       expect(isTaken(joined, two, two.versions![0], {})).toBe(false);
       expect(isTaken(joined, two, two.versions![0], { M1: accept })).toBe(true);
       expect(isTaken(joined, one, one.versions![0], { M2: accept })).toBe(true);
@@ -374,7 +374,7 @@ describe("decisions", () => {
     ).toBe("1 cut · 1 reworded by AI");
   });
 
-  it("take a paragraph's sentences out of the cuts", () => {
+  it("take a paragraph’s sentences out of the cuts", () => {
     const row = paragraph({});
     const sections = readingSections(
       set(
@@ -413,7 +413,7 @@ describe("the paragraph as it stands", () => {
         : `${quote ? "«" : ""}${habit ? "_" : ""}${text}${habit ? "_" : ""}${quote ? "»" : ""}`,
     );
 
-  it("marks the reader's words and each habit's, where they overlap too", () => {
+  it("marks the reader’s words and each habit’s, where they overlap too", () => {
     expect(read(card([sentence({ words: ["illness, weather"] })]))).toEqual([
       `${FIRST} Attendance `,
       "«also reflects »",
@@ -562,7 +562,7 @@ it("reads wording that took in the sentence before it beside the next one", () =
   ).toEqual({ before: "", after: LAST });
 });
 
-describe("what is known of a paragraph's sentences", () => {
+describe("what is known of a paragraph’s sentences", () => {
   const card = (
     fields: Partial<ReadParagraph>,
     sentences: DocumentEdit[] = [],
@@ -610,7 +610,7 @@ describe("what is known of a paragraph's sentences", () => {
   });
 });
 
-it("sets apart the paragraphs a reason names by the reader's numbers", () => {
+it("sets apart the paragraphs a reason names by the reader’s numbers", () => {
   const parts = (reason: string, text = "Plain text.") =>
     reasonParts({ reason, text });
   expect(parts("It lists without saying why.")).toEqual([

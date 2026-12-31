@@ -118,3 +118,48 @@ it("reports a retention failure to both close guards before the debounce", async
   expect(flushDrafts).toThrow("Drafts could not be retained");
   expect(reportDraft(id)?.value).toMatchObject({ a: { note: "Pending" } });
 });
+
+it("opens beside a reader about to save without calling its notes recovered", async () => {
+  vi.useFakeTimers();
+  invoke.mockReset().mockResolvedValue(baseline);
+  const first = renderHook(() => useFindingNotes(id));
+  await act(async () => undefined);
+  act(() => first.result.current.setNote("a", "Just typed"));
+  const second = renderHook(() => useFindingNotes(id));
+  await act(async () => undefined);
+  expect(second.result.current.annotations.a.note).toBe("Just typed");
+  expect(second.result.current.error).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(600));
+  const saves = invoke.mock.calls.filter(([cmd]) => cmd === "save_annotations");
+  expect(saves).toHaveLength(1);
+  expect(reportDraft(id)).toBeUndefined();
+});
+
+it("calls notes recovered while the last write of them has failed", async () => {
+  invoke
+    .mockReset()
+    .mockResolvedValueOnce(baseline)
+    .mockRejectedValueOnce(new Error("Full"));
+  const first = renderHook(() => useFindingNotes(id));
+  await act(async () => undefined);
+  act(() => first.result.current.setNote("a", "Recheck"));
+  await act(async () => first.unmount());
+  // Each later reader is told, until one of them saves.
+  for (let reading = 0; reading < 2; reading++) {
+    const next = renderHook(() => useFindingNotes(id));
+    await act(async () => undefined);
+    expect(next.result.current.annotations.a.note).toBe("Recheck");
+    expect(next.result.current.error?.operation).toBe("save");
+    next.unmount();
+  }
+});
+
+it("keeps calling notes from an earlier window recovered on each reading", async () => {
+  invoke.mockReset();
+  localStorage.setItem(
+    key,
+    JSON.stringify({ value: { a: { note: "Kept" } }, base: { text: "{}" } }),
+  );
+  expect((await readNotes(id)).recovered).toBe(true);
+  expect((await readNotes(id)).recovered).toBe(true);
+});

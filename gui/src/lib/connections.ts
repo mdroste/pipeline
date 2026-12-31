@@ -14,7 +14,10 @@ export type ConnectionId =
 export type ProviderFamily = "claude" | "codex" | "antigravity" | "local";
 export interface ConnectionDescription {
   id: ConnectionId;
+  /** The connection as a choice, such as "Claude plan". */
   label: string;
+  /** What answers over it, for a sentence with an actor: "Claude Code’s choice". */
+  service: string;
   family: ProviderFamily;
   access: "subscription" | "code_api" | "api";
 }
@@ -63,6 +66,9 @@ export function permitsUsageFallback(
 ): boolean {
   return primary !== "claude" || backup === "claude" || backup === "codex";
 }
+
+/** Who bills a connection that uses a saved API key. */
+export const API_BILLING = "API use is billed by the provider.";
 
 export type ConnectionAvailability = "ready" | "missing" | "unknown";
 
@@ -129,15 +135,25 @@ export function providerAvailability(
       );
 }
 
+function reviewConnection(provider: string, transport: string) {
+  return connections.find(
+    (connection) =>
+      connection.family === provider &&
+      connection.access === (transport === "api" ? "api" : "subscription"),
+  );
+}
+
 export function reviewConnectionLabel(
   provider: string,
   transport: string,
 ): string {
-  return (
-    connections.find(
-      (connection) =>
-        connection.family === provider &&
-        connection.access === (transport === "api" ? "api" : "subscription"),
-    )?.label ?? provider
-  );
+  return reviewConnection(provider, transport)?.label ?? provider;
+}
+
+/** What answered a review call, for a sentence with an actor. */
+export function reviewConnectionService(
+  provider: string,
+  transport: string,
+): string {
+  return reviewConnection(provider, transport)?.service ?? provider;
 }

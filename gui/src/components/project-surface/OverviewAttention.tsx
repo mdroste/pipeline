@@ -18,8 +18,10 @@ import {
 import WorkspaceMenu from "../WorkspaceMenu";
 import { Icon } from "../../ui/icons";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
-import Tooltip from "../../ui/Tooltip";
+import EmptyState from "../../ui/EmptyState";
+import TextField from "../../ui/TextField";
 
 export default function OverviewAttention({
   rows,
@@ -94,10 +96,10 @@ export default function OverviewAttention({
     >
       {!preview && (
         <div className="overview-actions">
-          <input
-            className="ui-input"
+          <TextField
             type="search"
-            aria-label="Find attention items"
+            label="Find attention items"
+            hideLabel
             placeholder="Find an item…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -146,16 +148,15 @@ export default function OverviewAttention({
                 <span>{row.text}</span>
               </button>
               {!onSelect && (
-                <Tooltip label={row.action.label}>
-                  <button
-                    type="button"
-                    className="ov-action"
-                    aria-label={row.action.label}
-                    onClick={() => onAction(row.action)}
-                  >
-                    {row.action.label.length > 16 ? "Open" : row.action.label}
-                  </button>
-                </Tooltip>
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  tooltip={row.action.label}
+                  aria-label={row.action.label}
+                  onClick={() => onAction(row.action)}
+                >
+                  {row.action.label.length > 16 ? "Open" : row.action.label}
+                </Button>
               )}
             </>
           ) : (
@@ -183,11 +184,7 @@ export default function OverviewAttention({
         )}
       </ContextMenu>
       {!preview && !visible.length && (
-        <p className="overview-meta">
-          {later
-            ? "No matches."
-            : "No matches due now. Include later to see items set aside."}
-        </p>
+        <EmptyState compact title="No matches." />
       )}
     </div>
   );

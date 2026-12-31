@@ -9,6 +9,16 @@ import type { StatusTone } from "../ui/Badge";
 
 export type WorkGroup = "attention" | "running" | "waiting" | "finished";
 
+/** What each group is called in a list, a filter and All activity. Automations
+ *  lists those that only need starting apart from those that wait. */
+export const GROUP_LABELS: Record<WorkGroup | "ready", string> = {
+  attention: "Needs you",
+  running: "Running",
+  waiting: "Waiting",
+  ready: "Ready to start",
+  finished: "Recently finished",
+};
+
 /** The owner of a state, for the few states whose detail differs by kind. */
 export type WorkKind = "task" | "research" | "discovery";
 
@@ -53,7 +63,7 @@ const UNKNOWN: Entry = {
 const STATES: Record<string, Entry> = {
   attention: needsYou(),
   awaitinginput: needsYou("Waiting for your answer"),
-  awaitingselection: needsYou("Choose which projects to continue"),
+  awaitingselection: needsYou("Choose which ideas to develop"),
   awaitingapproval: needsYou("Waiting for your approval"),
   waitingforapproval: needsYou("Waiting for your approval"),
   // A discovery that stopped after an error while work was still running.
@@ -72,6 +82,7 @@ const STATES: Record<string, Entry> = {
   error: FAILED,
   unknown: UNKNOWN,
   outcomeunknown: UNKNOWN,
+  timedout: { label: "Timed out", tone: "error", group: "attention" },
   partial: { label: "Partial result", tone: "attention", group: "attention" },
   exhausted: { label: "Limit reached", tone: "attention", group: "attention" },
   // Legacy review status alone cannot establish a quality problem.
@@ -129,3 +140,10 @@ export function workStatus(state: string, kind?: string): WorkStatusView {
     group: "waiting",
   };
 }
+
+/**
+ * How a script run stands or ended, in the words above. A run the researcher
+ * stopped is stored as interrupted.
+ */
+export const runOutcomeLabel = (outcome: string) =>
+  workStatus(outcome === "interrupted" ? "stopped" : outcome).label;

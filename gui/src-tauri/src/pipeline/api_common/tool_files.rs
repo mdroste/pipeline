@@ -406,7 +406,7 @@ pub fn pdf_attachment_base64(path: &std::path::Path, max_size: usize) -> Result<
     let metadata = std::fs::metadata(path).map_err(|e| format!("Cannot read PDF metadata: {e}"))?;
     if metadata.len() as usize > max_size {
         return Err(format!(
-            "PDF too large to attach ({} MB, limit {} MB). Use a CLI provider or a native extraction method.",
+            "PDF too large to attach ({} MB, limit {} MB). Use a CLI provider, or choose Full Parser or Text layer to read the PDF.",
             metadata.len() / 1_000_000,
             max_size / 1_000_000
         ));

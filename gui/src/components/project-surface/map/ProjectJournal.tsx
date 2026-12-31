@@ -17,6 +17,7 @@ import {
 import type { HistoryCommit } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
 import type { ProjectHome } from "../../../lib/projectTypes";
+import { dateTimeLabel, timeLabel } from "../../../lib/time";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import SessionNoteDialog from "./SessionNoteDialog";
 import "./ProjectMap.css";
@@ -26,6 +27,7 @@ import EmptyState from "../../../ui/EmptyState";
 import Notice from "../../../ui/Notice";
 import SegmentedControl from "../../../ui/SegmentedControl";
 import Skeleton from "../../../ui/Skeleton";
+import TextField from "../../../ui/TextField";
 
 const KIND_ICON: Record<JournalEntry["kind"], IconName> = {
   commit: "history",
@@ -168,30 +170,28 @@ export default function ProjectJournal({
             label: item.label,
           }))}
         />
-        <label className="journal-search">
-          <Icon name="search" />
-          <span className="sr-only">Search the journal</span>
-          <input
-            type="search"
-            className="ui-input"
-            placeholder="Search the journal"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <TextField
+          type="search"
+          label="Search the journal"
+          hideLabel
+          className="journal-search"
+          placeholder="Search the journal"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
       </div>
       <div className="journal-columns">
         <div className="journal-days">
           {history.repository === false && filter !== "decisions" && (
-            <p className="project-page-hint">
+            <Notice variant="inline">
               This folder is not a Git repository, so the journal lists only
               Pipeline’s own records: runs, versions, edits and decisions.
-            </p>
+            </Notice>
           )}
           {history.error && (
             <Notice
               tone="error"
-              title="Couldn't read the project history."
+              title="Couldn’t read the project history."
               action={
                 <Button size="sm" onClick={() => history.retry()}>
                   Retry
@@ -208,13 +208,14 @@ export default function ProjectJournal({
             <section key={day.key} aria-label={day.label}>
               <div className="journal-day-heading">
                 <h2 className="journal-day">{day.label}</h2>
-                <button
-                  type="button"
-                  className="project-home-link"
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  className="journal-day-action -my-1"
                   onClick={() => setNoteDay(wholeDay(day.key))}
                 >
                   Write a session note…
-                </button>
+                </Button>
               </div>
               <ul className="journal-entries">
                 {day.entries.map((entry) => (
@@ -224,12 +225,10 @@ export default function ProjectJournal({
                   >
                     <time
                       dateTime={new Date(entry.at).toISOString()}
+                      title={dateTimeLabel(entry.at)}
                       className="journal-time"
                     >
-                      {new Date(entry.at).toLocaleTimeString(undefined, {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
+                      {timeLabel(entry.at)}
                     </time>
                     <Icon
                       name={KIND_ICON[entry.kind]}
@@ -244,13 +243,14 @@ export default function ProjectJournal({
                       )}
                     </div>
                     {entry.action && (
-                      <button
-                        type="button"
-                        className="project-home-link"
+                      <Button
+                        size="sm"
+                        variant="quiet"
+                        className="-my-1"
                         onClick={() => onAction(entry.action!)}
                       >
                         {entry.action.label}
-                      </button>
+                      </Button>
                     )}
                   </li>
                 ))}
@@ -274,13 +274,14 @@ export default function ProjectJournal({
                 }
               />
             ) : (
-              <EmptyState
-                title="No activity yet."
-                description="Runs, versions, edits and decisions appear here as you work."
-              />
+              <EmptyState title="No activity yet." />
             ))}
           {history.more && (
-            <Button disabled={history.loading} onClick={history.older}>
+            <Button
+              className="justify-self-start"
+              disabled={history.loading}
+              onClick={history.older}
+            >
               {history.loading ? "Reading…" : "Show older commits"}
             </Button>
           )}
@@ -318,9 +319,7 @@ export default function ProjectJournal({
                 ))}
               </ul>
             ) : (
-              <p className="journal-detail">
-                Decisions you keep in a conversation or in Notes appear here.
-              </p>
+              <EmptyState compact title="No decisions yet." />
             )}
           </section>
           <section aria-label="Left open">
@@ -359,10 +358,7 @@ export default function ProjectJournal({
                 ))}
               </ul>
             ) : (
-              <p className="journal-detail">
-                Open questions, next steps and notes left in the text appear
-                here.
-              </p>
+              <EmptyState compact title="Nothing left open." />
             )}
           </section>
         </aside>

@@ -16,6 +16,10 @@ use std::time::Duration;
 #[cfg(not(test))]
 const SITE: &str = "https://huggingface.co";
 const LIMIT: Duration = Duration::from_secs(20);
+/// Answers that are about the website and not about the model asked for.
+pub const UNREACHABLE: &str = "Couldn’t reach Hugging Face. Check your internet connection.";
+pub const TOO_MANY: &str =
+    "Hugging Face is getting too many requests from here. Try again in a few minutes.";
 /// A page of results with their chat templates runs to a few megabytes.
 const MOST_BYTES: usize = 24 * 1024 * 1024;
 /// Organizations that make language models. Anyone can publish a retrained copy
@@ -96,13 +100,13 @@ async fn ask(path: &str, token: &str) -> Result<Value, String> {
     if !token.is_empty() {
         request = request.bearer_auth(token);
     }
-    let offline = |_| "Couldn’t reach Hugging Face. Check your internet connection.".to_owned();
+    let offline = |_| UNREACHABLE.to_owned();
     let mut response = request.send().await.map_err(offline)?;
     match response.status().as_u16() {
         200 => (),
         401 | 403 => return Err("Hugging Face didn’t allow this. The model may be private, or your token may have expired.".into()),
         404 => return Err("Hugging Face has no model at that address.".into()),
-        429 => return Err("Hugging Face is getting too many requests from here. Try again in a few minutes.".into()),
+        429 => return Err(TOO_MANY.into()),
         code => return Err(format!("Hugging Face answered with HTTP {code}.")),
     }
     let mut bytes = Vec::new();

@@ -8,6 +8,8 @@ import { MenuGroups, MenuItem } from "../../ui";
 
 export interface DocumentMenuActions {
   source?: () => void;
+  /** Lists the files saved with a document captured from a folder. */
+  capturedFile?: () => void;
   chooseSource?: () => void;
   attach?: () => void;
   askSource?: () => void;
@@ -51,23 +53,32 @@ export default function DocumentMenuItems({
       groups={[
         [
           read && <MenuItem onSelect={read}>Read</MenuItem>,
+          edit && <MenuItem onSelect={edit}>Open in Editor</MenuItem>,
+          actions.source && (
+            <MenuItem onSelect={actions.source}>Open source in Files</MenuItem>
+          ),
+          actions.capturedFile && (
+            <MenuItem onSelect={actions.capturedFile}>
+              Open a captured file…
+            </MenuItem>
+          ),
+          external && <MenuItem onSelect={external}>Open externally</MenuItem>,
+          reveal && <MenuItem onSelect={reveal}>{SHOW_IN_FOLDER}</MenuItem>,
+        ],
+        [
           actions.attach && (
             <MenuItem onSelect={actions.attach}>
               Add document to conversation
             </MenuItem>
           ),
-          actions.chooseSource && (
-            <MenuItem onSelect={actions.chooseSource}>Choose source</MenuItem>
-          ),
-          actions.source && (
-            <MenuItem onSelect={actions.source}>Edit source</MenuItem>
-          ),
           actions.askSource && (
             <MenuItem onSelect={actions.askSource}>
-              Ask about working source
+              Ask about the source
             </MenuItem>
           ),
-          edit && <MenuItem onSelect={edit}>Edit</MenuItem>,
+          actions.chooseSource && (
+            <MenuItem onSelect={actions.chooseSource}>Choose source…</MenuItem>
+          ),
         ],
         [
           compare && <MenuItem onSelect={compare}>Compare</MenuItem>,
@@ -80,9 +91,10 @@ export default function DocumentMenuItems({
           makeCurrent && (
             <MenuItem onSelect={makeCurrent}>Make current version</MenuItem>
           ),
-          details && <MenuItem onSelect={details}>Document details…</MenuItem>,
+          actions.fileLocks && (
+            <MenuItem onSelect={actions.fileLocks}>Assistant locks…</MenuItem>
+          ),
         ],
-
         [
           title && (
             <MenuItem onSelect={() => void copyText(title, "name")}>
@@ -95,15 +107,7 @@ export default function DocumentMenuItems({
             </MenuItem>
           ),
         ],
-        [
-          actions.fileLocks && (
-            <MenuItem onSelect={actions.fileLocks}>
-              Assistant file locks…
-            </MenuItem>
-          ),
-          reveal && <MenuItem onSelect={reveal}>{SHOW_IN_FOLDER}</MenuItem>,
-          external && <MenuItem onSelect={external}>Open externally</MenuItem>,
-        ],
+        [details && <MenuItem onSelect={details}>Details…</MenuItem>],
         [
           archive && (
             <MenuItem onSelect={archive.toggle}>

@@ -15,7 +15,6 @@ import type { RecipeRun, ResearchRecipe } from "../lib/workbench/releaseTypes";
 const mocks = vi.hoisted(() => ({
   listRecipes: vi.fn(),
   listRecipeRuns: vi.fn(),
-  listExecutions: vi.fn(),
   checkRecipeInputs: vi.fn(),
   cloneRecipe: vi.fn(),
   updateRecipe: vi.fn(),
@@ -27,7 +26,6 @@ const mocks = vi.hoisted(() => ({
   updateSession: vi.fn(),
 }));
 vi.mock("../lib/workbench/recipeClient", () => ({ recipeClient: mocks }));
-vi.mock("../lib/workbench/executionClient", () => ({ executionClient: mocks }));
 vi.mock("../lib/workbench/conversationClient", () => ({
   conversationClient: {
     sessionSnapshot: mocks.sessionSnapshot,
@@ -77,7 +75,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listRecipes.mockResolvedValue([editRecipe, inspectRecipe]);
   mocks.listRecipeRuns.mockResolvedValue([]);
-  mocks.listExecutions.mockResolvedValue([]);
   mocks.checkRecipeInputs.mockResolvedValue([]);
 });
 
@@ -183,8 +180,8 @@ it("shows input checks only for the recipe selected now", async () => {
   await act(async () => pending.b([check("inspect_input")]));
   // The earlier recipe's slower answer arrives last and must be ignored.
   await act(async () => pending.a([check("edit_input")]));
-  expect(screen.getByText(/inspect input/)).toBeInTheDocument();
-  expect(screen.queryByText(/edit input/)).not.toBeInTheDocument();
+  expect(screen.getByText("Inspect input")).toBeInTheDocument();
+  expect(screen.queryByText("Edit input")).not.toBeInTheDocument();
 });
 
 it("records the unresolved issues typed next to the checks", async () => {
@@ -219,6 +216,8 @@ it("records the unresolved issues typed next to the checks", async () => {
       }),
     ),
   );
+  // The runs that belong to the task are chosen where they are stored.
+  expect(mocks.completeRecipe.mock.calls[0][0]).not.toHaveProperty("artifacts");
 });
 
 describe("recipes and Access mode", () => {
@@ -240,13 +239,14 @@ describe("recipes and Access mode", () => {
     mocks.startRecipe.mockResolvedValue({});
   });
 
-  it("asks before a guided task allows edits, in the Access selector's words, and keeps the mode when declined", async () => {
+  it("asks before a guided task allows edits, in the Access selector’s words, and keeps the mode when declined", async () => {
     mocks.sessionSnapshot.mockResolvedValue(session({ webSearch: true }));
     mocks.confirmDialog.mockResolvedValue(false);
     render(panelWith({ webSearch: true }));
     expect(
-      await screen.findByText("Suggested access: Ask before changes"),
-    ).toBeVisible();
+      (await screen.findByText("Suggested access", { selector: "dt" }))
+        .parentElement,
+    ).toHaveTextContent("Ask before changes");
     fireEvent.click(
       screen.getByRole("button", { name: "Use in this conversation" }),
     );

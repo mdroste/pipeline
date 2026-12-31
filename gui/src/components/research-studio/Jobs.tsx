@@ -9,10 +9,11 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { copyText } from "../../lib/clipboard";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
-import { plainLabel } from "../research-panel/format";
-import ReportIssueLink from "../ReportIssueLink";
-import { Button, Notice } from "../../ui";
-import { Inspect, useRevealOnError } from "./shared";
+import { formatDuration, plural } from "../../lib/format";
+import { dateTimeLabel } from "../../lib/time";
+import { runOutcomeLabel } from "../../lib/workStatus";
+import { Button, Fact, Facts, Fold, Notice } from "../../ui";
+import { CopyDetails, manifestPaths, useRevealOnError } from "./shared";
 import { useStudioAction } from "./useStudioAction";
 import JobLog, { ACTIVE_JOB_STATES, failureReasons } from "./JobLog";
 
@@ -35,6 +36,35 @@ const dismissed = (job: JobStatus) =>
   job.execution.validation.dismissedAt != null;
 const dismissable = (job: JobStatus) =>
   job.state === "unknown" && !dismissed(job);
+/** Where a job ran, when, and on what. The saved record has the rest. */
+function JobDetails({ job }: { job: JobStatus }) {
+  const { execution } = job;
+  const inputs = manifestPaths(execution.inputManifest);
+  const outputs = manifestPaths({
+    files: execution.outputManifest.artifacts,
+  });
+  return (
+    <Fold title="Run details">
+      <Facts>
+        <Fact label="Folder">{execution.cwd}</Fact>
+        {execution.startedAt && (
+          <Fact label="Started">{dateTimeLabel(execution.startedAt)}</Fact>
+        )}
+        {inputs.length > 0 && (
+          <Fact label={plural(inputs.length, "input")}>
+            {inputs.join(", ")}
+          </Fact>
+        )}
+        {outputs.length > 0 && (
+          <Fact label={plural(outputs.length, "output")}>
+            {outputs.join(", ")}
+          </Fact>
+        )}
+      </Facts>
+      <CopyDetails value={job} />
+    </Fold>
+  );
+}
 /** A job's buttons on right-click, with a way to copy its command. */
 function JobMenuItems({
   job,
@@ -163,6 +193,8 @@ export default function Jobs({
     };
   }, [visible, open, workspaceId, setError, quiet]);
   const active = jobs.filter((j) => ACTIVE_JOB_STATES.includes(j.state));
+  const waiting = active.filter((j) => j.state === "queued").length;
+  const running = active.length - waiting;
   // Jobs are newest first, so an older failure stops mattering once repaired.
   // A dismissed unknown outcome no longer asks for a look.
   const undismissed = jobs.filter((j) => !dismissed(j));
@@ -178,154 +210,145 @@ export default function Jobs({
     if (hidden) setOpen(false);
   }, [hidden]);
   if (hidden) return null;
+  const shown = jobs.find((j) => j.execution.id === selected);
   return (
-    <details
-      className="project-jobs"
+    <Fold
+      variant="row"
+      className="shrink-0 px-3"
+      title="Jobs"
+      detail={[
+        running > 0 && `${running} running`,
+        waiting > 0 && `${waiting} waiting`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={setOpen}
     >
-      <summary className="cursor-pointer text-ink-muted">
-        Local jobs · {active.length} active · {jobs.length} retained
-      </summary>
-      {error && (
-        <Notice ref={errorRef} tone="error" role="alert">
-          {error}
-          <ReportIssueLink />
-        </Notice>
-      )}
-      <p className="text-xs text-ink-muted">
-        Keep Pipeline open. Interrupted jobs do not restart automatically.
-      </p>
-      <details className="text-xs text-ink-muted">
-        <summary>Queue details</summary>
-        <p>
-          Up to two jobs run at once, one per project. Files used by waiting or
-          running jobs stay locked until the job ends.
-        </p>
-      </details>
-      <div className="max-h-64 space-y-2 overflow-auto">
-        {jobs.map((j) => (
-          <div
-            key={j.execution.id}
-            className="flex flex-wrap items-center gap-2 border-b py-2 text-xs"
-            onContextMenu={menu.onContextMenu(j)}
-          >
-            <button
-              className="min-w-0 flex-1 truncate text-left"
-              onClick={() => setSelected(j.execution.id)}
-              onKeyDown={(event) => menu.onMenuKey(j, event)}
+      <div className="space-y-2">
+        {error && (
+          <Notice ref={errorRef} tone="error" role="alert">
+            {error}
+          </Notice>
+        )}
+        {active.length > 0 && (
+          <p className="text-ui-meta text-ink-muted">
+            Keep Pipeline open. Interrupted jobs do not restart automatically.
+          </p>
+        )}
+        <div className="max-h-64 space-y-2 overflow-auto">
+          {jobs.map((j) => (
+            <div
+              key={j.execution.id}
+              className="flex flex-wrap items-center gap-2 border-b py-2 text-ui-meta"
+              onContextMenu={menu.onContextMenu(j)}
             >
-              {j.execution.command.join(" ")}
-            </button>
-            <span>
-              {j.state === "unknown" ? "Outcome unknown" : plainLabel(j.state)}
-              {dismissed(j) ? " (dismissed)" : ""} · {OWNER_LABELS[j.owner]} ·{" "}
-              {j.durationSeconds ?? 0}s
-            </span>
-            {stoppable(j) && (
-              <Button size="sm" onClick={() => stop(j)}>
-                Stop job
-              </Button>
-            )}
-            {j.state === "cancelling" && (
+              <button
+                className="min-w-0 flex-1 truncate text-left"
+                onClick={() => setSelected(j.execution.id)}
+                onKeyDown={(event) => menu.onMenuKey(j, event)}
+              >
+                {j.execution.command.join(" ")}
+              </button>
               <span>
-                {j.execution.adapter === "stata" &&
-                stataUsesLauncher(j.execution.command)
-                  ? "Allowing the Stata launcher to exit (up to 30s)"
-                  : "Stopping…"}
+                {runOutcomeLabel(j.state)}
+                {dismissed(j) ? " (dismissed)" : ""} · {OWNER_LABELS[j.owner]} ·{" "}
+                {formatDuration(j.durationSeconds ?? 0)}
               </span>
-            )}
-            {j.canReconcile && (
-              <Button size="sm" onClick={() => reconcile(j)}>
-                Record outputs
-              </Button>
-            )}
-            {dismissable(j) && (
-              <Button
-                size="sm"
-                onClick={() => dismiss(j)}
-                aria-label={`Dismiss unknown outcome of ${j.execution.command.join(" ")}`}
-              >
-                Dismiss
-              </Button>
-            )}
-            {dismissable(j) && (
-              <p className="w-full text-warning">
-                {j.canReconcile
-                  ? "This job finished, but Pipeline couldn’t record its result. Choose Record outputs to save it, or dismiss it."
-                  : "Pipeline closed or lost track of this job before it finished, so its result is unknown and it will not run again. Check its outputs before relying on them, then dismiss it."}
-              </p>
-            )}
-            {failureReasons(j.execution).length > 0 && (
-              <ul
-                aria-label="Why this run failed"
-                className="w-full list-disc pl-4 text-danger"
-              >
-                {failureReasons(j.execution).map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            )}
-            {j.execution.inputManifest.snapshotConsistency ===
-              "captured_inputs_verified" && (
-              <div className="w-full space-y-1 text-ink-muted">
-                <p>Listed inputs checked · Uses your computer’s permissions</p>
-                <Inspect
-                  label="Run details and saved inputs"
-                  value={{
-                    executionId: j.execution.id,
-                    planId: j.execution.inputManifest.planId,
-                    workingDirectory: j.execution.cwd,
-                    inputs: j.execution.inputManifest,
-                    outputs: j.execution.outputManifest,
-                    validation: j.execution.validation,
-                  }}
-                />
-              </div>
-            )}
-            {staleOutputs(j).length > 0 &&
-              failureReasons(j.execution).length === 0 && (
-                <p className="w-full text-warning">
-                  The command finished without rewriting{" "}
-                  {staleOutputs(j).join(", ")}, so Pipeline can’t confirm{" "}
-                  {staleOutputs(j).length > 1 ? "they match" : "it matches"} the
-                  current inputs. Delete the old output and run this again.
+              {stoppable(j) && (
+                <Button size="sm" onClick={() => stop(j)}>
+                  Stop job
+                </Button>
+              )}
+              {j.state === "cancelling" &&
+                j.execution.adapter === "stata" &&
+                stataUsesLauncher(j.execution.command) && (
+                  <span>Allowing the Stata launcher to exit (up to 30s)</span>
+                )}
+              {j.canReconcile && (
+                <Button size="sm" onClick={() => reconcile(j)}>
+                  Record outputs
+                </Button>
+              )}
+              {dismissable(j) && (
+                <Button
+                  size="sm"
+                  onClick={() => dismiss(j)}
+                  aria-label={`Dismiss unknown outcome of ${j.execution.command.join(" ")}`}
+                >
+                  Dismiss
+                </Button>
+              )}
+              {dismissable(j) && (
+                <Notice tone="warning" variant="inline" className="w-full">
+                  {j.canReconcile
+                    ? "This job finished, but Pipeline couldn’t record its result. Choose Record outputs to save it, or dismiss it."
+                    : "Pipeline closed or lost track of this job before it finished, so its result is unknown and it will not run again. Check its outputs before relying on them, then dismiss it."}
+                </Notice>
+              )}
+              {failureReasons(j.execution).length > 0 && (
+                <ul
+                  aria-label="Why this run failed"
+                  className="w-full list-disc pl-4 text-danger"
+                >
+                  {failureReasons(j.execution).map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+              {j.execution.inputManifest.snapshotConsistency ===
+                "captured_inputs_verified" && (
+                <p className="w-full text-ink-muted">
+                  Listed inputs checked · Uses your computer’s permissions
                 </p>
               )}
-            {j.execution.validation.stataCleanupRequired === true && (
-              <p role="alert" className="w-full text-danger">
-                {STATA_CLEANUP_NOTICE}
-              </p>
-            )}
-          </div>
-        ))}
-      </div>
-      <ContextMenu menu={menu} label="Job actions">
-        {menu.target && (
-          <JobMenuItems
-            job={menu.target}
-            onShowLog={setSelected}
-            onStop={stop}
-            onReconcile={reconcile}
-            onDismiss={dismiss}
-          />
+              {staleOutputs(j).length > 0 &&
+                failureReasons(j.execution).length === 0 && (
+                  <Notice tone="warning" variant="inline" className="w-full">
+                    The command finished without rewriting{" "}
+                    {staleOutputs(j).join(", ")}, so Pipeline can’t confirm{" "}
+                    {staleOutputs(j).length > 1 ? "they match" : "it matches"}{" "}
+                    the current inputs. Delete the old output and run this
+                    again.
+                  </Notice>
+                )}
+              {j.execution.validation.stataCleanupRequired === true && (
+                <Notice
+                  tone="error"
+                  variant="inline"
+                  role="alert"
+                  className="w-full"
+                >
+                  {STATA_CLEANUP_NOTICE}
+                </Notice>
+              )}
+            </div>
+          ))}
+        </div>
+        <ContextMenu menu={menu} label="Job actions">
+          {menu.target && (
+            <JobMenuItems
+              job={menu.target}
+              onShowLog={setSelected}
+              onStop={stop}
+              onReconcile={reconcile}
+              onDismiss={dismiss}
+            />
+          )}
+        </ContextMenu>
+        {selected && (
+          <>
+            <JobLog
+              workspaceId={workspaceId}
+              executionId={selected}
+              job={shown}
+              live={visible && open}
+              onError={setError}
+            />
+            {shown && <JobDetails job={shown} />}
+          </>
         )}
-      </ContextMenu>
-      {selected && (
-        <>
-          <JobLog
-            workspaceId={workspaceId}
-            executionId={selected}
-            job={jobs.find((j) => j.execution.id === selected)}
-            live={visible && open}
-            onError={setError}
-          />
-          <Inspect
-            value={jobs.find((j) => j.execution.id === selected)}
-            label="Run details"
-          />
-        </>
-      )}
-    </details>
+      </div>
+    </Fold>
   );
 }

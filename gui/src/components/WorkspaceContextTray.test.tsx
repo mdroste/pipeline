@@ -264,7 +264,7 @@ it("opens a source from its menu", async () => {
   off();
 });
 
-it("opens a source's menu on right-click, with Remove", async () => {
+it("opens a source’s menu on right-click, with Remove", async () => {
   mocks.context.mockResolvedValue({
     revision: 1,
     items: [{ role: "source", object }],
@@ -286,7 +286,7 @@ it("opens a source's menu on right-click, with Remove", async () => {
   );
 });
 
-it("keeps the names it could read when one source can't be read", async () => {
+it("keeps the names it could read when one source can’t be read", async () => {
   const items = [paper("good"), paper("bad")].map((object, index) => ({
     object,
     role: "source" as const,
@@ -304,7 +304,7 @@ it("keeps the names it could read when one source can't be read", async () => {
   render(tray());
   await screen.findByLabelText("Remove source Readable paper");
   expect(
-    screen.getByLabelText("Remove source paper (couldn't be read)"),
+    screen.getByLabelText("Remove source paper (couldn’t be read)"),
   ).toBeInTheDocument();
   expect(onError).not.toHaveBeenCalled();
 

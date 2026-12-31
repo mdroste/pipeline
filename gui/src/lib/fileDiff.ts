@@ -63,7 +63,7 @@ export function applyFileHunks(
       hunk.from > hunk.to ||
       before.slice(hunk.from, hunk.to) !== hunk.before
     )
-      throw new Error("The source changed; refresh the comparison.");
+      throw new Error("The source changed. Refresh the comparison.");
     boundary = hunk.from;
   }
   const chosen = new Set(selected);

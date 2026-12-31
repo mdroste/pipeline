@@ -374,7 +374,8 @@ pub(crate) fn get_execution_profile(
 }
 
 /// Why a command whose approval no longer covers it does not run.
-pub(crate) const NOT_APPROVED: &str = "Review and authorize this exact host command and its current inputs before testing or running it";
+pub(crate) const NOT_APPROVED: &str =
+    "Review and approve this command and its current input files before testing or running it";
 
 /// The tested command an assistant names by its script's path, its name or its
 /// ID. A name that fits none, or several, is answered with what there is.

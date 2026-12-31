@@ -17,7 +17,7 @@
 .project-note-group {
   padding: var(--ui-space-1) 0 var(--ui-space-2);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .project-note-list > :not(:first-child) > .project-note-group {
   padding-top: var(--ui-space-5);

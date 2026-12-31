@@ -8,7 +8,7 @@ import { BANNER_PRIORITY, useBannerTurn } from "./app/bannerSlot";
 
 const accountName = (provider: string, connection?: ConnectionId | null) =>
   connection
-    ? connectionDescription(connection).label
+    ? connectionDescription(connection).service
     : (PROVIDER_LABELS[provider as keyof typeof PROVIDER_LABELS] ?? provider);
 
 /** A review hit a model account's usage limit; says what Pipeline did next. */
@@ -51,7 +51,7 @@ export default function ProviderLimitBanner({
     ? latest.status === "fallback_blocked"
       ? `${name} reached its account usage limit. No backup call was attempted. ${latest.message}`
       : latest.status === "fallback_failed"
-        ? `${name} reached its account usage limit, and ${fallback ?? "the fallback"} also failed.`
+        ? `${name} reached its account usage limit, and ${fallback ?? "the backup provider"} also failed.`
         : `${name} reached its account usage limit. No backup provider is set.`
     : latest.status === "recovered"
       ? `${name} reached its account usage limit. Pipeline continued with ${fallback}.`
@@ -66,12 +66,14 @@ export default function ProviderLimitBanner({
       data-tauri-drag-region={isMac ? "deep" : undefined}
       actions={
         <Button size="sm" onClick={onOpenSettings}>
-          Fallback settings
+          Backup provider settings
         </Button>
       }
     >
       {summary}
-      {recovered > 1 ? ` ${recovered} calls have used the fallback.` : ""}
+      {recovered > 1
+        ? ` ${recovered} calls have used the backup provider.`
+        : ""}
     </Banner>
   );
 }

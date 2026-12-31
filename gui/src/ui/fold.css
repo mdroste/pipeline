@@ -10,13 +10,14 @@
   color: var(--ui-text);
   cursor: pointer;
   font-size: var(--ui-text-label);
-  font-weight: 550;
+  font-weight: var(--ui-weight-medium);
   list-style: none;
 }
 .ui-fold > summary::-webkit-details-marker {
   display: none;
 }
 .ui-fold > summary > svg {
+  flex-shrink: 0;
   color: var(--ui-muted);
   transition: transform 0.12s;
 }
@@ -26,9 +27,58 @@
 .ui-fold > summary:hover {
   color: var(--ui-action);
 }
+.ui-fold-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-fold-detail {
+  min-width: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: var(--ui-weight-regular);
+  overflow-wrap: anywhere;
+}
 .ui-fold-body {
   padding: var(--ui-space-0-5) 0 var(--ui-space-4) var(--ui-space-5);
 }
 .ui-fold-body > * + * {
   margin-top: var(--ui-space-3);
+}
+
+/* variant="row": a row of a form card. The hairline sits under it, as on the
+   rows beside it, and the last row has none. */
+.ui-fold--row {
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+.ui-fold--row:last-child {
+  border-bottom: 0;
+}
+.ui-fold--row > summary {
+  padding-block: var(--ui-row-padding);
+  font-weight: var(--ui-weight-medium);
+}
+.ui-fold--row > .ui-fold-body {
+  padding: 0 0 var(--ui-row-padding);
+}
+.ui-fold--row > .ui-fold-body > * + * {
+  margin-top: 0;
+}
+
+/* variant="quiet": one muted line among other text, with no hairline. */
+.ui-fold--quiet {
+  border-top: 0;
+}
+.ui-fold--quiet > summary {
+  display: inline-flex;
+  max-width: 100%;
+  padding-block: 0;
+  color: var(--ui-muted);
+  font-weight: var(--ui-weight-regular);
+}
+.ui-fold--quiet > summary:hover {
+  color: var(--ui-text);
+}
+.ui-fold--quiet > .ui-fold-body {
+  padding: var(--ui-space-2) 0 0 var(--ui-space-5);
 }

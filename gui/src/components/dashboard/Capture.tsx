@@ -5,6 +5,7 @@
  * added outlives the section, which other views and Customize take away. */
 import { useSyncExternalStore, useState } from "react";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
@@ -25,8 +26,8 @@ const kinds: { value: Kind; label: string }[] = [
 ];
 const operation = () => `project-${crypto.randomUUID()}`;
 /** Unfiled text by section, until it is added or Pipeline quits. */
-type Draft = { text: string; revision: number; busy: boolean };
-const empty: Draft = { text: "", revision: 0, busy: false };
+type Draft = { text: string; busy: boolean };
+const empty: Draft = { text: "", busy: false };
 const waiting = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -83,20 +84,22 @@ export default function Capture({ tile, projects, refresh }: Props) {
         appEvents.emit("project-notes-changed", { workspaceId: target.id });
       }
       saved = true;
-      if (waiting.get(tile.id)?.revision === draft.revision)
-        setDone("Added to " + target.name);
+      setDone("Added to " + target.name);
       refresh();
     } catch (e) {
       setError(workbenchErrorMessage(e));
     } finally {
       const latest = waiting.get(tile.id);
+      // What was typed after the saved words stays, without them, so adding
+      // it does not file them twice.
       if (latest)
-        write(
-          tile.id,
-          saved && latest.revision === draft.revision
-            ? empty
-            : { ...latest, busy: false },
-        );
+        write(tile.id, {
+          busy: false,
+          text:
+            saved && latest.text.startsWith(draft.text)
+              ? latest.text.slice(draft.text.length).trimStart()
+              : latest.text,
+        });
     }
   }
   return (
@@ -115,11 +118,7 @@ export default function Capture({ tile, projects, refresh }: Props) {
         placeholder="Write it down"
         value={text}
         onChange={(e) => {
-          write(tile.id, {
-            text: e.target.value,
-            busy,
-            revision: draft.revision + 1,
-          });
+          write(tile.id, { text: e.target.value, busy });
           setDone("");
         }}
         onKeyDown={(e) => {
@@ -138,6 +137,8 @@ export default function Capture({ tile, projects, refresh }: Props) {
         />
         {projects.length > 1 && (
           <Select
+            size="sm"
+            className="max-w-64"
             label="Capture project"
             placeholder="Project"
             value={target?.id ?? ""}
@@ -158,9 +159,9 @@ export default function Capture({ tile, projects, refresh }: Props) {
         {done}
       </span>
       {error && (
-        <p className="dash-error" role="alert">
+        <Notice tone="error" variant="inline" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
     </form>
   );

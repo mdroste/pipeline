@@ -26,6 +26,7 @@ import {
   ContextMenu,
   IconButton,
   MenuItem,
+  MenuSeparator,
   Notice,
   Spinner,
   Tooltip,
@@ -40,7 +41,7 @@ import { movedPath } from "../../lib/fileTree";
 import { scriptAdapter } from "../../lib/analysisSetup";
 import type { ExecuteScript } from "./ScriptRunMenu";
 import { FileNavigationScope } from "./FileNavigation";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import FileBrowser from "./FileBrowser";
 import FileMenuItems from "./FileMenuItems";
 import FileWorkspaceLayout, { NoFileOpen } from "./FileWorkspaceLayout";
@@ -54,10 +55,13 @@ import {
 } from "./useFileBuffers";
 import { askNewFilePath, MISSING_FILE } from "./draftOfMissingFile";
 import { useFileReferences, type FileVisit } from "./useFileReferences";
+import { useFileHistory } from "./useFileHistory";
+import { shortcutHint } from "../app/shortcuts";
 import useFileChanges from "./useFileChanges";
 import useTabReorder from "./useTabReorder";
 import { useTabDocking } from "./useTabDocking";
 import {
+  addTabs,
   closePane,
   closeTabs as closeGroupTabs,
   moveTab,
@@ -68,7 +72,6 @@ import {
   type FileLayout,
 } from "./fileGroups";
 import "./files.css";
-import ReportIssueLink from "../ReportIssueLink";
 const FilePane = lazy(() => import("./FilePane"));
 export interface FilePassage {
   path: string;
@@ -160,8 +163,6 @@ export default function FileWorkspace({
   const split = groups.length > 1;
   /** The file in the pane that files from the list or a link open into. */
   const active = groups[focus]?.active ?? null;
-  const [history, setHistory] = useState<FileVisit[]>([]);
-  const [forward, setForward] = useState<FileVisit[]>([]);
   const explorer = useFileExplorer(initialFileListOpen ?? layout.browser);
   const {
     root: workspaceRoot,
@@ -176,7 +177,7 @@ export default function FileWorkspace({
   const [error, setError] = useState("");
   /** Reports a failure as "Couldn't <what>. <reason>". */
   const couldNot = (what: string) => (cause: unknown) =>
-    setError(`Couldn't ${what}. ${workbenchErrorMessage(cause)}`);
+    setError(couldnt(`${what}`, cause));
   const [passage, setPassage] = useState<FilePassage | null>(null);
   const [modes, setModes] = useState(() => new Map<string, FileMode>());
   const setMode = useCallback(
@@ -234,14 +235,11 @@ export default function FileWorkspace({
     if (!buffer?.stale || buffer.missing) return revert();
     void load(path, "discard").catch((e) => {
       if (latest.current[path] !== buffer) {
-        setError(
-          `Couldn't reload ${path}. Your newer draft is still open. ${workbenchErrorMessage(e)}`,
-        );
+        setError(couldnt(`reload ${path}. Your newer draft is still open`, e));
         return;
       }
       revert();
-      if (!noteMissing(path, e))
-        setError(`Couldn't reload ${path}. ${workbenchErrorMessage(e)}`);
+      if (!noteMissing(path, e)) setError(couldnt(`reload ${path}`, e));
     });
   };
   const alive = useRef(true);
@@ -262,7 +260,7 @@ export default function FileWorkspace({
   /** A file that is gone loses its tab; its retained draft stays in storage. */
   const loadFailed = useCallback(
     (path: string, cause: unknown) => {
-      setError(`Couldn't open ${path}. ${workbenchErrorMessage(cause)}`);
+      setError(couldnt(`open ${path}`, cause));
       if (latest.current[path]) return;
       if (
         (cause as { code?: unknown } | null)?.code === "file_missing" &&
@@ -274,6 +272,29 @@ export default function FileWorkspace({
     [dropTabs, latest],
   );
   const navigationSequence = useRef(0);
+  const {
+    back,
+    forward,
+    leave,
+    carry: carryHistory,
+    onKeyDownCapture: onHistoryKey,
+  } = useFileHistory(active, (next) => {
+    navigationSequence.current++;
+    // A new object, so going back to a heading scrolls to it again.
+    setFiles((layout) =>
+      showIn(layout, { ...next }, next.group ?? layout.focus),
+    );
+    if (next.line || next.fragment)
+      setMode(next.path, next.line ? "source" : "preview");
+    setPassage(null);
+    // The editor that took the key can be gone. Stay in Files, so the next
+    // press works too.
+    requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (!focused || focused === document.body)
+        tabListsRef.current[shown.current.focus]?.focus(next.path);
+    });
+  });
   const open = useCallback(
     async (location: FileVisit, group?: number, origin?: FileVisit) => {
       const sequence = ++navigationSequence.current;
@@ -292,14 +313,12 @@ export default function FileWorkspace({
       const old = origin ?? before.groups[group ?? before.focus]?.active;
       // Showing the location already shown, such as the first file, is not a
       // step Back can return from.
-      if (old && (origin || !sameLocation(old, location)))
-        setHistory((h) => [...h.slice(-99), old]);
+      leave(old && (origin || !sameLocation(old, location)) ? old : null);
       setFiles((layout) => showIn(layout, location, group ?? layout.focus));
-      setForward([]);
       setPassage(null);
       navigationListener.current?.(location);
     },
-    [load, setMode],
+    [load, setMode, leave],
   );
   const openReporting = useCallback(
     (location: FileLocation, group?: number) =>
@@ -383,30 +402,10 @@ export default function FileWorkspace({
         ...(pane?.querySelectorAll<HTMLElement>("[id]") ?? []),
       ].find((e) => e.dataset.sourceAnchor === fragment || e.id === fragment);
       if (target) target.scrollIntoView({ block: "start" });
-      else setError(`Couldn't find the heading “${fragment}” in this file.`);
+      else setError(`Couldn’t find the heading “${fragment}” in this file.`);
     });
     return () => cancelAnimationFrame(frame);
   }, [active, focus, headingReady]);
-  const moveHistory = (back: boolean) => {
-    const source = back ? history : forward;
-    const next = source[source.length - 1];
-    if (!next) return;
-    navigationSequence.current++;
-    // A new object, so going back to a heading scrolls to it again.
-    setFiles((layout) =>
-      showIn(layout, { ...next }, next.group ?? layout.focus),
-    );
-    if (back) {
-      setHistory(source.slice(0, -1));
-      if (active) setForward((old) => [...old, active]);
-    } else {
-      setForward(source.slice(0, -1));
-      if (active) setHistory((old) => [...old, active]);
-    }
-    if (next.line || next.fragment)
-      setMode(next.path, next.line ? "source" : "preview");
-    setPassage(null);
-  };
   const completionTexts = useMemo(
     () =>
       Object.values(buffers)
@@ -494,8 +493,7 @@ export default function FileWorkspace({
     if (!moved) return false;
     const carry = (path: string) => movedPath(path, from, to) ?? path;
     setFiles((old) => remapLayout(old, carry));
-    setHistory((old) => old.map((l) => ({ ...l, path: carry(l.path) })));
-    setForward((old) => old.map((l) => ({ ...l, path: carry(l.path) })));
+    carryHistory(carry);
     setModes(
       (old) => new Map(Array.from(old, ([path, mode]) => [carry(path), mode])),
     );
@@ -510,14 +508,23 @@ export default function FileWorkspace({
   };
   // A file with unsaved text keeps its tab, including one not read since a
   // restart whose draft is only in storage. Other unread tabs have nothing.
+  // A draft whose tab was closed gets one again, where it can still be kept.
   const followTrash = (trashed: string) => {
     const drafts = new Set(unsavedDraftPaths(adapter.id));
-    const closing = [...new Set(groups.flatMap((g) => g.tabs))].filter(
+    const tabs = new Set(groups.flatMap((g) => g.tabs));
+    const gone = (path: string) => movedPath(path, trashed, "") !== null;
+    const closing = [...tabs].filter(
       (path) =>
-        movedPath(path, trashed, "") !== null &&
-        (latest.current[path] ? forget(path) : !drafts.has(path)),
+        gone(path) && (latest.current[path] ? forget(path) : !drafts.has(path)),
     );
     if (closing.length) closeTabs(closing);
+    const reopening = [...drafts].filter(
+      (path) => gone(path) && !tabs.has(path),
+    );
+    if (!reopening.length) return;
+    setFiles((old) => addTabs(old, reopening));
+    for (const path of reopening)
+      void load(path).catch((e) => loadFailed(path, e));
   };
   const saveStranded = async (path: string) => {
     try {
@@ -582,6 +589,23 @@ export default function FileWorkspace({
           <MenuItem onSelect={() => closeTabs(tabs, group)}>
             Close all
           </MenuItem>,
+          (back || forward) && [
+            <MenuSeparator />,
+            <MenuItem
+              shortcut={shortcutHint("previousFile")}
+              disabled={!back}
+              onSelect={back}
+            >
+              Previous file
+            </MenuItem>,
+            <MenuItem
+              shortcut={shortcutHint("nextFile")}
+              disabled={!forward}
+              onSelect={forward}
+            >
+              Next file
+            </MenuItem>,
+          ],
         ]}
         actions={{
           openBeside:
@@ -617,14 +641,14 @@ export default function FileWorkspace({
     buffers,
     open,
     loadFailed,
-    history.length ? () => moveHistory(true) : undefined,
+    back,
   );
   const renderPane = (location: FileLocation, group: number) => {
     const buffer = buffers[location.path];
     if (!buffer)
       return failed.has(location.path) ? (
         <Notice tone="error" className="file-pane-notice">
-          {`Couldn't open ${location.path}.`}
+          {`Couldn’t open ${location.path}.`}
         </Notice>
       ) : (
         <Spinner label={`Opening ${location.path}…`} />
@@ -638,9 +662,9 @@ export default function FileWorkspace({
           root: file.scopeRoot ?? undefined,
         }}
       >
-        <Suspense fallback={<Spinner label="Opening file…" />}>
+        <Suspense fallback={<Spinner label={`Opening ${location.path}…`} />}>
           <FilePane
-            // Text from Load more belongs to one version of one file. A file
+            // Text from Show more belongs to one version of one file. A file
             // that can be edited keeps its editor across a save.
             key={file.truncated ? `${file.path}:${file.hash}` : file.path}
             adapter={adapter}
@@ -714,7 +738,6 @@ export default function FileWorkspace({
       onDismiss={() => setError("")}
     >
       {error}
-      <ReportIssueLink />
     </Notice>
   );
   /** One pane: its tab bar, then the file it shows. */
@@ -760,30 +783,8 @@ export default function FileWorkspace({
                 browserOpen ? setBrowserOpen(false) : showFileList()
               }
             >
-              <Icon name="sidebar" className="h-4 w-4" />
+              <Icon name="sidebar" />
             </IconButton>
-          )}
-          {index === 0 && (history.length > 0 || forward.length > 0) && (
-            <>
-              <IconButton
-                size="sm"
-                label="Back"
-                tooltipSide="bottom"
-                disabled={!history.length}
-                onClick={() => moveHistory(true)}
-              >
-                <Icon name="arrow-left" className="h-4 w-4" />
-              </IconButton>
-              <IconButton
-                size="sm"
-                label="Forward"
-                tooltipSide="bottom"
-                disabled={!forward.length}
-                onClick={() => moveHistory(false)}
-              >
-                <Icon name="arrow" className="h-4 w-4" />
-              </IconButton>
-            </>
           )}
           <div
             ref={strips[index]}
@@ -808,10 +809,7 @@ export default function FileWorkspace({
                   role="presentation"
                   data-active={shownFile?.path === path}
                 >
-                  <Tooltip
-                    label={`${path} · Drag to reorder or split · Delete to close`}
-                    side="bottom"
-                  >
+                  <Tooltip label={path} side="bottom">
                     <button
                       {...props}
                       aria-label={dirty ? `${name} •` : name}
@@ -847,21 +845,22 @@ export default function FileWorkspace({
                     >
                       <FileIcon name={name} />
                       <span className="file-tab-label">{name}</span>
-                      {dirty && <span className="shrink-0"> •</span>}
+                      {dirty && <span className="ui-status-dot" />}
                     </button>
                   </Tooltip>
-                  <button
-                    type="button"
+                  <IconButton
+                    size="sm"
                     className="file-tab-close"
                     data-close-tab={
                       shownFile?.path === path ? "file" : undefined
                     }
                     tabIndex={shownFile?.path === path ? 0 : -1}
-                    aria-label={`Close ${path}`}
+                    label={`Close ${path}`}
+                    tooltip={null}
                     onClick={() => closeTabs([path], index)}
                   >
-                    <Icon name="close" className="h-3.5 w-3.5" />
-                  </button>
+                    <Icon name="close" />
+                  </IconButton>
                 </div>
               );
             })}
@@ -877,7 +876,7 @@ export default function FileWorkspace({
                 }
                 onClick={() => onAsk(passage)}
               >
-                Ask about selection
+                Ask
               </Button>
             )}
             {allowSplit && !split && (
@@ -899,7 +898,7 @@ export default function FileWorkspace({
                   )
                 }
               >
-                <Icon name="columns" className="h-4 w-4" />
+                <Icon name="columns" />
               </IconButton>
             )}
             {split && (
@@ -909,7 +908,7 @@ export default function FileWorkspace({
                 tooltipSide="bottom"
                 onClick={() => setFiles((old) => closePane(old, index))}
               >
-                <Icon name="close" className="h-4 w-4" />
+                <Icon name="close" />
               </IconButton>
             )}
           </div>
@@ -965,6 +964,7 @@ export default function FileWorkspace({
       ref={workspaceRoot}
       className="file-workspace"
       aria-label="File workspace"
+      onKeyDownCapture={onHistoryKey}
     >
       {browsing && problem}
       {hasBrowser ? (

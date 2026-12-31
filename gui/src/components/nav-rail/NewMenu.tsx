@@ -46,9 +46,9 @@ export default function NewMenu({
           aria-expanded={open}
           onClick={toggle}
         >
-          <Icon name="new" className="h-4 w-4" />
+          <Icon size="md" name="new" />
           New
-          <Icon name="chevron-down" className="h-3.5 w-3.5" />
+          <Icon size="sm" name="chevron-down" />
         </button>
       )}
       <Menu

@@ -2,13 +2,13 @@
 
 An automation runs project work now, later, or over several research rounds.
 Use one to follow up on a conversation, review and revise a paper, investigate
-a question, or develop research proposals.
+a question, or develop research ideas into papers.
 
 ## Start an automation
 
 1. In the sidebar, choose **New → New automation**, or choose
    **New automation** on any automation tab. From a conversation, you
-   can instead choose **+** (**Add to message**), then **Run an automation**.
+   can instead choose **+** (**Add to message**), then **Run an automation…**.
 2. Choose a starting point:
    - **Review and revise** drafts or loads a paper, reviews it, and revises it.
    - **Follow up** sends a message to a conversation now or later.
@@ -16,13 +16,13 @@ a question, or develop research proposals.
      conversation with it.
    - **Custom steps** lets you add every step yourself.
    - **Investigate a question** opens [investigation setup](#research-automations).
-   - **Discover research projects** opens [discovery setup](#research-discovery).
-3. Setup has the same four parts for every type. Under **Where**, choose
-   the **Project conversation**. Under **What**, fill in the type's fields.
-   Under **When**, choose when it runs. Under **Limits**, set how much work
-   it may do.
-4. Choose **Review automation →**. Check the project, conversation, steps,
-   schedule and spending limits. For a saved template, check any named inputs.
+   - **Discover research ideas** opens [discovery setup](#research-discovery).
+3. Under **Where**, choose the **Project conversation**. Under **What**, fill
+   in the type's fields. Under **When**, choose when it runs. Under **Limits**,
+   set how much work it may do. An investigation or a discovery has no
+   **When**: it starts when you choose **Start automation**.
+4. Choose **Check setup**. Check the project, conversation, steps,
+   schedule and limits. For a saved template, check any named inputs.
    **Command access** shows file and network permissions for commands when
    available. Choose **Edit setup** to make changes or **Start automation**
    to begin.
@@ -31,15 +31,15 @@ If you have saved templates, **Use a saved template** appears beside **New
 automation**. **Change type** returns to the starting points. **All
 automations** returns to the list. Pipeline keeps a separate draft on this
 computer for each type and saved template until you start or choose
-**Discard draft**. An automation you review but don't start waits under
+**Discard draft**. An automation you check but don't start waits under
 **Ready to start** on **Active**.
 
 The **Active** and **History** tabs include regular automations,
 investigations, and discoveries. Each row shows the starting point it was made
-from as its type: **Review and revise**, **Follow-up**, **Wait for input**,
+from as its type: **Review and revise**, **Follow up**, **Wait for input**,
 **Custom steps**, **Investigation**, or **Discovery**. **Active** groups rows
-under **Needs you**, **Running**, **Waiting and scheduled**, and **Ready to
-start**. **History** lists finished and stopped runs. Hover over a row or
+under **Needs you**, **Running**, **Waiting**, and **Ready to start**. Paused
+and scheduled automations are under **Waiting**. **History** lists finished and stopped runs. Hover over a row or
 focus it with the keyboard for the exact time it last changed.
 
 In the sidebar, click **Automations** to show or hide its choices. **All
@@ -49,7 +49,9 @@ running, those that need you first. Choose one to open its details.
 
 Select a row to see its status and the reason for it. If a run needs you,
 the question or a link to the decision appears near the top. When you open
-a run with the keyboard, closing it returns you to the row.
+a run with the keyboard, closing it returns you to the row. Right-click a row
+to pause, resume, or stop an automation, or to open its conversation, without
+opening its details.
 
 **Results** lists what the automation
 produced, such as a reply, a file, or a review, with **Open**, **Save as…**, or
@@ -65,8 +67,8 @@ a project, type or status. Remove a single choice or use **Clear filters**
 to restore the whole list. To save a filtered view, open **Automation
 options** and choose **Add this list to Dashboard**.
 
-On **Active**, filter by **Needs you**, **Running**, **Waiting or paused**, or
-**Ready to start**. On **History**, filter by **Finished**, **Stopped**,
+On **Active**, filter by **Needs you**, **Running**, **Waiting**, or **Ready to
+start**. On **History**, filter by **Finished**, **Stopped**,
 **Failed**, or **Limit reached**.
 
 Finished runs built from steps leave **History** 30 days after they end,
@@ -84,26 +86,29 @@ an investigation, so save what you need first.
 Assistant steps use the conversation's
 provider, saved model, thinking level, tools, and file permissions. This
 applies to subscription, API, and local connections. To give one step another
-model, open the step and choose its **Model**, then its **Thinking**.
+model, open the step and choose its **Model**, then its **Thinking**. Reviews
+use the workflows and models saved with the automation, and the account signed
+in when they run.
 
 A ChatGPT step uses the approvals that go with the conversation's **Access**,
 except that **Automatic review** runs as **Work freely**. A Claude Code step
 always runs commands the sandbox allows without asking. Nobody can approve a
 request while a step runs, so edits made with Pipeline's file tools don't ask,
 even under **Ask before changes**. If the assistant asks for approval, Pipeline
-stops that turn and the automation asks for your attention. Choose **Retry
-unfinished actions** to run the step again, or reply in the conversation first,
-then choose **Use current conversation context** and **Retry unfinished
-actions**. To let ChatGPT steps run commands the sandbox allows without asking,
-set the conversation's **Access** to **Work freely**.
+stops that turn and the automation asks for your attention. Open **More** and
+choose **Retry unfinished steps…** to run the step again. Or reply in the
+conversation first, then choose **Use the conversation as it is now…** and
+**Retry unfinished steps…**. To let ChatGPT steps run commands the sandbox
+allows without asking, set the conversation's **Access** to **Work freely**.
 
 An assistant step runs in its conversation beside your other conversations
 and reviews. It waits only while that conversation is already responding, and
 you can keep chatting in any other conversation while it runs.
 
-Changing the conversation's connection requires refreshing the automation's
-context before it continues. Prepare a new schedule if its connection changes.
-Older automations without a saved connection need the same refresh.
+If you change the conversation's connection, choose **Use the conversation as
+it is now…** before the automation continues. Older automations without a saved
+connection need the same step. A schedule whose connection changes needs a new
+schedule.
 
 ### Review and revise
 
@@ -122,14 +127,15 @@ final paper is always the last version reviewed. It is the first row under
 
 A LaTeX paper stays in LaTeX. Choose its main `.tex` file, and the assistant
 edits it and the files it includes. Each review reads the whole paper. The
-conversation needs **Allow edits**. If it keeps edits in a review copy, accept
+conversation must be able to change files. If it keeps edits in a review copy, accept
 or discard them in **Assistant edits**. **Save as…** saves the reviewed files as
 a ZIP.
 
 If a revision leaves the paper unchanged, the automation asks for your
 attention. For papers other than LaTeX, a revision can include the text only
-up to about 20,000 words. For a longer one, open **Steps** under **What** and
-have the step revise the file in the conversation's folder instead.
+up to about 20,000 words. For a longer one, open **Steps** under **What**. Have
+**Address the review** revise the file in the conversation's folder, and under
+**Capture the revised paper** choose that file for **Save this**.
 
 ## Set a schedule
 
@@ -149,20 +155,21 @@ the schedule is waiting for. **After an event** starts the automation after a bu
 a file change, or new commits in the project instead. See
 [Start after an event](#start-after-an-event).
 
-You can go on using the conversation of an automation set for **Later**. Its
+You can go on using the conversation of an automation set for **Once**. Its
 first message goes out at its time, after whatever was said before then. If the
 conversation's permissions, research profile, or folder change, it asks for
 your attention instead.
 
 In **Schedules**, click a schedule’s name to change its steps, timing,
-name or limits. Workflows and checks keep the settings you approved.
+name or limits. Workflows and commands keep the settings you approved.
 A run in progress keeps its old steps.
 
 - **Pause** holds future runs. **Resume** turns the schedule back on.
 - **Last run** shows the latest status and opens past runs. If an earlier
-  run is holding up the next one, choose **Open previous run**.
-- Open the **⋯** menu or right-click the schedule for **Run now**, **Past
-  runs** and **Delete schedule…**. **Run now** leaves the schedule’s times
+  run is holding up the next one, choose **Open previous run**. **Past runs**
+  below it opens the others.
+- Open the **⋯** menu or right-click the schedule for **Run now** and
+  **Delete schedule…**. **Run now** leaves the schedule’s times
   unchanged. Deleting a schedule stops future runs. Past runs stay in
   **History**, and a run in progress keeps going.
 
@@ -193,8 +200,8 @@ chose. Choose what to wait for:
 
 - **After a build**: a manuscript build in the project finishes. Choose
   whether it counts when the build succeeded, failed, or either.
-- **After a run**: a run of a saved run profile finishes, test runs included.
-  Choose one profile or any, and whether it succeeded, failed, or either.
+- **After a run**: a run of a saved command finishes, test runs included.
+  Choose one command or any, and whether it succeeded, failed, or either.
 - **When files change**: files in the project folder that match a pattern,
   such as `output/**`, are added, changed, or deleted. `*` matches within one
   folder, `**` across folders, and a folder name covers everything in it.
@@ -245,14 +252,14 @@ running, except when you quit from the Mac's Dock, log out, or shut down.
 
 ## Wait, pause, or stop
 
-Open a run under **Needs you** to see its question, any timeout and the run
-deadline. Use **Next question** and **Previous question** to switch between
+Open a run under **Needs you** to see its question and when it needs an
+answer. Use **Next question** and **Previous question** to switch between
 questions. Each keeps its own draft while the run is open. Choose
-**Provide input** to send the current answer. If sending fails, the answer
+**Send answer** to send the current one. If sending fails, the answer
 stays in the field. Waiting uses no model calls.
 
 **Pause** lets the current step finish, then holds the next one. **Resume**
-keeps a **Later** automation's date and time. **Stop** cancels the current
+keeps the date and time of an automation set for **Once**. **Stop** cancels the current
 work, including setup before a message is sent. Pipeline asks first, because
 a stopped automation can't be resumed. Saved results stay available.
 
@@ -260,7 +267,7 @@ a stopped automation can't be resumed. Saved results stay available.
 
 Pipeline tries some failed steps again by itself, up to three times. The step
 shows **Trying again** with the time, and **Try now** skips the wait. These
-attempts don't count toward **Maximum assistant steps**. This happens when:
+attempts don't count toward **Maximum actions**. This happens when:
 
 - A search for papers fails, such as when arXiv doesn't respond. Pipeline
   waits one minute, then five, then 30.
@@ -277,44 +284,44 @@ again.
 
 When any other step fails, or the automation reaches its deadline, it asks
 for your attention and stops its other steps that are still running, such as
-the other **Side by side** branches. The notice gives that first reason, and
-**Retry unfinished actions** runs the stopped steps again.
+the other **Side by side** branches. Its details give that first reason, and
+**Retry unfinished steps…**, under **More**, runs the stopped steps again.
 
 If Pipeline loses track of whether a step finished, for example because the
 app quit, the automation asks for attention and says why. If the app was
 closed at the time, the notice appears the next time you open Pipeline:
 
-- **Check saved results and update status** looks for a saved reply, review,
-  or check result. Use it before retrying.
-- **Use current conversation context** accepts changes made to the
-  conversation since the automation started.
-- **Retry unfinished actions** runs the unfinished steps again. Past the
-  automation's deadline, it continues with a new deadline, as does answering a
-  **Wait for input** step. Past **Maximum assistant steps**, it allows as many
-  again. A check whose inputs changed runs only after you approve it again.
+- **Check saved results** looks for a saved reply, review, or command result.
+  Use it before retrying.
+- **Use the conversation as it is now…**, under **More**, accepts changes made
+  to the conversation since the automation started.
+- **Retry unfinished steps…**, under **More**, runs the unfinished steps again.
+  Past the automation's deadline, it continues with a new deadline, as does
+  answering a **Wait for input** step. Past **Maximum actions**, it allows as
+  many again. A command whose inputs changed runs only after you approve it again.
   Choose **Open Commands** to go to **Project settings → Commands**, choose
-  **Run**, check the command, then choose **Authorize this command and run**.
+  **Run**, check the command, then choose **Allow and run**.
 
 **Activity log** keeps every earlier attempt and its output. If a step times out
 while its result is being saved, the automation stops advancing. **Check saved
-results and update status** can adopt the original result. An action that is
-still running cannot be submitted a second time.
+results** can adopt the original result. An action that is still running cannot
+be submitted a second time.
 
 A group’s deadline starts when the run enters that group. Pausing the run or
 closing Pipeline does not stop the clock. Each step uses the shortest active
 timeout and the time left in its enclosing groups. A retry uses another action
 and does not extend a group’s deadline; start a new run if more time is needed.
 
-**Budget preview** in Research discovery gives the minimum actions needed for
-the requested shortlist and ranked papers. It also shows how many actions
-extra research rounds, reviews and replacements could take. You can start a
-smaller budget and retain partial work. Reaching the minimum does not
-guarantee eligible proposals, sound papers, or completion by the deadline.
+**Budget preview**, on a discovery's **Check setup** page, gives the minimum
+actions needed for the requested shortlist and ranked papers. It also shows how
+many actions extra research rounds, reviews and replacements could take. You can
+start with fewer and keep partial results. Reaching the minimum does not
+guarantee eligible ideas, sound papers, or completion by the deadline.
 
 Set **API allowance (USD)** to limit estimated list-price spending across the
 run, including model calls inside Reviews and retries. Leave it blank for no
 dollar limit, or enter zero to prevent paid calls. With an allowance, a model
-without a known price cannot start a paid request. **Recorded usage** separates
+without a known price cannot start a paid request. **Usage** separates
 priced requests, unpriced requests, subscription work and local calls. A
 request with no confirmed usage keeps its reservation. The allowance uses
 estimated tokens before dispatch and reported tokens afterward; the provider’s
@@ -339,14 +346,16 @@ one when the next step depends on what the investigation finds.
 2. Under **Where**, choose a **Project conversation**.
 3. Under **What**, choose a **Starting point**: **Theory investigation**,
    **Empirical investigation**, **Quantitative model**, **Literature
-   investigation**, **Idea generation**, or **Project maintenance**. Then edit
+   investigation**, **Generate ideas within a topic**, or **Project
+   maintenance**. Then edit
    the **Research question and scope**, **Current understanding**, and
    **Completion criteria**, one per line.
-4. Open **Tools and review** to choose project permissions, local checks, and an
-   additional review.
-5. Under **Limits**, set the shared budget for every round and action. See
-   [Limits](#limits) for the defaults.
-6. Choose **Review automation →**, check the plan and permissions, then
+4. Open **Tools and review** to choose project permissions, commands, saved
+   analysis plans, and an additional review.
+5. Under **Limits**, set the shared budget for every round and action. Open
+   **More limits** for the number of actions, the times, and when to stop
+   without progress. See [Limits](#limits) for the defaults.
+6. Choose **Check setup**, check the plan and permissions, then
    choose **Start automation**.
 
 When **Project maintenance** has nothing useful left to do, it waits. It starts
@@ -356,11 +365,11 @@ commits arrive, the same events a schedule can
 
 | Tab | What it shows |
 | --- | --- |
-| Agenda | Your criteria, current goals, and the next investigation |
+| Agenda | Your question and criteria, the current goals, and the latest round |
 | Findings | Arguments, evidence, alternatives, and negative results |
-| Decisions | Questions for you; answer each with **Send research input** |
+| Questions | What the investigation asks you. Answer each with **Send answer** |
 | Methods | Proposed methods you can **Save for reuse** in this project |
-| Activity | Role conversations, checks, and other actions |
+| Activity | The assistants' conversations, and a history that opens each action |
 | Brief | A report with evidence links, limitations, and open questions |
 
 Under **Claims and inspected evidence**, each assessment names the claim,
@@ -384,88 +393,89 @@ waiting for your answer or for a project change goes back to waiting, unless
 the answer or change has arrived. **Stop** cancels the current action. A finished investigation shows
 **Finished**, with **Criteria assessed as met** beside it.
 
-The automation runs only the checks and analyses you chose. If a check's
-scripts, inputs, or permissions change, you get a notice, the automation shows
-the check as waiting for your approval, and it carries on with other work.
-Approve the check again in **Project settings → Commands**, and the next plan
-can use it. An action already using the check stops and shows **Needs
-you**. Approve the check, then choose **Retry interrupted action**, or
-choose **Reconsider the agenda** to have the planner pick something else. The
-investigator can edit files only if you turn on **Allow edits in a review
-copy**. The source conversation needs **Allow edits**, with **File changes** set
+The automation runs only the commands and saved analysis plans you chose. If a
+command's scripts, inputs, or permissions change, you get a notice, the
+automation shows the command as waiting for your approval, and it carries on
+with other work. Approve the command again in **Project settings → Commands**,
+and the next plan can use it. An action already using the command stops and
+shows **Needs you**. **Check saved results** looks for a result the action
+already saved. To run it again, approve the command, then choose **More →
+Retry interrupted action**. Choose **More → Reconsider the agenda** to have the
+planner pick something else, or **More → Open the interrupted action** to see
+what it did. The investigator can edit files only if you turn on **Allow edits in a review
+copy**. The source conversation must be able to change files, with **File changes** set
 to **Review copy**. The investigation gets a copy of its own. Its edits wait in
 **Assistant edits**, and you can accept them while it runs. An investigation
-that edits can't also run checks or saved analysis plans.
+that edits can't also run commands or saved analysis plans.
 
 ## Research discovery
 
-Research discovery turns a topic into proposals, investigations, and reviewed
+Research discovery turns a topic into ideas, investigations, and reviewed
 paper drafts. It uses the same provider as the project conversation you
 choose, or ChatGPT for a new project. A new project needs a folder; select it
 with **Choose project folder…** under **Where**. Choose **New automation**,
-then **Discover research projects**.
+then **Discover research ideas**.
 
-Under **Who chooses the projects?**, choose one of two options:
+Under **Who chooses the ideas?**, choose one of two options:
 
-- **I’ll choose** pauses at the shortlist. Pick proposals under **Choose
-  projects to develop**, then choose **Develop selected projects**. Time
-  spent waiting for your selection does not count toward **Finish within
-  (hours)**.
-- **Let Pipeline choose** selects proposals and continues without questions.
+- **I’ll choose** pauses at the shortlist. **Choose from shortlist** takes you
+  to **Choose ideas to develop**. Pick the ideas, then choose **Develop
+  selected ideas**. Time spent waiting for your selection does not count toward
+  **Deadline (hours)**.
+- **Let Pipeline choose** selects ideas and continues without questions.
 
-Use **Portfolio plan** to set how many projects to explore, shortlist, and
-develop into papers. Under **Optional settings**, expand **Sources & tools**,
-**Research & review**, or **Models & ranking** to change the defaults. The
-resource limits and **Budget preview** are under **Limits**. Choose **Review
-automation →**, check the plan, then choose **Start automation**.
+Set how many ideas to explore and shortlist, and how many papers to develop.
+Expand **Sources and tools**, **Research and review**, or **Models and
+ranking** to change the defaults. **Limits** cover the whole discovery. Choose
+**Check setup**, check the plan and **Budget preview**, then choose **Start
+automation**.
 
-For a ChatGPT or Claude Code conversation, **Research & review → Idea
-subagents** lets you request 1–8 native subagents for the idea stage. For
-example, request four subagents and 100 candidate projects. The lead gives
-the four children different angles on the topic, waits for their results,
+For a ChatGPT or Claude Code conversation, **Research and review → Idea
+assistants** lets you request 1–8 assistants for the idea stage. For
+example, request four assistants and 100 candidate ideas. A lead assistant
+gives the four different angles on the topic, waits for their results,
 and combines their sketches into 100 starting points. Pipeline develops and
-screens those proposals in batches. The team runs once per portfolio and
-uses one action per requested child plus one for the lead. Set the count to
-zero to use the usual proposal batches. A provider shortfall shows the run as
+screens those ideas in batches. The team runs once per discovery and
+uses one action for each assistant you request plus one for the lead. Set the
+count to zero to use the usual batches. A provider shortfall shows the run as
 **Needs you**.
 
-Each chosen proposal gets its own author conversation and folder. Authors
+Each chosen idea gets its own author conversation and folder. Authors
 can create and edit drafts there using project file tools with any connection.
-Referees have read-only access to the research record and manuscript, without
+Reviewers have read-only access to the research record and manuscript, without
 the author’s chat. The original project folder stays separate.
 
 While a run is open, **Activity feed** shows recent milestones, assistant updates,
 and tool activity. **Last activity** shows how recently work was observed.
-**Current step** shows elapsed time, and agent status lists each idea agent as
-it starts and finishes. Open proposals and papers refresh as results arrive.
+**Current step** shows elapsed time, and a list shows each idea assistant as
+it starts and finishes. Open ideas and papers refresh as results arrive.
 
 | Setting | Default | Range |
 | --- | --- | --- |
-| Candidate projects | 75 | 50–100 |
-| Shortlisted projects | 10 | 1–25 |
+| Candidate ideas | 75 | 50–100 |
+| Shortlisted ideas | 10 | 1–25 |
 | Papers requested | 5 | 1–9, no more than the shortlist |
 | Detailed proposal reviewers | 2 | 0–4 |
 | Proposal revision passes | 1 | 0–2 |
 | Paper reviewers per round | 2 | 0–4 |
 | Revision passes | 2 | 0–5 |
 | Investigation rounds per paper | 8 | 1–16 |
-| Maximum projects Pipeline can replace automatically | 2 | 0–5 |
+| Maximum ideas Pipeline can replace automatically | 2 | 0–5 |
 | Allow code and computation in isolated paper folders | On | Commands have no network access |
 | Search public literature records and available abstracts | On for a new project | Up to eight Crossref searches |
-| Research input files | None | Up to 20 files, copied at the start |
+| Research input files | None | Up to 20 files, copied into each paper's folder at the start |
 | Maximum actions | 500 | 20–2,000 |
-| Maximum time spent running (hours) | 48 | 1–168 |
+| Running time (hours) | 48 | 1–168 |
 | Minutes per action | 30 | 1–120 |
-| Finish within (hours) | 168 | 1–720 |
+| Deadline (hours) | 168 | 1–720 |
 
 These counts are targets. Missing data or unresolved objections can leave
 fewer papers. The final report compares the papers and lists unfinished work.
 
-A delivered draft can still have unresolved claims. **Evidence requirements
-met** means the assessor supplied the required inspections for the frozen
-version. Open **Claims and inspected evidence** to see what was checked. The
+A delivered draft can still have unresolved claims. **Evidence complete** means
+the assessor supplied the required inspections for the frozen version. Open **Claims and inspected evidence** to see what was checked. The
 record distinguishes an investigator’s account, a source version, a captured
-file and a completed check. Pipeline compares the number read from the cited execution with the value the
+file and a completed command. Pipeline compares the number read from the cited execution with the value the
 assessor read from the table. It does not independently verify a proof or
 interpret a table. **Accept this
 assessment** records your decision about that paper version. The report and
@@ -499,7 +509,7 @@ A project keeps its to-do list under **Notes → Action items**. See
 | A file or folder saved by **Save a version** | | 32 MB per file, 64 MB in total |
 | Research automation rounds | 8 | 1–32 |
 | Research automation actions | 32 | 3–256 |
-| Research automation active hours | 6 | Up to 168 |
+| Research automation running time | 6 hours | Up to 168 hours |
 | Research automation minutes per action | 30 | 0.5–120 |
 | Research automation deadline | 24 hours | 1–720 hours |
 | Rounds without progress before stopping | 2 | 1–8 |
@@ -507,8 +517,9 @@ A project keeps its to-do list under **Notes → Action items**. See
 
 ## Automation definitions (advanced)
 
-Every automation is a JSON definition. Open **Advanced** at the bottom of
-setup for **Save as template**, **Copy definition**, or **Import automation…** from a file up to 0.25 MB. When a step
+Every automation is a JSON definition. Open **Template and definition** at the
+bottom of setup for **Save as template**, **Copy definition**, or **Import
+definition…** from a file up to 0.25 MB. When a step
 reads a named input, such as one in an imported file, **Named inputs** appears
 there too, and each one needs a value before you can start. A started automation offers **Export definition…** under **Steps
 and limits**.
@@ -520,7 +531,7 @@ and limits**.
 | Ask the assistant | `workspace` | Sends a message to the conversation |
 | Run a review | `review` | Runs a saved workflow on a file, a folder, or a saved version. A folder with a LaTeX paper is read as that paper |
 | Save a version | `snapshot` | Saves text, a file, or a folder as a fixed copy. A LaTeX paper is saved with the files it includes |
-| Run a check | `check` | Runs a tested command from **Project settings → Commands** |
+| Run a command | `check` | Runs a tested command from **Project settings → Commands** |
 | Run a saved analysis plan | `capturedCheck` | Runs a plan approved in an earlier version (JSON only) |
 | Look up literature | `literatureLookup` | Searches Crossref; needs project literature search on |
 | Search arXiv | `paperSearch` | Lists recent arXiv papers that match the search words, up to the 40 newest |

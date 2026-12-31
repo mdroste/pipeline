@@ -19,7 +19,8 @@ import {
   workspaceFileAdapter,
   type DataVariable,
 } from "../../lib/fileWorkspaceClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { plural } from "../../lib/format";
+import { couldnt } from "../../lib/workbenchError";
 import { notify } from "../DialogService";
 import { Button, Popover, Select, TextField } from "../../ui";
 import { Icon } from "../../ui/icons";
@@ -35,6 +36,8 @@ export function useScriptTools(
   value: string,
   readOnly: boolean,
   goToLine: (line: number) => void,
+  /** Of the bar that holds the controls. */
+  size: "xs" | "sm" = "sm",
 ) {
   const app = useContext(ScriptContext);
   const ws = app?.workspaceId;
@@ -79,9 +82,7 @@ export function useScriptTools(
         },
         (e) => {
           if (live)
-            notify(
-              `Couldn't read the variables in ${dictionary}. ${workbenchErrorMessage(e)}`,
-            );
+            notify(couldnt(`read the variables in ${dictionary}`, e), "error");
         },
       );
     return () => {
@@ -177,7 +178,7 @@ export function useScriptTools(
   const controls = enabled && (
     <>
       <Button
-        size="sm"
+        size={size}
         variant="quiet"
         tooltip="Go to the next error or warning"
         disabled={!count}
@@ -185,17 +186,17 @@ export function useScriptTools(
           if (view.current) nextDiagnostic(view.current);
         }}
       >
-        {count} {count === 1 ? "issue" : "issues"}
+        {plural(count, "issue")}
       </Button>
       <Button
         ref={trigger}
-        size="sm"
+        size={size}
         variant="quiet"
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => (open ? closeTools() : setOpen(true))}
       >
-        Tools <Icon name="chevron-down" className="h-3.5 w-3.5" />
+        Tools <Icon size="sm" name="chevron-down" />
       </Button>
       <Popover
         label="Script tools"
@@ -294,7 +295,7 @@ export function useScriptTools(
           placeholder="Choose or enter a dataset path"
           help={
             dictionary && variables.length
-              ? `${variables.length} ${variables.length === 1 ? "variable" : "variables"}`
+              ? plural(variables.length, "variable")
               : "Use a relative .dta or .parquet path."
           }
           onChange={(e) => {

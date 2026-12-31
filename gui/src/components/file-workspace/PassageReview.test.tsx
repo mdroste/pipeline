@@ -33,11 +33,11 @@ it("opens the selection, drafts wording from guidance, and applies only after re
       onReveal={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Review passage" }));
-  fireEvent.change(screen.getByLabelText("Comment or revision guidance"), {
+  fireEvent.click(screen.getByRole("button", { name: "Comments" }));
+  fireEvent.change(screen.getByLabelText("Note or revision guidance"), {
     target: { value: "Use fewer words." },
   });
-  fireEvent.click(screen.getByText("Revise passage"));
+  fireEvent.click(screen.getByRole("button", { name: "Suggest a revision" }));
   fireEvent.click(screen.getByText("Suggest wording"));
   await waitFor(() =>
     expect(screen.getByLabelText("Proposed replacement")).toHaveValue(
@@ -78,7 +78,7 @@ it("lists comments made on an earlier PDF by themselves, without their old place
   });
   expect(within(earlier).getByText("Comment before")).toBeVisible();
   fireEvent.click(
-    within(earlier).getByRole("button", { name: "Show passage" }),
+    within(earlier).getByRole("button", { name: "Show in document" }),
   );
   expect(reveal).toHaveBeenCalledWith({
     page: 3,
@@ -106,7 +106,7 @@ it("rejects a changed editor buffer after a proposal is opened", async () => {
       onClose: () => {},
     };
   const view = render(<ReviewSheet {...props} />);
-  fireEvent.click(screen.getByText("Revise passage"));
+  fireEvent.click(screen.getByRole("button", { name: "Suggest a revision" }));
   fireEvent.change(screen.getByLabelText("Proposed replacement"), {
     target: { value: "Possibly 2%." },
   });
@@ -151,17 +151,17 @@ it("saves a PDF region, returns to it, and stages a revision against the selecte
       findSource={async () => [{ method: "Text match", source, anchor }]}
     />,
   );
-  fireEvent.change(screen.getByLabelText("Comment or revision guidance"), {
+  fireEvent.change(screen.getByLabelText("Note or revision guidance"), {
     target: { value: "Shorten." },
   });
-  fireEvent.click(screen.getByText("Save comment"));
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
   await screen.findByText("All comments (1)");
-  fireEvent.click(screen.getByText("Show passage"));
+  fireEvent.click(screen.getByText("Show in document"));
   expect(reveal).toHaveBeenCalledWith(page);
   fireEvent.click(screen.getByText("Use as guidance"));
   fireEvent.click(screen.getByText("Find source"));
   await screen.findByText("Text match");
-  fireEvent.click(screen.getByText("Revise passage"));
+  fireEvent.click(screen.getByRole("button", { name: "Suggest a revision" }));
   expect(screen.getByLabelText("Guidance")).toHaveValue("Shorten.");
   fireEvent.change(screen.getByLabelText("Proposed replacement"), {
     target: { value: "It may equal 2%." },
@@ -184,7 +184,7 @@ it("keeps proposed wording with an imported PDF when there is no source", async 
       onClose={() => {}}
     />,
   );
-  fireEvent.click(screen.getByText("Propose wording"));
+  fireEvent.click(screen.getByRole("button", { name: "Suggest a revision" }));
   fireEvent.change(screen.getByLabelText("Proposed replacement"), {
     target: { value: "Results vary." },
   });
@@ -226,7 +226,7 @@ it("applies a mapped PDF passage to its open unsaved draft", async () => {
   );
   fireEvent.click(screen.getByText("Find source"));
   await screen.findByText("SyncTeX");
-  fireEvent.click(screen.getByText("Revise passage"));
+  fireEvent.click(screen.getByRole("button", { name: "Suggest a revision" }));
   fireEvent.change(screen.getByLabelText("Proposed replacement"), {
     target: { value: "It may equal 2%." },
   });

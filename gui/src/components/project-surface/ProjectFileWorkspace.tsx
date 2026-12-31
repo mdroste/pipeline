@@ -81,12 +81,11 @@ export default function ProjectFileWorkspace({
       <Sheet
         open={!!setup}
         onClose={() => setSetup(undefined)}
-        title={`Run configuration · ${setup?.path ?? ""}`}
+        title={`Run settings · ${setup?.path ?? ""}`}
         width={520}
       >
-        <Suspense fallback={<Spinner label="Loading run configuration…" />}>
+        <Suspense fallback={<Spinner label="Loading run settings…" />}>
           <ResearchPanel
-            embedded
             workspace={workspace}
             snapshot={snapshot}
             active={active && !!setup}
@@ -97,7 +96,6 @@ export default function ProjectFileWorkspace({
             onSnapshot={(next) => onSnapshot?.(next)}
             onError={onError}
             onChanged={onChanged}
-            onClose={() => setSetup(undefined)}
             onExecutionStarted={(run) => {
               if (setup) showOutput(setup.path, run.id);
               setSetup(undefined);

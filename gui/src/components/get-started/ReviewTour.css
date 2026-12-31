@@ -90,42 +90,20 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-4);
+  margin-bottom: var(--ui-space-2-5);
 }
 .review-tutorial-coach header > span {
   display: flex;
   gap: var(--ui-space-2);
   align-items: center;
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-muted);
-}
-.review-tutorial-coach header > button {
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--ui-radius-sm);
-}
-.review-tutorial-coach header > button:hover {
-  background: var(--ui-sunken);
-}
-.review-tutorial-meter {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--ui-border);
-  margin: var(--ui-space-2) 0 var(--ui-space-4);
-  overflow: hidden;
-}
-.review-tutorial-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--ui-running);
-  transition: width 200ms;
 }
 .review-tutorial-coach h2 {
   font-size: var(--ui-text-title);
   line-height: var(--ui-leading-snug);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   letter-spacing: var(--ui-tracking-title);
   outline: none;
 }
@@ -143,20 +121,17 @@
   gap: var(--ui-space-2);
   margin-top: var(--ui-space-4);
 }
-.review-tutorial-actions .ui-button {
-  font-size: var(--ui-text-label);
-}
 .review-tutorial-prompt {
   display: flex;
   align-items: center;
   gap: var(--ui-space-1-5);
   color: var(--ui-running);
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .review-tutorial-coach footer {
   display: flex;
-  gap: var(--ui-space-4);
+  gap: var(--ui-space-1);
   align-items: center;
   border-top: 1px solid var(--ui-border);
   margin-top: var(--ui-space-3);
@@ -167,18 +142,6 @@
 .review-tutorial-coach footer > span {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
-}
-.review-tutorial-coach footer button:hover:not(:disabled) {
-  color: var(--ui-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.review-tutorial-coach footer button:disabled {
-  opacity: 0.4;
-}
-.review-tutorial-coach button:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
 }
 /* Free exploration has no spotlight. Reserve space for the exit controls
    so the last finding and the end of the report remain interactive. */
@@ -224,9 +187,6 @@
   .review-tutorial-screen {
     scroll-padding-bottom: 20rem;
   }
-  .review-tutorial-screen > .review-setup {
-    padding-bottom: 20rem;
-  }
   .review-tutorial-coach {
     padding: var(--ui-space-3) var(--ui-space-4);
   }
@@ -238,8 +198,7 @@
   .review-tutorial-backdrop,
   .review-tutorial-spotlight,
   .review-tutorial-beacon,
-  .review-tutorial-coach,
-  .review-tutorial-meter > span {
+  .review-tutorial-coach {
     animation: none;
     transition: none;
   }

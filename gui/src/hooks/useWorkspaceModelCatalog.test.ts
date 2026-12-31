@@ -41,7 +41,7 @@ it("waits for the saved provider and never connects ChatGPT for a Claude convers
   hook.unmount();
 });
 
-it("keeps a runtime's models when moving between its conversations", async () => {
+it("keeps a runtime’s models when moving between its conversations", async () => {
   vi.clearAllMocks();
   client.claudeModelCatalog.mockResolvedValue({
     models: [{ model: "sonnet" }],
@@ -194,10 +194,10 @@ it("clears only its own failure when the conversation changes", async () => {
   await waitFor(() => expect(hook.result.current.error).toBeNull());
 
   // A load error from the conversation is not the catalog's to clear.
-  act(() => hook.result.current.setError("Could not refresh"));
+  act(() => hook.result.current.setError("Couldn’t refresh"));
   hook.rerender({ id: "third" });
   await act(async () => {});
-  expect(hook.result.current.error).toBe("Could not refresh");
+  expect(hook.result.current.error).toBe("Couldn’t refresh");
   hook.unmount();
 });
 

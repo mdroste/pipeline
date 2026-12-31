@@ -1,42 +1,70 @@
-/** A discovery's detail pane, in the order every automation type shares:
- * name, status and reason; shortlist link; Results; Pause, Resume, Stop, Open
- * conversation and Delete; activity, proposals and papers; Technical details. */
+/** A discovery's detail pane, in the order every automation shares (see
+ * tasks/RunParts): its status and reason, its shortlist or recovery, its
+ * controls, Results and progress, then activity, ideas and papers, then the
+ * folds. IdeaDetails shows one idea, and PaperReader one
+ * open paper. */
+import { useEffect, useId, useRef, useState } from "react";
 import useAction from "../../hooks/useAction";
 import useLoaded from "../../hooks/useLoaded";
+import {
+  discoveryChooser,
+  discoveryClient,
+  discoveryPaperState,
+  discoveryTerminal,
+  discoveryTitle,
+  type DiscoveryPaper,
+  type DiscoveryRun,
+  type PaperSummary,
+} from "../../lib/discoveryClient";
+import { plural } from "../../lib/format";
+import { scrollBehavior } from "../../lib/motion";
 import { taskTime } from "../../lib/taskPresentation";
-import Checkbox from "../../ui/Checkbox";
-import { Icon } from "../../ui/icons";
-import IconButton from "../../ui/IconButton";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
 import Spinner from "../../ui/Spinner";
+import { RecordedUsage } from "../tasks/Budget";
+import ClaimAssessment, { claimRows } from "../tasks/ClaimAssessment";
+import { hours } from "../tasks/limits";
+import Results from "../tasks/Results";
+import { RecoveryNotice, RunHeader, RunProgress } from "../tasks/RunParts";
 import {
   confirmStop,
   DeleteButton,
   Status,
   StatusDetail,
 } from "../tasks/shared";
-import Results from "../tasks/Results";
-import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
-import ClaimAssessment from "../tasks/ClaimAssessment";
-import { RecordedUsage } from "../tasks/Budget";
-import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
-import {
-  discoveryClient,
-  discoveryNames,
-  discoveryTitle,
-  discoveryPaperState,
-  discoveryTerminal,
-  type DiscoveryPaper,
-  type DiscoveryRun,
-} from "../../lib/discoveryClient";
-
-import ResearchReaderBoundary from "../ResearchReaderBoundary";
-import ReportIssueLink from "../ReportIssueLink";
+import { TechnicalDetails } from "../tasks/TechnicalDetails";
 import Activity from "./Activity";
-import { scrollBehavior } from "../../lib/motion";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
-const ReportViewer = lazy(() => import("../ReportViewer"));
+import IdeaDetails from "./IdeaDetails";
+import PaperReader from "./PaperReader";
+
+/** How far a paper has come, on one line. */
+function paperProgress(p: PaperSummary) {
+  const stage = p.claimRecord
+    ? p.claimRecord.supported
+      ? "Assessed with support"
+      : "Assessed with open claims"
+    : discoveryPaperState(p.state);
+  return [
+    stage,
+    plural(p.rounds, "investigation round"),
+    ...(p.versions > 0
+      ? [
+          plural(p.versions, "version"),
+          p.reviewCount ? plural(p.reviewCount, "review") : "Not reviewed yet",
+          p.draftDelivered === true
+            ? "Delivered"
+            : p.draftDelivered === false
+              ? "Not delivered yet"
+              : "Earlier draft",
+        ]
+      : []),
+  ].join(" · ");
+}
 
 export default function Detail({
   run,
@@ -162,12 +190,13 @@ export default function Detail({
       if (result && typeof result === "object" && "revision" in result)
         onUpdated(result as DiscoveryRun);
     });
+  const title = discoveryTitle(run.definition.prompt);
   // The run can move on between events. Pause and Stop mean the same thing on
   // the newer run, so they go through. Anything else is asked again.
   async function control(
     action: "pause" | "resume" | "stop" | "retry" | "tryNow",
   ) {
-    if (action === "stop" && !(await confirmStop("this discovery"))) return;
+    if (action === "stop" && !(await confirmStop(title))) return;
     return act(async () => {
       try {
         return await discoveryClient.control(run, action);
@@ -187,83 +216,49 @@ export default function Detail({
   const choices = choosing
     ? (candidates?.filter((c) => run.selection?.shortlist.includes(c.id)) ?? [])
     : (candidates ?? []);
-  const title = discoveryTitle(run.definition.prompt);
-  const current = paper?.versions[paper.versions.length - 1];
+  const { definition } = run;
   return (
-    <section
-      className="task-detail discovery-detail"
-      aria-label="Discovery progress"
-    >
-      <div className="task-section-heading">
-        <h2 tabIndex={-1}>{title}</h2>
-        <IconButton label="Close discovery details" onClick={onClose}>
-          <Icon name="close" />
-        </IconButton>
-      </div>
-      <p className="task-muted">{discoveryNames[run.definition.mode]}</p>
-      {!choosing && <p>{run.definition.prompt}</p>}
+    <section className="task-detail" aria-label="Discovery progress">
+      <RunHeader
+        title={title}
+        closeLabel="Close discovery details"
+        onClose={onClose}
+      />
       <p role="status">
-        <strong>{run.phaseLabel}</strong> · <Status state={shown} />
-        <StatusDetail state={shown} kind="discovery" />
+        <Status state={shown} />
+        <StatusDetail state={shown} kind="discovery" /> · {run.phaseLabel}
       </p>
       {run.reason && run.reason !== run.phaseLabel && <p>{run.reason}</p>}
       {choosing && (
-        <div className="task-actions">
+        <div className="ui-actions">
           <Button
             size="sm"
             variant="primary"
             aria-controls={selectionId}
             onClick={showSelection}
           >
-            Review shortlist
+            Choose from shortlist
           </Button>
-          <span className="task-muted">
+          <span className="ui-muted">
             {run.selection?.shortlist.length ?? 0} shortlisted · Deadline paused
             while you choose
           </span>
         </div>
       )}
-      {choosing && title !== run.definition.prompt.trim() && (
-        <details className="task-disclosure">
-          <summary>Research topics and questions</summary>
-          <p>{run.definition.prompt}</p>
-        </details>
+      {run.state === "attention" && (
+        <RecoveryNotice
+          action="Retry"
+          busy={busy}
+          onAction={() => void control("retry")}
+        >
+          This step did not finish. Retry repeats it with the conversation as it
+          is now, within the remaining limits.
+        </RecoveryNotice>
       )}
-      <p className="task-muted">
-        {run.candidateCount} candidates · {run.papers.length} projects developed
-        · {run.actionsReserved}/{run.definition.maxActions} actions ·{" "}
-        {(run.activeSeconds / 3600).toFixed(1)} active hours
-      </p>
-      <Results
-        projectId={run.workspaceId}
-        items={
-          run.papers.some((p) => p.versions > 0)
-            ? [
-                {
-                  key: "papers",
-                  name: "Papers and research",
-                  detail: "Each paper’s Markdown, LaTeX, references and record",
-                  save: () =>
-                    void act(() => discoveryClient.export(run.id, "zip")),
-                  showIn: "files",
-                },
-                {
-                  key: "report",
-                  name: "Portfolio report",
-                  detail: "The papers compared, with unfinished work",
-                  save: () =>
-                    void act(() => discoveryClient.export(run.id, "markdown")),
-                },
-              ]
-            : []
-        }
-      />
-      <div className="task-actions">
+      <div className="ui-actions">
         {retrying && (
           <>
-            <span className="task-muted">
-              Next retry {taskTime(run.retryAt!)}
-            </span>
+            <span className="ui-muted">Next retry {taskTime(run.retryAt)}</span>
             <Button disabled={busy} onClick={() => void control("tryNow")}>
               Try now
             </Button>
@@ -310,60 +305,52 @@ export default function Detail({
       </div>
       {error && (
         <Notice tone="error" role="alert">
-          {error} <ReportIssueLink />
+          {error}
         </Notice>
       )}
-      <RecordedUsage id={run.id} revision={run.revision} />
+      <Results
+        projectId={run.workspaceId}
+        items={
+          run.papers.some((p) => p.versions > 0)
+            ? [
+                {
+                  key: "papers",
+                  name: "Papers and research",
+                  detail: "Each paper’s Markdown, LaTeX, references and record",
+                  save: () =>
+                    void act(() => discoveryClient.export(run.id, "zip")),
+                  showIn: "files",
+                },
+                {
+                  key: "report",
+                  name: "Portfolio report",
+                  detail: "The papers compared, with unfinished work",
+                  save: () =>
+                    void act(() => discoveryClient.export(run.id, "markdown")),
+                },
+              ]
+            : []
+        }
+      />
+      <RunProgress
+        parts={[
+          plural(run.candidateCount, "idea"),
+          `${plural(run.papers.length, "paper")} developed`,
+          `${run.actionsReserved} of ${plural(definition.maxActions, "action")}`,
+          `${hours(run.activeSeconds)} of ${hours(definition.activeSeconds)} hours running`,
+          discoveryChooser[definition.mode],
+        ]}
+      />
       <Activity run={run} onUpdated={onUpdated} />
-      {run.state === "attention" && (
-        <Notice
-          tone="warning"
-          role="note"
-          aria-label="Retry"
-          action={
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={busy}
-              onClick={() => void control("retry")}
-            >
-              Retry
-            </Button>
-          }
-        >
-          <strong>Retry</strong> repeats this step with the conversation as it
-          is now, within the remaining limits. <strong>Stop</strong> ends the
-          run. Recorded work stays available either way.
-        </Notice>
-      )}
-      {run.orientation && (
-        <details className="task-disclosure">
-          <summary>
-            Research standards · {run.orientation.fields.join(", ")}
-          </summary>
-          <ul>
-            {run.orientation.researchStandards.map((s, i) => (
-              <li key={i}>{s}</li>
-            ))}
-          </ul>
-          {run.orientation.constraints.length > 0 && (
-            <p>{run.orientation.constraints.join(" ")}</p>
-          )}
-          {run.orientation.assumptions.length > 0 && (
-            <p>Assumptions: {run.orientation.assumptions.join(" ")}</p>
-          )}
-        </details>
-      )}
       {run.selection && !choosing && <p>{run.selection.rationale}</p>}
       {choosing && (
         <div className="discovery-selection" id={selectionId}>
-          <h3 ref={selectionHeading} tabIndex={-1}>
-            Choose projects to develop
-          </h3>
+          <SectionHeading level={3} ref={selectionHeading} tabIndex={-1}>
+            Choose ideas to develop
+          </SectionHeading>
           {run.selection?.rationale && <p>{run.selection.rationale}</p>}
-          <p className="task-muted" aria-live="polite">
-            {selected.length} selected · Choose up to{" "}
-            {run.definition.paperCount}.
+          <p className="ui-muted" aria-live="polite">
+            {selected.length} selected · Choose up to {definition.paperCount}.
           </p>
           <Button
             variant="primary"
@@ -373,7 +360,7 @@ export default function Detail({
               !choices.length ||
               !selected.every((id) => choices.some((c) => c.id === id)) ||
               !selected.length ||
-              selected.length > run.definition.paperCount
+              selected.length > definition.paperCount
             }
             onClick={() =>
               void submitSelection(async () =>
@@ -388,11 +375,11 @@ export default function Detail({
               )
             }
           >
-            Develop selected projects
+            Develop selected ideas
           </Button>
           {selectionError && (
             <Notice tone="error" role="alert">
-              {selectionError} <ReportIssueLink />
+              {selectionError}
             </Notice>
           )}
         </div>
@@ -403,14 +390,12 @@ export default function Detail({
           aria-expanded={showCandidates}
           onClick={() => setShowCandidates((v) => !v)}
         >
-          {showCandidates
-            ? "Hide proposals"
-            : "Inspect proposals and objections"}
+          {showCandidates ? "Hide ideas" : "Show ideas and objections"}
         </Button>
       )}
       {(choosing || showCandidates) && (
-        <div className="discovery-candidates">
-          {loadingCandidates && <Spinner label="Loading proposals…" />}
+        <div className="discovery-ideas">
+          {loadingCandidates && <Spinner label="Loading ideas…" />}
           {candidateError && (
             <Notice
               tone="error"
@@ -420,7 +405,7 @@ export default function Detail({
                   size="sm"
                   onClick={() => setCandidateAttempt((n) => n + 1)}
                 >
-                  Retry loading proposals
+                  Retry
                 </Button>
               }
             >
@@ -428,14 +413,14 @@ export default function Detail({
             </Notice>
           )}
           {choices.map((c) => (
-            <article className="discovery-candidate" key={c.id}>
+            <article className="discovery-entry" key={c.id}>
               {choosing ? (
                 <Checkbox
                   checked={selected.includes(c.id)}
                   disabled={
                     busy ||
                     (!selected.includes(c.id) &&
-                      selected.length >= run.definition.paperCount)
+                      selected.length >= definition.paperCount)
                   }
                   onChange={() => {
                     setSelectionError("");
@@ -447,82 +432,21 @@ export default function Detail({
                     operation.current = crypto.randomUUID();
                   }}
                   label={
-                    <>
-                      <strong>
-                        {c.id}. {c.proposal.title}
-                      </strong>
-                    </>
+                    <strong>
+                      {c.id}. {c.proposal.title}
+                    </strong>
                   }
                 />
               ) : (
-                <h3>
+                <SectionHeading level={3}>
                   {c.id}. {c.proposal.title}
-                </h3>
+                </SectionHeading>
               )}
-              <p>{c.proposal.question}</p>
-              <p>{c.proposal.contribution}</p>
-              <details className="task-disclosure">
-                <summary>Research design and critical reviews</summary>
-                <p>
-                  <strong>Method:</strong> {c.proposal.method}
-                </p>
-                <p>
-                  <strong>First decisive investigation:</strong>{" "}
-                  {c.proposal.firstTest}
-                </p>
-                <p>
-                  <strong>Required evidence:</strong>{" "}
-                  {c.proposal.requiredEvidence.join("; ")}
-                </p>
-                <p>
-                  <strong>Related work:</strong>{" "}
-                  {c.proposal.relatedWork.join("; ") ||
-                    "The sources reviewed do not establish this."}
-                </p>
-                <p>
-                  <strong>Risks:</strong> {c.proposal.risks.join("; ")}
-                </p>
-                {c.assessments.map((a, i) => (
-                  <div className="discovery-review" key={i}>
-                    <strong>
-                      {c.previousVersions.length
-                        ? `Referee ${i + 1} on revised proposal`
-                        : i === 0
-                          ? "Initial screen"
-                          : `Referee ${i}`}{" "}
-                      · {a.eligible ? "Eligible" : "Ineligible"}
-                      {a.duplicateOf
-                        ? ` · overlaps project ${a.duplicateOf}`
-                        : ""}
-                    </strong>
-                    <p>{a.strongestObjection}</p>
-                    <p>{a.resolution}</p>
-                    <p className="task-muted">{a.uncertainty}</p>
-                  </div>
-                ))}
-                {c.previousVersions.length > 0 && (
-                  <details className="task-disclosure">
-                    <summary>Earlier proposal versions and objections</summary>
-                    {c.previousVersions.map((v, i) => (
-                      <article key={i}>
-                        <h4>
-                          Version {i + 1}: {v.proposal.title}
-                        </h4>
-                        <p>{v.proposal.method}</p>
-                        {v.assessments.map((a, j) => (
-                          <p key={j}>
-                            {a.strongestObjection} {a.resolution}
-                          </p>
-                        ))}
-                      </article>
-                    ))}
-                  </details>
-                )}
-              </details>
+              <IdeaDetails idea={c} />
             </article>
           ))}
           {choosing && choices.length > 0 && (
-            <div className="task-actions">
+            <div className="ui-actions">
               <Button
                 variant="link"
                 size="sm"
@@ -531,14 +455,14 @@ export default function Detail({
               >
                 Back to selection
               </Button>
-              <span className="task-muted">{selected.length} selected</span>
+              <span className="ui-muted">{selected.length} selected</span>
             </div>
           )}
         </div>
       )}
       {!!run.papers.length && (
-        <section aria-label="Research papers">
-          <h3>Papers</h3>
+        <section className="discovery-papers" aria-label="Research papers">
+          <SectionHeading level={3}>Papers</SectionHeading>
           {[...run.papers]
             .sort(
               (a, b) =>
@@ -552,22 +476,14 @@ export default function Detail({
                 (r) => r.candidateId === p.candidateId,
               );
               return (
-                <article className="discovery-candidate" key={p.candidateId}>
-                  <h4>
+                <article className="discovery-entry" key={p.candidateId}>
+                  <SectionHeading level={4}>
                     {rank ? `${rank.rank}. ` : ""}
-                    {p.title || `Project ${p.candidateId}`}
-                  </h4>
-                  <p>
-                    {p.claimRecord
-                      ? p.claimRecord.supported
-                        ? "Assessed with support"
-                        : "Assessed with open claims"
-                      : discoveryPaperState(p.state)}{" "}
-                    · {p.rounds} investigations · {p.versions} manuscript
-                    versions · {p.reviewCount ?? 0} final-version reviews
-                  </p>
+                    {p.title || `Paper ${p.candidateId}`}
+                  </SectionHeading>
+                  <p className="ui-muted">{paperProgress(p)}</p>
                   <p>{rank?.reason || p.reason}</p>
-                  {rank && <p className="task-muted">{rank.uncertainty}</p>}
+                  {rank && <p className="ui-muted">{rank.uncertainty}</p>}
                   <Button
                     size="sm"
                     onClick={(e) => {
@@ -589,15 +505,6 @@ export default function Detail({
                   >
                     Read paper and reviews
                   </Button>
-                  {p.versions > 0 && (
-                    <p>
-                      {p.draftDelivered === true
-                        ? "Draft delivered."
-                        : p.draftDelivered === false
-                          ? "Draft retained; delivery pending."
-                          : "Earlier draft; delivery not separately recorded."}
-                    </p>
-                  )}
                   <ClaimAssessment
                     record={p.claimRecord}
                     earlier={!!p.assessment}
@@ -618,108 +525,55 @@ export default function Detail({
         </section>
       )}
       {paper && (
-        <section
+        <PaperReader
+          paper={paper}
           ref={paperSection}
-          className="discovery-paper"
-          aria-label="Paper reader"
-        >
-          <div className="task-section-heading">
-            <h3 ref={paperHeading} tabIndex={-1}>
-              {current?.manuscript.title || `Project ${paper.candidateId}`}
-            </h3>
-            <IconButton
-              onClick={() => {
-                paperRequest.current++;
-                setPaper(null);
-                setPaperId(null);
-                const opener = paperOpener.current;
-                paperOpener.current = null;
-                if (opener?.isConnected) opener.focus();
-              }}
-              label="Close paper reader"
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
-          {current ? (
-            <>
-              <p>{current.manuscript.abstractText}</p>
-              <p className="task-muted">
-                Version {current.version} ·{" "}
-                {current.reviews.length
-                  ? `${current.reviews.length} adversarial reviews`
-                  : "Not yet critically reviewed"}
-              </p>
-              <div className="discovery-reader">
-                <ResearchReaderBoundary>
-                  <Suspense fallback={<Spinner label="Opening paper…" />}>
-                    <ReportViewer
-                      key={`${paper.candidateId}:${current.version}`}
-                      markdown={current.manuscript.markdown}
-                      initialContentsOpen={false}
-                    />
-                  </Suspense>
-                </ResearchReaderBoundary>
-              </div>
-              <details className="task-disclosure">
-                <summary>Referee reports and response</summary>
-                {current.reviews.map((r, i) => (
-                  <article key={i}>
-                    <h4>Referee {i + 1}</h4>
-                    <p>{r.summary}</p>
-                    {r.findings.map((f, j) => (
-                      <div key={j}>
-                        <strong>
-                          {f.severity}: {f.claim}
-                        </strong>
-                        <p>{f.evidence}</p>
-                        <p>{f.resolution}</p>
-                      </div>
-                    ))}
-                  </article>
-                ))}
-                <ul>
-                  {current.manuscript.responseToReview.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ul>
-              </details>
-              <details className="task-disclosure">
-                <summary>Earlier manuscript versions</summary>
-                {paper.versions.slice(0, -1).map((v) => (
-                  <details className="task-disclosure" key={v.version}>
-                    <summary>
-                      Version {v.version} · {v.reviews.length} reviews
-                    </summary>
-                    <pre className="discovery-manuscript">
-                      {v.manuscript.markdown}
-                    </pre>
-                  </details>
-                ))}
-              </details>
-            </>
-          ) : (
-            <p>{paper.reason || "Research is still in progress."}</p>
-          )}
-          <details className="task-disclosure">
-            <summary>Research and evidence record</summary>
-            <h4>Investigation rounds</h4>
-            <RecordView value={paper.rounds} />
-            <h4>Challenges</h4>
-            <RecordView value={paper.challenges} />
-            <h4>Evidence</h4>
-            <RecordView value={Object.values(paper.evidence)} />
-          </details>
-        </section>
+          headingRef={paperHeading}
+          onClose={() => {
+            paperRequest.current++;
+            setPaper(null);
+            setPaperId(null);
+            const opener = paperOpener.current;
+            paperOpener.current = null;
+            if (opener?.isConnected) opener.focus();
+          }}
+        />
       )}
+      {title !== definition.prompt.trim() && (
+        <Fold title="Research topics and questions">
+          <p className="whitespace-pre-wrap">{definition.prompt}</p>
+        </Fold>
+      )}
+      {run.orientation && (
+        <Fold
+          title="Research standards"
+          detail={run.orientation.fields.join(", ")}
+        >
+          <ul>
+            {run.orientation.researchStandards.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ul>
+          {run.orientation.constraints.length > 0 && (
+            <p>{run.orientation.constraints.join(" ")}</p>
+          )}
+          {run.orientation.assumptions.length > 0 && (
+            <p>Assumptions: {run.orientation.assumptions.join(" ")}</p>
+          )}
+        </Fold>
+      )}
+      <RecordedUsage id={run.id} revision={run.revision} />
       <TechnicalDetails
         rows={[
           ["Discovery ID", run.id],
           ["Conversation ID", run.sourceSessionId],
           ["Project ID", run.workspaceId],
+          ...run.papers.flatMap((p) =>
+            claimRows(p.claimRecord, `Paper ${p.candidateId}`),
+          ),
         ]}
         record={{
-          definition: run.definition,
+          definition,
           phase: run.phase,
           ...(paper
             ? {

@@ -1,8 +1,8 @@
-/** A ui/Select with its visible label above it, as automation setup lays out
- * every field. The label names the trigger through aria-labelledby and
- * opens it when clicked; `id` lands on the trigger, so setup can focus a
- * blocked choice by id. */
-import { useId, type ReactNode } from "react";
+/** A ui/Select in a ui/Field, as automation setup lays out every choice. The
+ * label names the trigger and opens it when clicked; `id` lands on the
+ * trigger, so setup can focus a blocked choice by id. */
+import type { ReactNode } from "react";
+import Field from "../../ui/Field";
 import Select, { type SelectOption } from "../../ui/Select";
 
 export default function SelectField<T extends string>({
@@ -15,7 +15,6 @@ export default function SelectField<T extends string>({
   describedBy,
   disabled,
   size,
-  className = "task-field",
 }: {
   label: ReactNode;
   id?: string;
@@ -26,27 +25,23 @@ export default function SelectField<T extends string>({
   describedBy?: string;
   disabled?: boolean;
   size?: "sm" | "md";
-  className?: string;
 }) {
-  const ownId = useId();
-  const triggerId = id ?? `${ownId}-select`;
-  const labelId = `${triggerId}-label`;
   return (
-    <div className={className}>
-      <label id={labelId} htmlFor={triggerId}>
-        {label}
-      </label>
-      <Select
-        id={triggerId}
-        labelledBy={labelId}
-        value={value}
-        options={options}
-        onChange={onChange}
-        placeholder={placeholder}
-        describedBy={describedBy}
-        disabled={disabled}
-        size={size}
-      />
-    </div>
+    <Field label={label} id={id}>
+      {(field) => (
+        <Select
+          id={field.id}
+          labelledBy={field.labelId}
+          className="w-full"
+          value={value}
+          options={options}
+          onChange={onChange}
+          placeholder={placeholder}
+          describedBy={describedBy}
+          disabled={disabled}
+          size={size}
+        />
+      )}
+    </Field>
   );
 }

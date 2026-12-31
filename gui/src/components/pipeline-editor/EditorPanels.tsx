@@ -1,8 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import Tooltip from "../../ui/Tooltip";
-import Tag from "../../ui/Tag";
 import type { WorkflowLintWarning } from "../../lib/workflowLint";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type {
   MergeConfig,
   PipelineConfig,
@@ -12,7 +11,6 @@ import type {
 } from "../../lib/workflowTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 import type { Settings } from "../../lib/settingsTypes";
-import { ADAPTIVE_REVIEW_PROFILE_IDS } from "../../lib/autoReview";
 import {
   defaultMergeAgent,
   defaultParallelAgents,
@@ -20,15 +18,16 @@ import {
   PROVIDER_LABELS,
   type Provider,
 } from "../../lib/providers";
-
-const providerNames = (agents: string[]) =>
-  agents
-    .map((agent) => PROVIDER_LABELS[agent as Provider] ?? agent)
-    .join(" + ");
+import useTabList from "../../hooks/useTabList";
 import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
+import SectionHeading from "../../ui/SectionHeading";
+import SegmentedControl from "../../ui/SegmentedControl";
 import Switch from "../../ui/Switch";
+import Tabs from "../../ui/Tabs";
 import PromptEditor from "../PromptEditor";
 import AdvancedStepOptions from "./AdvancedStepOptions";
+import ArtifactContextEditor from "./ArtifactContextEditor";
 import AnalyzerStepPanel from "./AnalyzerStepPanel";
 import AgentChips from "./AgentChips";
 import { MAX_STEP_LABEL_CHARS } from "./editorState";
@@ -38,7 +37,12 @@ import {
   MemoizedCalibrateSection as CalibrateSection,
   MemoizedVariablesEditor as VariablesEditor,
 } from "./ProfileSettingsEditors";
-import Checkbox from "../../ui/Checkbox";
+import useShownWhenSet from "./useShownWhenSet";
+
+const providerNames = (agents: string[]) =>
+  agents
+    .map((agent) => PROVIDER_LABELS[agent as Provider] ?? agent)
+    .join(" + ");
 
 export const MergeEditorPanel = memo(function MergeEditorPanel({
   merge,
@@ -53,14 +57,10 @@ export const MergeEditorPanel = memo(function MergeEditorPanel({
     <div className="flex-1 flex flex-col min-h-0">
       <div className="p-4 border-b border-line space-y-3">
         <Switch
-          label="Cross-agent merge"
+          label="Combine models’ answers"
           checked={merge.enabled}
           onChange={(enabled) => onChange({ enabled })}
         />
-        <p className="text-xs text-ink-muted leading-relaxed">
-          When several models run the same step, combine their responses into
-          one report.
-        </p>
         <AgentChips
           agents={merge.agents ?? []}
           inherited={
@@ -76,7 +76,7 @@ export const MergeEditorPanel = memo(function MergeEditorPanel({
           value={merge.prompt}
           onChange={(prompt) => onChange({ prompt })}
           context={{ kind: "merge" }}
-          ariaLabel="Cross-agent merge prompt"
+          ariaLabel="Prompt for combining models’ answers"
         />
       </div>
     </div>
@@ -86,6 +86,7 @@ export const MergeEditorPanel = memo(function MergeEditorPanel({
 export function PipelineSettingsEditorPanel({
   config,
   activeProfile,
+  advanced,
   onContextCacheChange,
   onVariablesChange,
   onCalibrationAppend,
@@ -94,6 +95,7 @@ export function PipelineSettingsEditorPanel({
 }: {
   config: PipelineConfig;
   activeProfile: string;
+  advanced: boolean;
   onContextCacheChange: (enabled: boolean) => void;
   onVariablesChange: (variables: VarSpec[]) => void;
   onCalibrationAppend: (stepId: string, text: string) => void;
@@ -103,51 +105,23 @@ export function PipelineSettingsEditorPanel({
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
       <div className="p-4 space-y-5">
-        <div>
-          <h3 className="text-sm font-semibold text-ink mb-1">
-            Review settings
-          </h3>
-          <p className="text-xs text-ink-muted">
-            Settings that apply to all steps in this review.
-          </p>
-        </div>
+        <SectionHeading level={3}>Workflow settings</SectionHeading>
 
-        <div className="flex items-start gap-3">
+        <div>
           <Switch
             label="Reuse shared input context"
-            hideLabel
             checked={config.context_cache?.enabled ?? false}
             onChange={onContextCacheChange}
-            className="mt-0.5 shrink-0"
           />
-          <div>
-            <div className="flex items-center gap-2">
-              <span aria-hidden="true" className="text-sm font-medium text-ink">
-                Reuse shared input context
-              </span>
-              <Tag>
-                {ADAPTIVE_REVIEW_PROFILE_IDS.includes(activeProfile)
-                  ? "Built-in default"
-                  : "Optional"}
-              </Tag>
-            </div>
-            <p className="text-xs text-ink-muted mt-0.5">
-              Prepare the document text and the review plan once for all review
-              steps. Supported providers reuse this material to reduce repeated
-              processing. Paper Review and Slide Review enable this by default;
-              other providers process each call normally.
-            </p>
-            {config.context_cache?.enabled && (
-              <p className="text-ui-meta text-ink-muted mt-1">
-                Enabled for this review. Cache reads and writes will appear in
-                token usage.
-              </p>
-            )}
-          </div>
+          <p className="mt-0.5 text-ui-meta text-ink-muted">
+            Prepares the document once for all steps, so providers that support
+            it process less.
+          </p>
         </div>
 
         <VariablesEditor
           variables={config.variables ?? []}
+          advanced={advanced}
           onChange={onVariablesChange}
         />
         <CalibrateSection
@@ -155,41 +129,39 @@ export function PipelineSettingsEditorPanel({
           profileId={activeProfile}
         />
 
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="text-sm font-medium text-ink">
-              Parallel step context template
-            </label>
-            <div className="flex items-center gap-3">
-              <Tooltip label="Include the document overview, step instructions, and file path.">
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  onClick={() => onResetParallelTemplate("generic")}
-                >
-                  Reset to generic
-                </Button>
-              </Tooltip>
-              <Tooltip label="Give reviewers the paper type, guidance on figures, and instructions for identifying problems.">
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  onClick={() => onResetParallelTemplate("paper")}
-                >
-                  Reset to paper review
-                </Button>
-              </Tooltip>
-            </div>
-          </div>
-          <p className="text-xs text-ink-muted mb-2">
-            Wraps each parallel step's prompt. Controls what context the LLM
-            receives.
-          </p>
+        <div className="space-y-1.5">
+          <SectionHeading
+            level={4}
+            action={
+              <div className="flex flex-wrap items-center gap-1">
+                <Tooltip label="Include the document overview, step instructions, and file path.">
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={() => onResetParallelTemplate("generic")}
+                  >
+                    Reset to generic
+                  </Button>
+                </Tooltip>
+                <Tooltip label="Give reviewers the paper type, guidance on figures, and instructions for identifying problems.">
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={() => onResetParallelTemplate("paper")}
+                  >
+                    Reset to paper review
+                  </Button>
+                </Tooltip>
+              </div>
+            }
+          >
+            Wrapper for parallel prompts
+          </SectionHeading>
           <PromptEditor
             value={config.parallel_context_template}
             onChange={onParallelTemplateChange}
             context={{ kind: "parallel_template" }}
-            ariaLabel="Parallel step context template"
+            ariaLabel="Wrapper for parallel prompts"
             rows={16}
             fillHeight={false}
           />
@@ -199,8 +171,28 @@ export function PipelineSettingsEditorPanel({
   );
 }
 
+type StepTab = "prompt" | "inputs" | "execution" | "model";
+const STEP_TABS: Array<{ value: StepTab; label: string }> = [
+  { value: "prompt", label: "Prompt" },
+  { value: "inputs", label: "Inputs" },
+  { value: "execution", label: "When it runs" },
+  { value: "model", label: "Model and agents" },
+];
+
+/** Whether a step sets anything on its Model and agents tab. */
+const usesModelSettings = (step: StepConfig) =>
+  !!(
+    step.agents?.length ||
+    step.tools?.length ||
+    step.model ||
+    step.effort ||
+    Object.keys(step.model_overrides ?? {}).length ||
+    Object.keys(step.effort_overrides ?? {}).length
+  );
+
+/** One step. Basic leaves out the settings that belong to Advanced, except
+ *  those this step already uses. */
 export const StepEditorPanel = memo(function StepEditorPanel({
-  onOpenAdvanced,
   controls,
   warningTarget,
   onWarningHandled,
@@ -215,7 +207,6 @@ export const StepEditorPanel = memo(function StepEditorPanel({
   onOutputRoleChange,
 }: {
   controls: ReactNode;
-  onOpenAdvanced: (destination: "model" | "schema") => void;
   warningTarget?: (WorkflowLintWarning & { request: number }) | null;
   /** Called once the warned field has been shown, so the request does not
    *  replay on later visits to the step or clicks on its tab. */
@@ -234,9 +225,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
     enabled: boolean,
   ) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<
-    "prompt" | "inputs" | "execution" | "model"
-  >("prompt");
+  const [activeTab, setActiveTab] = useState<StepTab>("prompt");
   useEffect(() => setActiveTab("prompt"), [step.id]);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -270,43 +259,20 @@ export const StepEditorPanel = memo(function StepEditorPanel({
     .filter((candidate) => candidate.enabled)
     .map((candidate) => candidate.id);
   const summary = describeStep(step, config);
-  const tabs: Array<["prompt" | "inputs" | "execution" | "model", string]> =
-    advanced
-      ? [
-          ["prompt", "Prompt"],
-          ["inputs", "Inputs & dependencies"],
-          ["execution", "When it runs"],
-          ["model", "Model & agents"],
-        ]
-      : [
-          ["prompt", "Prompt"],
-          ["inputs", "Inputs"],
-          ["execution", "When it runs"],
-        ];
-
+  const showsModel = useShownWhenSet(
+    advanced,
+    usesModelSettings(step),
+    step.id,
+  );
+  const tabs = STEP_TABS.filter((tab) => showsModel || tab.value !== "model");
+  const tabList = useTabList(
+    tabs.map((tab) => tab.value),
+    activeTab,
+    setActiveTab,
+  );
   useEffect(() => {
-    if (!advanced && activeTab === "model") {
-      setActiveTab("prompt");
-    }
-  }, [activeTab, advanced]);
-
-  const handleTabKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    current: (typeof tabs)[number][0],
-  ) => {
-    const index = tabs.findIndex(([id]) => id === current);
-    let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-    else if (event.key === "ArrowLeft")
-      next = (index - 1 + tabs.length) % tabs.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = tabs.length - 1;
-    else return;
-    event.preventDefault();
-    const id = tabs[next][0];
-    setActiveTab(id);
-    document.getElementById(`step-tab-${id}`)?.focus();
-  };
+    if (!showsModel && activeTab === "model") setActiveTab("prompt");
+  }, [activeTab, showsModel]);
 
   if (step.kind === "analyzer") {
     return (
@@ -319,18 +285,17 @@ export const StepEditorPanel = memo(function StepEditorPanel({
           onPhaseChange={onPhaseChange}
           onOutputRoleChange={onOutputRoleChange}
         />
-        <AdvancedStepOptions
-          section="execution"
-          modelFields={false}
-          step={step}
-          otherSteps={otherSteps}
-          defaultReportStepIds={defaultReportStepIds}
-          namedInputs={config.extraction?.extra_inputs ?? []}
-          inputMode={config.extraction?.input_mode || "document"}
-          surveyEnabled
-          conditionStepIds={conditionStepIds}
-          onChange={(patch) => onUpdate(step.id, patch)}
-        />
+        <div className="px-5 pb-5">
+          <AdvancedStepOptions
+            key={step.id}
+            modelFields={false}
+            advanced={advanced}
+            step={step}
+            otherSteps={otherSteps}
+            conditionStepIds={conditionStepIds}
+            onChange={(patch) => onUpdate(step.id, patch)}
+          />
+        </div>
       </div>
     );
   }
@@ -338,9 +303,6 @@ export const StepEditorPanel = memo(function StepEditorPanel({
   return (
     <div ref={panel} className="flex-1 flex flex-col min-h-0">
       <div className="px-6 pt-5 pb-3">
-        <div className="text-ui-meta text-ink-muted">
-          {step.phase === "parallel" ? "Parallel step" : "Sequential step"}
-        </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <input
             aria-label="Step label"
@@ -349,7 +311,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
             onChange={(event) =>
               onUpdate(step.id, { label: event.target.value })
             }
-            className="designer-step-title ui-input min-w-0 flex-[1_1_14rem]"
+            className="designer-step-title min-w-0 flex-[1_1_14rem]"
           />
           {controls}
         </div>
@@ -361,38 +323,19 @@ export const StepEditorPanel = memo(function StepEditorPanel({
         </p>
       </div>
 
-      <div
-        role="tablist"
-        aria-label="Step settings"
-        className="ui-tabs mx-6 shrink-0 flex-wrap"
-      >
-        {tabs.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`step-tab-${id}`}
-            aria-selected={activeTab === id}
-            aria-controls={`step-panel-${id}`}
-            tabIndex={activeTab === id ? 0 : -1}
-            onClick={() => setActiveTab(id)}
-            onKeyDown={(event) => handleTabKeyDown(event, id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Step settings"
+        value={activeTab}
+        tabs={tabs}
+        list={tabList}
+        className="mx-6 shrink-0"
+      />
 
       <section
-        id="step-panel-prompt"
-        role="tabpanel"
-        aria-labelledby="step-tab-prompt"
+        {...tabList.panelProps("prompt")}
         hidden={activeTab !== "prompt"}
         className="flex-1 min-h-0 overflow-auto p-6"
       >
-        <h3 className="mb-2 text-ui-label font-semibold">
-          Reviewer instructions
-        </h3>
         <div className="designer-prompt">
           <PromptEditor
             value={step.prompt}
@@ -410,106 +353,50 @@ export const StepEditorPanel = memo(function StepEditorPanel({
             }
           />
         </div>
-        <details key={step.id} className="designer-advanced">
-          <summary>Advanced settings</summary>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              onClick={() => {
-                onOpenAdvanced("model");
-                setActiveTab("model");
-              }}
-            >
-              Model &amp; agents
-            </Button>
-            <Button size="sm" onClick={() => onOpenAdvanced("schema")}>
-              Output format
-            </Button>
-          </div>
-        </details>
       </section>
 
       <section
-        id="step-panel-inputs"
-        role="tabpanel"
-        aria-labelledby="step-tab-inputs"
+        {...tabList.panelProps("inputs")}
         hidden={activeTab !== "inputs"}
         className="flex-1 min-h-0 overflow-y-auto p-5"
       >
-        <div className="mb-4">
-          <h3 className="text-sm font-semibold text-ink">
-            Inputs &amp; dependencies
-          </h3>
-          <p className="mt-1 text-xs text-ink-muted">
-            Choose exactly what this step can read. Selecting an earlier report
-            also makes this step wait for it.
-          </p>
-        </div>
-        <AdvancedStepOptions
-          key={`${step.id}-inputs`}
-          section="inputs"
+        <ArtifactContextEditor
+          key={step.id}
           step={step}
           otherSteps={otherSteps}
           defaultReportStepIds={defaultReportStepIds}
           namedInputs={config.extraction?.extra_inputs ?? []}
           inputMode={config.extraction?.input_mode || "document"}
-          surveyEnabled={true}
-          conditionStepIds={conditionStepIds}
-          onChange={(patch) => onUpdate(step.id, patch)}
+          surveyEnabled
+          advanced={advanced}
+          onChange={(context) => onUpdate(step.id, { context })}
         />
       </section>
 
       <section
-        id="step-panel-execution"
-        role="tabpanel"
-        aria-labelledby="step-tab-execution"
+        {...tabList.panelProps("execution")}
         hidden={activeTab !== "execution"}
-        className="flex-1 min-h-0 overflow-y-auto p-5"
+        className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5"
       >
-        <div className="mb-5">
-          <h3 className="text-sm font-semibold text-ink">When it runs</h3>
-          <p className="mt-1 text-xs text-ink-muted">
-            Set timing, conditions, saved results, and steps to repeat for each
-            file. Define result formats in Schemas.
-          </p>
+        <div className="space-y-1.5">
+          <p className="ui-field-label">Runs</p>
+          <SegmentedControl<Phase>
+            label="Runs"
+            value={step.phase}
+            options={[
+              { value: "parallel", label: "Independently (parallel)" },
+              {
+                value: "sequential",
+                label: "After dependencies (sequential)",
+              },
+            ]}
+            onChange={(phase) => onPhaseChange(step.id, phase)}
+          />
         </div>
-        <div className="mb-5">
-          <label className="block text-ui-label font-medium text-ink-muted mb-1.5">
-            When it runs
-          </label>
-          <div className="flex gap-2">
-            {(["parallel", "sequential"] as const).map((phase) => (
-              <Button
-                key={phase}
-                size="sm"
-                aria-pressed={step.phase === phase}
-                onClick={() => onPhaseChange(step.id, phase)}
-                className={`rounded-full transition-colors ${
-                  step.phase === phase
-                    ? "border-selection-indicator bg-selection-soft text-ink"
-                    : "border-line bg-surface text-ink-muted hover:border-line-strong"
-                }`}
-              >
-                {phase === "parallel"
-                  ? "Independently (parallel)"
-                  : "After dependencies (sequential)"}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="mb-5 space-y-2">
-          <div>
-            <h4 className="text-xs font-medium text-ink-muted">
-              Published results
-            </h4>
-            <p className="mt-1 text-ui-meta text-ink-muted">
-              Tell Pipeline which step is the report people read and which
-              structured findings Projects tracks.
-            </p>
-          </div>
+        <fieldset className="space-y-2">
+          <legend className="ui-field-label mb-1.5">Published results</legend>
           <Checkbox
             label="Use as the primary report"
-            description="Use this step’s output as the final report."
             disabled={!step.enabled || step.phase !== "sequential"}
             checked={config.outputs?.primary_step === step.id}
             onChange={(checked) =>
@@ -518,7 +405,7 @@ export const StepEditorPanel = memo(function StepEditorPanel({
           />
           <Checkbox
             label="Use these findings for project revisions"
-            description="Track this step’s findings across reviews of the document. Pipeline adds the required findings format in Schemas."
+            description="Gives this step the findings format."
             disabled={!step.enabled || step.phase !== "sequential"}
             checked={config.outputs?.findings_step === step.id}
             onChange={(checked) =>
@@ -530,77 +417,55 @@ export const StepEditorPanel = memo(function StepEditorPanel({
               Choose a sequential step for the final report or tracked findings.
             </p>
           )}
-        </div>
+        </fieldset>
         <AdvancedStepOptions
-          key={`${step.id}-execution`}
-          section="execution"
+          key={step.id}
+          advanced={advanced}
           step={step}
           otherSteps={otherSteps}
-          defaultReportStepIds={defaultReportStepIds}
-          namedInputs={config.extraction?.extra_inputs ?? []}
-          inputMode={config.extraction?.input_mode || "document"}
-          surveyEnabled={true}
           conditionStepIds={conditionStepIds}
           onChange={(patch) => onUpdate(step.id, patch)}
         />
       </section>
 
-      <section
-        id="step-panel-model"
-        role="tabpanel"
-        aria-labelledby="step-tab-model"
-        hidden={activeTab !== "model"}
-        className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5"
-      >
-        <div>
-          <h3 className="text-sm font-semibold text-ink">Model &amp; agents</h3>
-          <p className="mt-1 text-xs text-ink-muted">
-            Choose providers and tools, or inherit the review-wide defaults.
-          </p>
-        </div>
-        <div>
-          <label className="block text-ui-label font-medium text-ink-muted mb-1.5">
-            Tools
-          </label>
-          {["WebSearch"].map((tool) => {
-            const active = step.tools?.includes(tool) ?? false;
-            return (
-              <Checkbox
-                key={tool}
-                label="Web search"
-                checked={active}
-                onChange={() =>
-                  onUpdate(step.id, {
-                    tools: active
-                      ? (step.tools ?? []).filter(
-                          (candidate) => candidate !== tool,
-                        )
-                      : [...(step.tools ?? []), tool],
-                  })
-                }
-              />
-            );
-          })}
-        </div>
-        <AgentChips
-          agents={step.agents ?? []}
-          multi={step.phase === "parallel"}
-          inherited={
-            settings
-              ? step.phase === "parallel"
-                ? `Settings → Parallel review: ${providerNames(defaultParallelAgents(settings))}`
-                : `Settings → Sequential steps: ${providerNames([defaultSequentialAgent(settings)])}`
-              : undefined
-          }
-          onChange={(agents) => onUpdate(step.id, { agents })}
-        />
-        <ModelOverrides
-          step={step}
-          settings={settings}
-          catalogs={catalogs}
-          onChange={(patch) => onUpdate(step.id, patch)}
-        />
-      </section>
+      {showsModel && (
+        <section
+          {...tabList.panelProps("model")}
+          hidden={activeTab !== "model"}
+          className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5"
+        >
+          <Checkbox
+            label="Web search"
+            checked={step.tools?.includes("WebSearch") ?? false}
+            onChange={(checked) =>
+              onUpdate(step.id, {
+                tools: checked
+                  ? [...(step.tools ?? []), "WebSearch"]
+                  : (step.tools ?? []).filter((tool) => tool !== "WebSearch"),
+              })
+            }
+          />
+          <AgentChips
+            agents={step.agents ?? []}
+            multi={step.phase === "parallel"}
+            inherited={
+              settings
+                ? step.phase === "parallel"
+                  ? `Settings → Parallel review: ${providerNames(defaultParallelAgents(settings))}`
+                  : `Settings → Sequential steps: ${providerNames([defaultSequentialAgent(settings)])}`
+                : undefined
+            }
+            onChange={(agents) => onUpdate(step.id, { agents })}
+          />
+          <ModelOverrides
+            key={step.id}
+            step={step}
+            settings={settings}
+            catalogs={catalogs}
+            onChange={(patch) => onUpdate(step.id, patch)}
+          />
+        </section>
+      )}
     </div>
   );
 });

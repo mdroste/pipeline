@@ -4,8 +4,10 @@
 //! doesn't fit can make it stall and restart. So a model is measured first,
 //! loaded only when there is room this minute, watched while it is loaded, and
 //! unloaded when memory runs low, after a few idle minutes, before another
-//! model, before the PDF parser, and when Pipeline quits. After an unexpected
-//! restart with a model loaded, nothing is loaded until the researcher says so.
+//! model, before the PDF parser, and when Pipeline quits. An engine that
+//! outlives a Pipeline that crashed is ended when Pipeline next starts. If the
+//! computer restarted before the model was unloaded, nothing is loaded until
+//! the researcher says so.
 //!
 //! The server listens on this computer only, behind a random key, never uses
 //! the internet, and knows nothing about projects. Reviews and Conversations
@@ -170,6 +172,15 @@ pub async fn stop_and_wait() {
     let _turn = LOADING.lock().await;
 }
 
+/// Ends an engine that a crash, a Force Quit or a closed terminal left behind,
+/// with its model still in memory. Called once when the app or a command starts.
+pub async fn end_leftover() {
+    // A load in this process tidies up for itself, and must not find the lock
+    // taken by this.
+    let _turn = LOADING.lock().await;
+    crate::run_scope::blocking(record::sweep).await;
+}
+
 pub async fn shutdown() {
     STOP.send_replace(true);
     stop_and_wait().await;
@@ -257,7 +268,7 @@ async fn ready_now(
     let owner = record::acquire()?;
     record::check(&owner)?;
     let programs = install::installed()
-        .ok_or("Set up Pipeline’s engine in Settings → Models to run this model.")?;
+        .ok_or("To run this model, set up Pipeline to run models in Settings → Models.")?;
     let windows = match chosen {
         Some(chosen) => vec![chosen],
         None => WINDOWS.iter().map(|window| *window.min(&longest)).collect(),

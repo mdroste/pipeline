@@ -4,11 +4,14 @@ import {
   systemPromptSource,
 } from "./harnessCopy";
 import { conversationProvider } from "../../lib/workspaceProviders";
-// Read-only view of what the next reply will actually use: the assembled
-// developer instructions as labelled host-owned bands, tools, and provenance.
+// Read-only view of what the next answer will actually use: the assembled
+// instructions as labelled host-owned bands, tools, and provenance.
 
 import { memo } from "react";
+import { Fact, Facts } from "../../ui/Facts";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
 import Tag from "../../ui/Tag";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type {
@@ -42,41 +45,39 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
       ),
     ],
     ["Access", compactAccessSummary(effective)],
-    ["Permission profile", effective.permissionProfile],
-    ["Available tools", String(effective.dynamicTools.length)],
+    ["Tools", String(effective.dynamicTools.length)],
     [
-      "Context",
+      "Sources included",
       effective.contextPreview
-        ? `${Math.round(effective.contextPreview.length / 1024)} KiB${effective.contextTruncated ? " · truncated at budget" : ""}`
-        : "none",
+        ? `${Math.round(effective.contextPreview.length / 1024)} KiB${effective.contextTruncated ? ", shortened to fit" : ""}`
+        : "None",
     ],
   ];
   return (
     <div className="space-y-4">
-      <p className="text-xs text-ink-muted">
-        Settings and instructions for your next message.
-      </p>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-line bg-surface p-3 text-xs sm:grid-cols-3">
+      <Facts>
         {facts.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="ui-section-label">{label}</dt>
-            <dd className="truncate text-ink" title={value}>
-              {value}
-            </dd>
-          </div>
+          <Fact key={label} label={label}>
+            {value}
+          </Fact>
         ))}
-      </dl>
-      <details className="text-xs text-ink-muted">
-        <summary className="cursor-pointer">Details</summary>
-        <p className="mt-1">
-          Settings ID:{" "}
-          <span className="font-mono">
-            {compactHash(effective.fingerprint)}
-          </span>
-        </p>
-      </details>
+      </Facts>
+      <Fold title="Details">
+        <Facts>
+          <Fact label="Permission profile">
+            <span className="font-mono">{effective.permissionProfile}</span>
+          </Fact>
+          <Fact label="Settings ID">
+            <span className="font-mono">
+              {compactHash(effective.fingerprint)}
+            </span>
+          </Fact>
+        </Facts>
+      </Fold>
       <section>
-        <h3 className="ui-section-label">Modules</h3>
+        <SectionHeading level={3} look="label">
+          Tool groups
+        </SectionHeading>
         <div className="mt-1 flex flex-wrap gap-1">
           {effective.enabledModules.map((id) => (
             <Tag key={id} className="text-ink">
@@ -88,11 +89,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
           ))}
           {effective.enabledModules.length +
             effective.unavailableModules.length ===
-            0 && (
-            <span className="text-ui-meta text-ink-muted">
-              No research modules selected.
-            </span>
-          )}
+            0 && <span className="text-ui-meta text-ink-muted">None</span>}
         </div>
       </section>
       {effective.diagnostics.map((item) => (
@@ -101,23 +98,24 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
         </Notice>
       ))}
       <section className="space-y-2">
-        <h3 className="ui-section-label">Developer instructions, in order</h3>
+        <SectionHeading level={3} look="label">
+          Instructions, in the order sent
+        </SectionHeading>
         {instructionSections(effective).map((section) => (
-          <article
-            key={section.id}
-            className="rounded-xl border border-line bg-surface"
-          >
-            <h4 className="border-b border-line px-3 py-1.5 text-ui-meta font-semibold text-ink">
+          <article key={section.id} className="border-t border-line pt-2">
+            <h4 className="text-ui-label font-medium text-ink">
               {section.label}
             </h4>
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 text-ui-meta leading-relaxed text-ink">
+            <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap text-ui-meta leading-relaxed text-ink">
               {section.text}
             </pre>
           </article>
         ))}
       </section>
       <section className="text-ui-meta text-ink-muted">
-        <h3 className="ui-section-label">Other instruction sources</h3>
+        <SectionHeading level={3} look="label">
+          Other instruction sources
+        </SectionHeading>
         <p className="mt-1">
           {snapshot.activeBinding?.instructionSources.length
             ? snapshot.activeBinding.instructionSources.join(", ")

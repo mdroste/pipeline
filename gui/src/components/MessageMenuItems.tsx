@@ -1,5 +1,5 @@
 // The right-click menu of a conversation message: the saved messages of a
-// transcript, the reply as it streams, a message still sending, and the note
+// transcript, the answer as it streams, a message still sending, and the note
 // left by a turn that failed. Tables, math, code, links and images inside a
 // message keep their own menus, which open first.
 import { copyText } from "../lib/clipboard";
@@ -27,7 +27,7 @@ export default function MessageMenuItems({
   target: MessageMenuTarget;
   /** Put the message into the composer as a quote. */
   quote?: (text: string) => void;
-  /** Stop the response that is streaming. */
+  /** Stop the answer that is streaming. */
   stop?: { run: () => void; stopping: boolean };
 }) {
   if (target.kind === "failure")
@@ -63,7 +63,7 @@ export default function MessageMenuItems({
               disabled={stop.stopping}
               description={stop.stopping ? "Stopping…" : undefined}
             >
-              Stop response
+              Stop answer
             </MenuItem>
           ),
         ],

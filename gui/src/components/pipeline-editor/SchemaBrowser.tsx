@@ -90,6 +90,7 @@ export function SchemaBrowser({
         <div className="designer-picker">
           <Select
             label="Output format"
+            className="min-w-0 flex-1"
             value={selected ?? ""}
             placeholder="Choose a stage"
             options={groups.flatMap((group) =>
@@ -129,7 +130,8 @@ export function SchemaBrowser({
                   <button
                     type="button"
                     key={entry.id}
-                    className="designer-row"
+                    className="designer-row ui-row"
+                    data-selected={entry.id === selected}
                     aria-label={entry.accessibleName}
                     aria-description={entry.detail || undefined}
                     aria-pressed={entry.id === selected}

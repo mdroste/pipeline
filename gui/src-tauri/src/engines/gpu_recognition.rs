@@ -230,7 +230,7 @@ pub(super) fn resolve_gpu_recognition_at(
     gpu_paths_at(root, server)
         .map(Some)
         .ok_or_else(|| {
-            "Graphics card recognition failed verification. Repair it from Settings → PDF extraction, or turn off Use graphics card."
+            "Graphics card recognition failed verification. Repair it from Settings → Reviews → PDF reading, or turn off Use graphics card."
                 .to_string()
         })
 }
@@ -257,7 +257,7 @@ pub(super) fn resolve_gpu_recognition(
             return Ok(None);
         };
         Some(gpu_paths_pinned_at(&root, binary, pins, pins.model_hash, pins.projector_hash)
-            .ok_or("Legacy graphics card recognition failed verification. Update the parser or turn off Use graphics card in Settings → PDF extraction.")?)
+            .ok_or("Legacy graphics card recognition failed verification. Update the parser or turn off Use graphics card in Settings → Reviews → PDF reading.")?)
     } else {
         resolve_gpu_recognition_at(&root, binary)?
     };

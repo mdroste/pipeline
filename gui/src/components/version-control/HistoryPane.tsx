@@ -13,6 +13,7 @@ import {
 } from "../../ui";
 import { dateTimeLabel, relativeTime } from "../../lib/time";
 import { copyText } from "../../lib/clipboard";
+import { plural } from "../../lib/format";
 import {
   commitUrl,
   remoteLabel,
@@ -110,7 +111,7 @@ function Detail({
               <li key={entry.path}>
                 <button
                   type="button"
-                  className={`vc-file-open${entry.path === file?.path ? " is-selected" : ""}`}
+                  className="vc-file-open ui-row"
                   aria-current={entry.path === file?.path ? "true" : undefined}
                   onClick={() => setFile(entry)}
                 >
@@ -122,14 +123,17 @@ function Detail({
           </ul>
           {detail.filesTruncated && (
             <p className="vc-list-note">
-              Showing the first {detail.files.length.toLocaleString()} files.
+              Showing the first {plural(detail.files.length, "file")}.
             </p>
           )}
         </>
       ) : (
-        <p className="vc-diff-message">
-          This commit changed nothing in the project folder.
-        </p>
+        <div className="vc-list-empty">
+          <EmptyState
+            compact
+            title="This commit changed nothing in the project folder."
+          />
+        </div>
       )}
       {file && (
         <DiffView
@@ -308,11 +312,7 @@ export default function HistoryPane({
           )
         ) : commits.length === 0 ? (
           <div className="vc-list-empty">
-            <EmptyState
-              compact
-              title="No commits yet."
-              description="Commit your changes to start the history."
-            />
+            <EmptyState compact title="No commits yet." />
           </div>
         ) : (
           <ul className="vc-commits">
@@ -320,7 +320,7 @@ export default function HistoryPane({
               <li key={commit.sha}>
                 <button
                   type="button"
-                  className={`vc-commit-row${commit.sha === current?.sha ? " is-selected" : ""}`}
+                  className="vc-commit-row ui-row"
                   aria-current={
                     commit.sha === current?.sha ? "true" : undefined
                   }
@@ -330,7 +330,10 @@ export default function HistoryPane({
                 >
                   <span className="vc-commit-subject">{commit.subject}</span>
                   <span className="vc-commit-meta">
-                    {commit.author} · {relativeTime(commit.date) || commit.date}
+                    <span title={dateTimeLabel(commit.date) || undefined}>
+                      {commit.author} ·{" "}
+                      {relativeTime(commit.date) || commit.date}
+                    </span>
                     {commit.unpushed && <Tag>Not pushed</Tag>}
                     {commit.refs
                       .filter((name) => !name.includes("/"))

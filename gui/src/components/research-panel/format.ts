@@ -10,7 +10,7 @@ const SENDER_STATUS: Record<string, string> = {
 
 /** A sender's status from a package, which is never the reader's own decision. */
 export function importedLabel(status: string) {
-  return `Imported: the sender ${SENDER_STATUS[status] ?? `marked this ${status}`}. That isn't your decision.`;
+  return `Imported: the sender ${SENDER_STATUS[status] ?? `marked this ${status}`}. That isn’t your decision.`;
 }
 
 const STORED_LABELS: Record<string, string> = {
@@ -44,4 +44,18 @@ const STORED_LABELS: Record<string, string> = {
 export function plainLabel(value: string) {
   const label = STORED_LABELS[value] ?? value.replaceAll("_", " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/**
+ * A command as one line of code. An argument with a space or a quote in it is
+ * quoted, so the line shows where each argument ends.
+ */
+export function commandLine(argv: readonly string[]) {
+  return argv
+    .map((arg) =>
+      arg === "" || /[\s"']/.test(arg)
+        ? `"${arg.replaceAll('"', '\\"')}"`
+        : arg,
+    )
+    .join(" ");
 }

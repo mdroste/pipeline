@@ -84,7 +84,7 @@ it("never offers a suggested note, unless the researcher pinned it", () => {
   ).toMatchObject({ rowId: "note-1" });
 });
 
-it("doesn't suggest resuming the conversation already beside the page", () => {
+it("doesn’t suggest resuming the conversation already beside the page", () => {
   const tiles = [conversation, file];
   expect(nextStep(model({ tiles }), true, "s1")).toMatchObject({
     title: "event_study.do",

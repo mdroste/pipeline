@@ -17,8 +17,8 @@ it("keeps the key and its save action on one line", async () => {
 
   const save = screen.getByRole("button", { name: "Save Test Key" });
   expect(save).toHaveTextContent(/^Save$/);
-  expect(screen.getByLabelText("Test Key").parentElement).toBe(
-    save.parentElement,
+  expect(save.parentElement).toContainElement(
+    screen.getByLabelText("Test Key"),
   );
   expect(
     screen.queryByRole("button", { name: "Cancel" }),
@@ -36,7 +36,7 @@ it("offers Edit for a saved key and can back out of the change", async () => {
 
   await user.click(screen.getByRole("button", { name: "Edit Test Key" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByText("API key saved · encrypted")).toBeVisible();
+  expect(screen.getByText("API key saved")).toBeVisible();
 });
 
 // What redact_settings sends for a saved key.
@@ -87,7 +87,7 @@ it("removes a saved key only when asked", async () => {
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(""));
 });
 
-it("links to the provider's page for a new key", async () => {
+it("links to the provider’s page for a new key", async () => {
   const user = userEvent.setup();
   render(
     <CredentialField
@@ -97,6 +97,6 @@ it("links to the provider's page for a new key", async () => {
       onSave={vi.fn()}
     />,
   );
-  await user.click(screen.getByRole("button", { name: /Get an API key/ }));
+  await user.click(screen.getByRole("link", { name: /Get an API key/ }));
   expect(open).toHaveBeenCalledWith("https://example.com/keys");
 });

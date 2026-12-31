@@ -43,6 +43,21 @@ pub struct InputFile {
     root: String,
     path: String,
     name: String,
+    /// The paper is known to hold more text than a revision's prompt can
+    /// include. Only a plain text file shows that before its review.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    text_too_long: bool,
+}
+
+/// The files a review reads as they are, so their size is their text's.
+fn plain_text(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["md", "markdown", "txt"]
+                .iter()
+                .any(|text| extension.eq_ignore_ascii_case(text))
+        })
 }
 
 fn validate(root: &Path, path: &str) -> Result<InputFile, String> {
@@ -81,6 +96,8 @@ fn validate(root: &Path, path: &str) -> Result<InputFile, String> {
             .to_string_lossy()
             .into_owned(),
         path: relative,
+        text_too_long: plain_text(&selected)
+            && stamp.size > super::adapters::MAX_REVISION_TEXT as u64,
         name: selected
             .file_name()
             .ok_or("This file has no name")?
@@ -111,6 +128,24 @@ pub async fn task_validate_input_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_text_paper_too_long_to_revise_in_a_reply_is_known_when_it_is_chosen() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let limit = crate::orchestration::adapters::MAX_REVISION_TEXT;
+        for (name, size, too_long) in [
+            ("fits.md", limit, false),
+            ("long.md", limit + 1, true),
+            ("long.TXT", limit + 1, true),
+            // Edited in its own files, or its text is known only once read.
+            ("long.tex", limit + 1, false),
+            ("long.pdf", limit + 1, false),
+        ] {
+            std::fs::write(root.join(name), vec![b'a'; size]).unwrap();
+            let file = serde_json::to_value(validate(root, name).unwrap()).unwrap();
+            assert_eq!(file["textTooLong"] == true, too_long, "{name}");
+        }
+    }
     #[test]
     fn input_selection_checks_membership_availability_and_file_kind() {
         let temp = tempfile::tempdir().unwrap();

@@ -15,7 +15,7 @@ export interface NoteMenuActions {
   restore?: () => void;
   /** The note's text, for Copy note text. */
   text?: string;
-  /** Whether the note is pinned in the brief. */
+  /** Whether the note is part of the project context. */
   brief?: { checked: boolean; toggle: () => void };
   /** Whether the note is hidden from the assistant. */
   hidden?: { checked: boolean; toggle: () => void };
@@ -51,8 +51,8 @@ export default function NoteMenuItems({
           brief && (
             <MenuItem onSelect={brief.toggle}>
               {brief.checked
-                ? "Unpin from project brief"
-                : "Pin in project brief"}
+                ? "Remove from project context"
+                : "Add to project context"}
             </MenuItem>
           ),
           hidden && (

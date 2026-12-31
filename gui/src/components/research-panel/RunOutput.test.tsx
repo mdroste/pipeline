@@ -50,7 +50,7 @@ it("reports a run without captured output", async () => {
   expect(screen.queryByLabelText("Standard output")).not.toBeInTheDocument();
 });
 
-it("loads a run's output again when the run ends", async () => {
+it("loads a run’s output again when the run ends", async () => {
   output.mockResolvedValue({ stdout: "first", stderr: null });
   const run = { id: "run", validation: {} };
   const page = render(

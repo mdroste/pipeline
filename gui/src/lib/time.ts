@@ -1,5 +1,5 @@
 /**
- * The app's three ways to show a moment, in the researcher's locale and local
+ * The app's ways to show a moment, in the researcher's locale and local
  * time zone (like localDateTime.ts):
  *
  * - relativeTime: "just now", "5 min ago", "3 hr ago", "yesterday", then a
@@ -8,6 +8,8 @@
  * - dateLabel: "Dec 16, 2026", for a day.
  * - dateTimeLabel: "Dec 16, 2026, 3:04 PM", for an exact moment, such as when
  *   a review finished.
+ * - timeLabel: "3:04 PM", where the day is already named, such as in a list
+ *   grouped by day.
  *
  * Each accepts a Date, an ISO string, or epoch milliseconds, and returns ""
  * for a missing or invalid value. `locale` exists for tests; callers omit it.
@@ -80,5 +82,12 @@ export function dateTimeLabel(value: TimeInput, locale?: string): string {
         hour: "numeric",
         minute: "2-digit",
       })
+    : "";
+}
+
+export function timeLabel(value: TimeInput, locale?: string): string {
+  const date = toDate(value);
+  return date
+    ? date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
     : "";
 }

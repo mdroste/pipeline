@@ -32,7 +32,9 @@ export default function SourcePassageReview({
   onApply,
   onReveal,
   menu,
+  size,
 }: {
+  size?: "xs" | "sm";
   menu: ReturnType<typeof useSourceReviewRequest>;
   workspaceId: string;
   checkpointId?: string | null;
@@ -52,6 +54,7 @@ export default function SourcePassageReview({
   return (
     <PassageReview
       key={workspaceId + key}
+      size={size}
       document={{ workspaceId, key, title: path }}
       text={text}
       selection={anchor}
@@ -64,6 +67,7 @@ export default function SourcePassageReview({
         if (start === null) {
           notify(
             "The passage changed or occurs more than once. Its original wording is saved in Comments.",
+            "info",
           );
           return;
         }

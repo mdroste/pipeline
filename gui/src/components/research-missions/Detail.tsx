@@ -1,25 +1,7 @@
-/** An investigation's detail pane, in the order every automation type
- * shares: status, name and reason; pending decisions; Results; Start, Pause, Resume, Stop, Open
- * conversation and Delete; the investigation's views; Technical details. */
-import useAction from "../../hooks/useAction";
-import { Icon } from "../../ui/icons";
-import IconButton from "../../ui/IconButton";
-import Button from "../../ui/Button";
-import Notice from "../../ui/Notice";
-import Spinner from "../../ui/Spinner";
-import Tabs from "../../ui/Tabs";
-import {
-  confirmStop,
-  DeleteButton,
-  Status,
-  StatusDetail,
-  OpenCommands,
-} from "../tasks/shared";
-import Results from "../tasks/Results";
-import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
-import MissionPlan from "./MissionPlan";
-import ClaimAssessment from "../tasks/ClaimAssessment";
-import { RecordedUsage } from "../tasks/Budget";
+/** An investigation's detail pane, in the order every automation shares (see
+ * tasks/RunParts): its status and reason, its questions or recovery, its
+ * controls, Results and progress, its tabs, then the folds. The tabs' contents
+ * are in MissionViews. */
 import {
   lazy,
   Suspense,
@@ -29,19 +11,52 @@ import {
   useState,
   type Ref,
 } from "react";
+import useAction from "../../hooks/useAction";
+import { plural } from "../../lib/format";
 import {
   missionClient,
   type Mission,
   type MissionQuestion,
 } from "../../lib/missionClient";
+import { scrollBehavior } from "../../lib/motion";
 import { taskTime } from "../../lib/taskPresentation";
 import { type Json } from "../../lib/taskTypes";
-import useMissionActivity from "./useMissionActivity";
-import ReportIssueLink from "../ReportIssueLink";
-import { scrollBehavior } from "../../lib/motion";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
+import { Fact, Facts } from "../../ui/Facts";
+import Fold from "../../ui/Fold";
+import { Icon } from "../../ui/icons";
+import IconButton from "../../ui/IconButton";
+import { MenuItem } from "../../ui/Menu";
+import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
+import Spinner from "../../ui/Spinner";
+import Tabs from "../../ui/Tabs";
+import TextField from "../../ui/TextField";
+import Well from "../../ui/Well";
+import { START_LABEL } from "../tasks/BuilderShell";
+import { RecordedUsage } from "../tasks/Budget";
+import KeepRunning from "../tasks/KeepRunning";
+import { hours } from "../tasks/limits";
+import Results, { EDITS_WAITING } from "../tasks/Results";
+import { RecoveryNotice, RunHeader, RunProgress } from "../tasks/RunParts";
+import { confirmStop, DeleteButton, OpenCommands } from "../tasks/shared";
+import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
+import { claimRows } from "../tasks/ClaimAssessment";
+import MissionPlan from "./MissionPlan";
+import {
+  Agenda,
+  Findings,
+  History,
+  Methods,
+  type EvidenceRecords,
+} from "./MissionViews";
+import useMissionActivity from "./useMissionActivity";
 const ReportViewer = lazy(() => import("../ReportViewer"));
 
+/** A question from the investigation: a form while it can be answered, then
+ * what was said. */
 function Answer({
   missionId,
   question,
@@ -58,13 +73,26 @@ function Answer({
   const [answer, setAnswer] = useState("");
   const { busy, error, setError, run } = useAction();
   const op = useRef(crypto.randomUUID());
+  if (question.answer !== null || terminal)
+    return (
+      <article className="mission-entry">
+        <SectionHeading level={3}>{question.question}</SectionHeading>
+        <p className="ui-muted">{question.whyNeeded}</p>
+        {question.answer !== null ? (
+          <Facts>
+            <Fact label="Your answer">{question.answer}</Fact>
+          </Facts>
+        ) : (
+          <p className="ui-muted">Unanswered when the automation ended.</p>
+        )}
+      </article>
+    );
   return (
     <form
-      className="mission-question"
+      className="mission-entry"
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || !answer.trim() || terminal || question.answer !== null)
-          return;
+        if (busy || !answer.trim()) return;
         void run(async () =>
           onUpdated(
             await missionClient.answer(
@@ -77,41 +105,35 @@ function Answer({
         );
       }}
     >
-      <label className="task-field" htmlFor={`mission-answer-${question.id}`}>
-        {question.question}
-      </label>
-      <p className="task-muted">{question.whyNeeded}</p>
-      {question.answer !== null ? (
-        <p>
-          <strong>Your answer:</strong> {question.answer}
-        </p>
-      ) : terminal ? (
-        <p className="task-muted">Unanswered when the automation ended.</p>
-      ) : (
-        <>
-          <textarea
-            ref={inputRef}
-            className="ui-input"
-            id={`mission-answer-${question.id}`}
-            rows={3}
-            disabled={busy}
-            value={answer}
-            onChange={(e) => {
-              setError("");
-              setAnswer(e.target.value);
-              op.current = crypto.randomUUID();
-            }}
-          />
-          {error && (
-            <Notice tone="error" role="alert">
-              {error} <ReportIssueLink />
-            </Notice>
-          )}
-          <Button type="submit" size="sm" disabled={busy || !answer.trim()}>
-            {busy ? "Saving…" : "Send research input"}
-          </Button>
-        </>
+      <TextField
+        multiline
+        ref={inputRef}
+        label={question.question}
+        help={question.whyNeeded}
+        rows={3}
+        disabled={busy}
+        value={answer}
+        onChange={(e) => {
+          setError("");
+          setAnswer(e.target.value);
+          op.current = crypto.randomUUID();
+        }}
+      />
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
       )}
+      <div className="ui-actions">
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          disabled={busy || !answer.trim()}
+        >
+          Send answer
+        </Button>
+      </div>
     </form>
   );
 }
@@ -125,6 +147,8 @@ export default function MissionDetail({
   onConversation,
   onDelete,
   onTask,
+  background = null,
+  onBackgroundSetup,
 }: {
   mission: Mission;
   onUpdated: (m: Mission) => void;
@@ -132,12 +156,14 @@ export default function MissionDetail({
   onConversation?: (id: string) => void | Promise<void>;
   onDelete?: () => Promise<void>;
   onTask?: (id: string) => void | Promise<void>;
+  background?: boolean | null;
+  onBackgroundSetup?: () => void;
 }) {
   const [tab, setTab] = useState<MissionTab>("agenda");
   const firstAnswer = useRef<HTMLTextAreaElement>(null);
   const [decisionJump, setDecisionJump] = useState(0);
   // The tabs mount only the active view. Wait for the field, and move
-  // focus only on a requested jump, including a repeat on Decisions.
+  // focus only on a requested jump, including a repeat on Questions.
   useLayoutEffect(() => {
     if (!decisionJump) return;
     firstAnswer.current?.focus({ preventScroll: true });
@@ -167,7 +193,7 @@ export default function MissionDetail({
     [],
   );
   useEffect(() => {
-    // The viewer renders below the tab panel; bring it into view and focus.
+    // It opens below the tab panel, so bring it into view and focus.
     if (!evidence) return;
     evidenceSection.current?.scrollIntoView?.({
       block: "start",
@@ -218,8 +244,11 @@ export default function MissionDetail({
     return evidenceNames.get(id)!;
   };
   for (const r of m.rounds) Object.keys(r.evidence).forEach(evidenceName);
+  const records: EvidenceRecords = {
+    name: evidenceName,
+    open: (id, opener) => void openEvidence(id, opener),
+  };
   const assessedRound = [...m.rounds].reverse().find((r) => r.challenge);
-  const latest = assessedRound?.challenge;
   async function acceptAssessment() {
     const subject = assessedRound?.claimRecord?.subjectVersion;
     if (subject === undefined) return;
@@ -234,27 +263,20 @@ export default function MissionDetail({
         setError(workbenchErrorMessage(e)),
       );
   };
+  const { budget } = m.definition;
+  const unapproved = m.capabilities.filter((c) => c.unavailable);
   return (
-    <section
-      className="task-detail mission-detail"
-      aria-label="Investigation details"
-    >
-      <div className="task-section-heading">
-        <div>
-          <Status state={shown} />
-          <StatusDetail state={shown} kind="research" />
-          <h2 tabIndex={-1}>{m.definition.name}</h2>
-        </div>
-        <IconButton label="Close investigation details" onClick={onClose}>
-          <Icon name="close" />
-        </IconButton>
-      </div>
-      {!needsAnswer && <p>{m.definition.objective}</p>}
-      <p className="mission-reason" role="status">
-        {m.reason}
-      </p>
+    <section className="task-detail" aria-label="Investigation details">
+      <RunHeader
+        title={m.definition.name}
+        state={shown}
+        kind="research"
+        closeLabel="Close investigation details"
+        onClose={onClose}
+      />
+      <p role="status">{m.reason}</p>
       {needsAnswer && (
-        <div className="task-actions">
+        <div className="ui-actions">
           <Button
             size="sm"
             variant="primary"
@@ -268,95 +290,85 @@ export default function MissionDetail({
               : `Answer ${unanswered} questions`}
           </Button>
           {m.deadlineAt != null && (
-            <span className="task-muted">
-              Deadline {taskTime(m.deadlineAt)}
-            </span>
+            <span className="ui-muted">Deadline {taskTime(m.deadlineAt)}</span>
           )}
         </div>
       )}
-      {needsAnswer && <p>{m.definition.objective}</p>}
-      <Results
-        projectId={m.workspaceId}
-        items={[
-          ...(m.brief
-            ? [
-                {
-                  key: "brief",
-                  name: "Research brief",
-                  detail: "Evidence links, limitations, and open questions",
-                  open: () => setTab("brief"),
-                  save: () => void exportBrief("markdown"),
-                },
-              ]
-            : []),
-          ...(m.definition.policy.allowEdits && m.rounds.length
-            ? [
-                {
-                  key: "edits",
-                  name: "Edits in a review copy",
-                  detail: "Accept or discard them in Assistant edits",
-                  showIn: "edits" as const,
-                },
-              ]
-            : []),
-        ]}
-      />
-      <div className="mission-metrics" aria-label="Investigation resource use">
-        <span>
-          <strong>
-            {m.rounds.length} / {m.definition.budget.maxRounds}
-          </strong>{" "}
-          rounds
-        </span>
-        <span>
-          <strong>
-            {m.actionsReserved} / {m.definition.budget.maxActions}
-          </strong>{" "}
-          actions
-        </span>
-        <span>
-          <strong>
-            {(m.activeSeconds / 3600).toFixed(1)} /{" "}
-            {(m.definition.budget.activeSeconds / 3600).toFixed(1)}
-          </strong>{" "}
-          active hours
-        </span>
-      </div>
-      {m.deadlineAt && (
-        <p className="task-muted">
-          {!needsAnswer && <>Deadline: {taskTime(m.deadlineAt)} · </>}
-          {m.attentionCount} interruptions requiring attention
-        </p>
-      )}
-      {m.state === "draft" && <MissionPlan mission={m} />}
-      {!terminal && m.capabilities.some((c) => c.unavailable) && (
-        <Notice tone="warning">
-          Waiting for your approval:{" "}
-          {m.capabilities
-            .filter((c) => c.unavailable)
-            .map((c) => c.name)
-            .join(", ")}
-          . Choose Run in Project settings → Commands, check the command, then
-          choose Authorize this command and run.{" "}
-          <OpenCommands projectId={m.workspaceId} />
+      {!terminal && unapproved.length > 0 && (
+        <Notice
+          tone="warning"
+          action={<OpenCommands projectId={m.workspaceId} />}
+        >
+          Waiting for your approval: {unapproved.map((c) => c.name).join(", ")}.
+          Choose Run in Project settings → Commands, check the command, then
+          choose Allow and run.
         </Notice>
       )}
-      <RecordedUsage id={m.id} revision={m.revision} />
-      <div className="task-actions">
+      {m.state === "attention" &&
+        (m.activeChild ? (
+          <RecoveryNotice
+            action="Check saved results"
+            busy={busy}
+            onAction={() => void control("reconcile")}
+            more={
+              <>
+                <MenuItem
+                  disabled={busy}
+                  description="May repeat a file change or request, and counts toward the limits"
+                  onSelect={() => void control("retry")}
+                >
+                  Retry interrupted action
+                </MenuItem>
+                <MenuItem
+                  disabled={busy}
+                  description="Leaves this action unfinished and plans again, which counts toward the limits"
+                  onSelect={() => void control("reconsider")}
+                >
+                  Reconsider the agenda
+                </MenuItem>
+                {onTask && (
+                  <MenuItem onSelect={() => navigate(onTask, m.activeChild!)}>
+                    Open the interrupted action
+                  </MenuItem>
+                )}
+              </>
+            }
+          >
+            The last action did not finish, or its result was not recorded. Open
+            it before you retry.
+          </RecoveryNotice>
+        ) : (
+          <RecoveryNotice
+            action="Reconsider the agenda"
+            busy={busy}
+            onAction={() => void control("reconsider")}
+          >
+            The investigation stopped before it finished. Reconsidering plans
+            again, which counts toward the limits.
+          </RecoveryNotice>
+        ))}
+      {m.state === "draft" && (
+        <>
+          <Well className="my-4">
+            <SectionHeading level={3}>Plan and permissions</SectionHeading>
+            <MissionPlan mission={m} />
+          </Well>
+          <KeepRunning background={background} onTurnOn={onBackgroundSetup} />
+        </>
+      )}
+      <div className="ui-actions">
         {m.state === "draft" && (
           <Button
             variant="primary"
             disabled={busy}
             onClick={() => void control("start")}
           >
-            Start
+            {START_LABEL}
           </Button>
         )}
         {retrying && (
           <>
-            <span className="task-muted">
-              Next retry {taskTime(m.retryAt!)}
-            </span>
+            <span className="ui-muted">Next retry {taskTime(m.retryAt)}</span>
             <Button disabled={busy} onClick={() => void control("tryNow")}>
               Try now
             </Button>
@@ -394,61 +406,53 @@ export default function MissionDetail({
           <DeleteButton disabled={busy} onDelete={() => void remove()} />
         )}
       </div>
-      {m.state === "attention" && (
-        <Notice
-          tone="warning"
-          action={
-            <>
-              {m.activeChild && (
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void control("reconcile")}
-                >
-                  Check saved results and update status
-                </Button>
-              )}
-              {m.activeChild && (
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void control("retry")}
-                >
-                  Retry interrupted action
-                </Button>
-              )}
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() => void control("reconsider")}
-              >
-                Reconsider the agenda
-              </Button>
-              {m.activeChild && onTask && (
-                <Button
-                  size="sm"
-                  onClick={() => navigate(onTask, m.activeChild!)}
-                >
-                  Inspect action
-                </Button>
-              )}
-            </>
-          }
-        >
-          Inspect the recorded work before retrying. A retry can repeat effects
-          whose outcome was not recorded, and uses the remaining automation
-          budget.
-        </Notice>
-      )}
       {error && (
         <Notice tone="error" role="alert">
-          {error} <ReportIssueLink />
+          {error}
         </Notice>
+      )}
+      <Results
+        projectId={m.workspaceId}
+        items={[
+          ...(m.brief
+            ? [
+                {
+                  key: "brief",
+                  name: "Research brief",
+                  detail: "Evidence links, limitations, and open questions",
+                  open: () => setTab("brief"),
+                  save: () => void exportBrief("markdown"),
+                },
+              ]
+            : []),
+          ...(m.definition.policy.allowEdits && m.rounds.length
+            ? [
+                {
+                  key: "edits",
+                  name: "Edits in a review copy",
+                  detail: EDITS_WAITING,
+                  showIn: "edits" as const,
+                },
+              ]
+            : []),
+        ]}
+      />
+      {m.state !== "draft" && (
+        <RunProgress
+          parts={[
+            `${m.rounds.length} of ${plural(budget.maxRounds, "round")}`,
+            `${m.actionsReserved} of ${plural(budget.maxActions, "action")}`,
+            `${hours(m.activeSeconds)} of ${hours(budget.activeSeconds)} hours running`,
+            m.attentionCount > 0 && plural(m.attentionCount, "interruption"),
+            m.deadlineAt != null &&
+              !needsAnswer &&
+              `Deadline ${taskTime(m.deadlineAt)}`,
+          ]}
+        />
       )}
       <Tabs
         label="Investigation details"
         className="mission-tabs"
-        panelClassName="mission-tabpanel"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -456,7 +460,7 @@ export default function MissionDetail({
           { value: "findings", label: "Findings" },
           {
             value: "decisions",
-            label: unanswered ? `Decisions (${unanswered})` : "Decisions",
+            label: unanswered ? `Questions (${unanswered})` : "Questions",
           },
           { value: "methods", label: "Methods" },
           { value: "activity", label: "Activity" },
@@ -464,305 +468,96 @@ export default function MissionDetail({
         ]}
       >
         {tab === "agenda" && (
-          <>
-            {m.rounds.some((r) => r.finding) && (
-              <p>Investigation brief retained.</p>
-            )}
-            <ClaimAssessment
-              record={assessedRound?.claimRecord}
-              earlier={!!latest}
-              busy={busy}
-              onAccept={
-                assessedRound === m.rounds.at(-1)
-                  ? () => void acceptAssessment()
-                  : undefined
-              }
-            />
-            <h3>Original completion criteria</h3>
-            <ol className="mission-criteria">
-              {m.definition.criteria.map((criterion, i) => {
-                const assessment = latest?.criteria.find(
-                  (a) => a.criterion === i,
-                );
-                return (
-                  <li key={i}>
-                    <strong>{criterion}</strong>
-                    <span className="task-muted">
-                      {assessment
-                        ? `${assessment.status === "met" ? "AI reviewer marked this criterion met" : assessment.status}: ${assessment.explanation}`
-                        : "Awaiting assessment"}
-                    </span>
-                    {assessment?.evidenceIds.map((id) => (
-                      <button
-                        className="ui-button ui-button--link ui-button--sm mission-evidence-link"
-                        key={id}
-                        onClick={(e) => void openEvidence(id, e.currentTarget)}
-                      >
-                        {evidenceName(id)}
-                      </button>
-                    ))}
-                  </li>
-                );
-              })}
-            </ol>
-            <h3>Research agenda</h3>
-            {m.goals.length ? (
-              m.goals.map((goal) => (
-                <article className="mission-goal" key={goal.id}>
-                  <div className="task-section-heading">
-                    <strong>{goal.question}</strong>
-                    <span className="task-muted">{goal.state}</span>
-                  </div>
-                  <p>{goal.rationale}</p>
-                  <p>
-                    <strong>Resolving evidence:</strong>{" "}
-                    {goal.resolvingEvidence}
-                  </p>
-                  {goal.dependsOn.length > 0 && (
-                    <p className="task-muted">
-                      Depends on {goal.dependsOn.join(", ")}
-                    </p>
-                  )}
-                  {goal.assessment && <p>{goal.assessment}</p>}
-                </article>
-              ))
-            ) : (
-              <p className="task-muted">
-                The planner will propose goals and compare the first useful
-                investigations after you start.
-              </p>
-            )}
-            {m.rounds[m.rounds.length - 1]?.selected && (
-              <div className="mission-next">
-                <h3>Selected investigation</h3>
-                <p>{m.rounds[m.rounds.length - 1]!.selected!.question}</p>
-                <p className="task-muted">
-                  {m.rounds[m.rounds.length - 1]!.plan.selectionReason}
-                </p>
-              </div>
-            )}
-          </>
+          <Agenda
+            mission={m}
+            assessed={assessedRound}
+            evidence={records}
+            busy={busy}
+            onAccept={
+              assessedRound === m.rounds.at(-1)
+                ? () => void acceptAssessment()
+                : undefined
+            }
+          />
         )}
         {tab === "findings" && (
-          <>
-            {m.rounds.length ? (
-              [...m.rounds].reverse().map((r) => (
-                <article className="mission-round" key={r.number}>
-                  <h3>
-                    Round {r.number}:{" "}
-                    {r.selected?.question ?? "Agenda assessment"}
-                  </h3>
-                  <p>{r.plan.summary}</p>
-                  <p className="task-muted">{r.plan.selectionReason}</p>
-                  {r.finding && (
-                    <>
-                      <h4>Investigation</h4>
-                      <p>{r.finding.summary}</p>
-                      <p>
-                        <strong>Outcome:</strong> {r.finding.outcome}
-                      </p>
-                      <p>
-                        <strong>Method and domain:</strong> {r.finding.method} ·{" "}
-                        {r.finding.testedDomain}
-                      </p>
-                      {r.finding.limitations.length > 0 && (
-                        <ul>
-                          {r.finding.limitations.map((v, i) => (
-                            <li key={i}>{v}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
-                  )}
-                  {r.challenge && (
-                    <>
-                      <h4>Independent challenge · {r.challenge.outcome}</h4>
-                      <ClaimAssessment
-                        record={r.claimRecord}
-                        earlier={true}
-                        busy={busy}
-                      />
-                      <p>{r.challenge.summary}</p>
-                      <p className="task-muted">{r.challenge.testedDomain}</p>
-                      {r.challenge.unresolved.length > 0 && (
-                        <ul>
-                          {r.challenge.unresolved.map((v, i) => (
-                            <li key={i}>{v}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
-                  )}
-                  <div className="task-actions">
-                    {Object.keys(r.evidence).map((id) => (
-                      <Button
-                        size="sm"
-                        key={id}
-                        onClick={(e) => void openEvidence(id, e.currentTarget)}
-                      >
-                        {evidenceName(id)}
-                      </Button>
-                    ))}
-                  </div>
-                  <details className="task-disclosure">
-                    <summary>Alternatives considered</summary>
-                    {r.plan.candidates.map((c) => (
-                      <div key={c.id}>
-                        <h4>{c.question}</h4>
-                        <p>{c.rationale}</p>
-                        <p>Uncertainty: {c.uncertainty}</p>
-                        <ul>
-                          {c.possibleOutcomes.map((outcome, i) => (
-                            <li key={i}>{outcome}</li>
-                          ))}
-                        </ul>
-                        <p className="task-muted">{c.expectedCost}</p>
-                      </div>
-                    ))}
-                  </details>
-                </article>
-              ))
-            ) : (
-              <p className="task-muted">
-                Investigations and their evidence will appear here, including
-                unsuccessful attempts.
-              </p>
-            )}
-            <p className="task-muted">
-              Review the AI’s conclusions yourself, and approve any proposed
-              file changes separately.
-            </p>
-          </>
+          <Findings rounds={m.rounds} evidence={records} busy={busy} />
         )}
-        {tab === "decisions" && (
-          <>
-            {m.questions.length ? (
-              m.questions.map((q) => (
-                <Answer
-                  key={q.id}
-                  missionId={m.id}
-                  question={q}
-                  terminal={terminal || m.state === "stopping"}
-                  onUpdated={onUpdated}
-                  inputRef={q === pending[0] ? firstAnswer : undefined}
-                />
-              ))
-            ) : (
-              <p className="task-muted">No decisions need your input.</p>
-            )}
-          </>
-        )}
+        {tab === "decisions" &&
+          (m.questions.length ? (
+            m.questions.map((q) => (
+              <Answer
+                key={q.id}
+                missionId={m.id}
+                question={q}
+                terminal={terminal || m.state === "stopping"}
+                onUpdated={onUpdated}
+                inputRef={q === pending[0] ? firstAnswer : undefined}
+              />
+            ))
+          ) : (
+            <EmptyState compact title="No questions." />
+          ))}
         {tab === "methods" && (
-          <>
-            {m.methods.length
-              ? m.methods.map((method) => (
-                  <article className="mission-goal" key={method.id}>
-                    <h3>{method.name}</h3>
-                    <p>
-                      <strong>Use when:</strong> {method.whenToUse}
-                    </p>
-                    <p>{method.procedure}</p>
-                    <p>
-                      <strong>Limitations:</strong> {method.limitations}
-                    </p>
-                    <div className="task-actions">
-                      {method.evidenceIds.map((id) => (
-                        <Button
-                          size="sm"
-                          key={id}
-                          onClick={(e) =>
-                            void openEvidence(id, e.currentTarget)
-                          }
-                        >
-                          {evidenceName(id)}
-                        </Button>
-                      ))}
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () =>
-                            onUpdated(
-                              await missionClient.retainMethod(
-                                m,
-                                method.id,
-                                !method.retained,
-                              ),
-                            ),
-                          )
-                        }
-                      >
-                        {method.retained
-                          ? "Remove from retained methods"
-                          : "Save for reuse"}
-                      </Button>
-                    </div>
-                  </article>
-                ))
-              : null}
-            <p className="task-muted">
-              Save a proposed method to reuse it in this project. Its evidence
-              and limitations stay attached; review them before reuse. Select a
-              method for each automation.
-            </p>
-          </>
+          <Methods
+            mission={m}
+            evidence={records}
+            busy={busy}
+            onRetain={(id, retained) =>
+              void run(async () =>
+                onUpdated(await missionClient.retainMethod(m, id, retained)),
+              )
+            }
+          />
         )}
         {tab === "activity" && (
           <>
-            <h3>Role conversations</h3>
-            <div className="task-actions">
-              {(
-                [
-                  ["Planner", m.plannerScope],
-                  ["Investigator", m.scope],
-                  ["Challenger", m.challengerScope],
-                ] as const
-              ).map(
-                ([label, scope]) =>
-                  scope.sessionId && (
-                    <Button
-                      size="sm"
-                      key={label}
-                      disabled={!onConversation}
-                      onClick={() => navigate(onConversation, scope.sessionId!)}
-                    >
-                      {label}
-                    </Button>
-                  ),
-              )}
-            </div>
-            <h3>Action history</h3>
-            {m.childIds.map((id, i) => (
-              <button
-                className="ui-button ui-button--quiet ui-button--sm mission-child"
-                key={id}
-                disabled={!onTask}
-                onClick={() => navigate(onTask, id)}
-              >
-                Action {i + 1} · {id === m.activeChild ? "current" : "recorded"}
-              </button>
-            ))}
-            <h3>Automation history</h3>
-            <ol className="task-event-log">
-              {activity.events.map((e) => (
-                <li key={e.sequence}>
-                  <time>{taskTime(e.at)}</time>
-                  <span>{e.detail}</span>
-                </li>
-              ))}
-            </ol>
-            {activity.more && (
-              <Button
-                size="sm"
-                disabled={activity.loading}
-                onClick={activity.loadMore}
-              >
-                {activity.loading ? "Loading activity…" : "Load more activity"}
-              </Button>
-            )}
-            <Button size="sm" onClick={() => void exportBrief("json")}>
-              Export complete automation record…
-            </Button>
+            <section className="mission-section">
+              <SectionHeading level={3}>Role conversations</SectionHeading>
+              <div className="ui-actions">
+                {(
+                  [
+                    ["Planner", m.plannerScope],
+                    ["Investigator", m.scope],
+                    ["Challenger", m.challengerScope],
+                  ] as const
+                ).map(
+                  ([label, scope]) =>
+                    scope.sessionId && (
+                      <Button
+                        size="sm"
+                        key={label}
+                        disabled={!onConversation}
+                        onClick={() =>
+                          navigate(onConversation, scope.sessionId!)
+                        }
+                      >
+                        {label}
+                      </Button>
+                    ),
+                )}
+              </div>
+            </section>
+            <History
+              mission={m}
+              events={activity.events}
+              onAction={onTask && ((id) => navigate(onTask, id))}
+            >
+              <div className="ui-actions">
+                {activity.more && (
+                  <Button
+                    size="sm"
+                    disabled={activity.loading}
+                    onClick={activity.loadMore}
+                  >
+                    Show more
+                  </Button>
+                )}
+                <Button size="sm" onClick={() => void exportBrief("json")}>
+                  Export complete automation record…
+                </Button>
+              </div>
+            </History>
           </>
         )}
         {tab === "brief" && (
@@ -779,34 +574,47 @@ export default function MissionDetail({
         <section
           ref={evidenceSection}
           className="mission-evidence"
-          aria-label="Retained investigation evidence"
+          aria-label="Saved evidence"
         >
-          <div className="task-section-heading">
-            <h3 ref={evidenceHeading} tabIndex={-1}>
-              {evidenceName(evidence.id)}
-            </h3>
-            <IconButton
-              label="Close evidence"
-              onClick={() => {
-                evidenceVersion.current++;
-                setEvidence(null);
-                const opener = evidenceOpener.current;
-                evidenceOpener.current = null;
-                if (opener?.isConnected) opener.focus();
-              }}
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
+          <SectionHeading
+            level={3}
+            ref={evidenceHeading}
+            tabIndex={-1}
+            action={
+              <IconButton
+                label="Close evidence"
+                onClick={() => {
+                  evidenceVersion.current++;
+                  setEvidence(null);
+                  const opener = evidenceOpener.current;
+                  evidenceOpener.current = null;
+                  if (opener?.isConnected) opener.focus();
+                }}
+              >
+                <Icon name="close" />
+              </IconButton>
+            }
+          >
+            {evidenceName(evidence.id)}
+          </SectionHeading>
           <RecordView value={evidence.value} />
         </section>
       )}
+      {m.state !== "draft" && (
+        <Fold title="Plan">
+          <MissionPlan mission={m} />
+        </Fold>
+      )}
+      <RecordedUsage id={m.id} revision={m.revision} />
       <TechnicalDetails
         rows={[
           ["Investigation ID", m.id],
           ["Conversation ID", m.sourceSessionId],
           ["Project ID", m.workspaceId],
           ["Folder", m.scope.runtimeRoot],
+          ...m.rounds.flatMap((r) =>
+            claimRows(r.claimRecord, `Round ${r.number}`, evidenceName),
+          ),
           ...(evidence
             ? [["Open evidence", evidence.id] as [string, string]]
             : []),

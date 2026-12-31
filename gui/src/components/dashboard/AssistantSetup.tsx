@@ -2,6 +2,8 @@
  * which decides its project, model and permissions, then create it. */
 import { useState } from "react";
 import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
+import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import { taskClient } from "../../lib/taskClient";
 import type { SessionChoice } from "../../lib/taskTypes";
@@ -47,17 +49,18 @@ export default function AssistantSetup({
       setBusy(false);
     }
   }
+  const problem = error && (
+    <Notice tone="error" variant="inline" role="alert">
+      {error}
+    </Notice>
+  );
   if (!sessions)
     return (
       <>
         <Button size="sm" variant="quiet" onClick={() => void open()}>
           {label}
         </Button>
-        {error && (
-          <p className="dash-error" role="alert">
-            {error}
-          </p>
-        )}
+        {problem}
       </>
     );
   return (
@@ -76,13 +79,12 @@ export default function AssistantSetup({
           onChange={choose}
         />
       ) : (
-        <p className="dash-meta">Start a conversation in this project first.</p>
+        <EmptyState
+          compact
+          title="Start a conversation in this project first."
+        />
       )}
-      {error && (
-        <p className="dash-error" role="alert">
-          {error}
-        </p>
-      )}
+      {problem}
       <div className="dash-tools">
         <Button
           size="sm"

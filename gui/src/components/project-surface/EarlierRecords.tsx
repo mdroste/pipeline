@@ -5,12 +5,11 @@ import {
   type EarlierRecords as Summary,
   type EarlierRecordsExport,
 } from "../../lib/projectClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { displayPath } from "../../lib/displayPath";
+import { plural } from "../../lib/format";
 import { Card, muted } from "./shared";
 import Button from "../../ui/Button";
-
-const records = (n: number) => (n === 1 ? "1 record" : `${n} records`);
 
 /**
  * Theory notes, experiments, claims and the other records whose views were
@@ -53,7 +52,7 @@ export default function EarlierRecords({
       directory: true,
       multiple: false,
       defaultPath: root ?? undefined,
-      title: "Choose where to save earlier research records",
+      title: "Choose where to save the earlier records",
     });
     if (typeof destination !== "string") return;
     setBusy(true);
@@ -65,16 +64,14 @@ export default function EarlierRecords({
       setDone(exported);
       if (exported.notesCreated > 0) onChanged?.();
     } catch (cause) {
-      reportError(
-        `Couldn't export earlier research records. ${workbenchErrorMessage(cause)}`,
-      );
+      reportError(couldnt("export the earlier records", cause));
     } finally {
       setBusy(false);
     }
   };
   return (
     <Card
-      title="Earlier research records"
+      title="Earlier records"
       action={
         <Button disabled={busy} onClick={() => void exportRecords()}>
           {busy ? "Exporting…" : "Export as Markdown…"}
@@ -82,11 +79,11 @@ export default function EarlierRecords({
       }
     >
       <p className={muted}>
-        This project has {records(summary.total)} from views Pipeline no longer
-        has. Export saves them as Markdown files in a new folder, one file per
-        kind. The records stay in Pipeline either way.
+        This project has {plural(summary.total, "record")} from views Pipeline
+        no longer has. Export saves them as Markdown files in a new folder, one
+        file per kind. The records stay in Pipeline either way.
       </p>
-      <ul className="text-xs">
+      <ul className="text-ui-meta">
         {summary.kinds.map((kind) => (
           <li key={kind.kind}>
             {kind.label} · {kind.count}
@@ -94,14 +91,14 @@ export default function EarlierRecords({
         ))}
       </ul>
       {done && (
-        <p role="status" className="text-xs">
-          Saved {done.files.length} files to{" "}
+        <p role="status" className="text-ui-meta">
+          Saved {plural(done.files.length, "file")} to{" "}
           <span className="break-all font-mono">
             {displayPath(done.directory)}
           </span>
           .
           {done.notesCreated > 0 &&
-            ` ${done.notesCreated === 1 ? "1 abandoned approach is" : `${done.notesCreated} abandoned approaches are`} now a note.`}
+            ` ${done.notesCreated === 1 ? "1 abandoned approach is now a note." : `${done.notesCreated} abandoned approaches are now notes.`}`}
         </p>
       )}
     </Card>

@@ -260,6 +260,19 @@ export const missionClient = {
   evidence: (id: string, evidenceId: string) =>
     invoke<Json>("mission_evidence", { id, evidenceId }),
 };
+/** What an investigation stores about a goal, a challenge or a criterion, as
+ * the pane says it. */
+const ASSESSMENTS: Record<string, string> = {
+  open: "Open",
+  supported: "Supported",
+  refuted: "Refuted",
+  inconclusive: "Inconclusive",
+  infeasible: "Not feasible",
+  met: "The AI reviewer marked this met",
+  unmet: "The AI reviewer marked this not met",
+  unknown: "The AI reviewer could not settle this",
+};
+export const missionAssessment = (value: string) => ASSESSMENTS[value] ?? value;
 const MISSION_MODES: readonly MissionMode[] = [
   "theory",
   "empirical",

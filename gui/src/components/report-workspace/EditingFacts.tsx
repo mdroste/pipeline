@@ -2,7 +2,6 @@
  * were asked for, what they read, the caveats they recorded, and the AI wording
  * the author used. The report itself shows only the edits. */
 import { useRef, useState } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { copyText } from "../../lib/clipboard";
 import {
   disclosureSentence,
@@ -16,9 +15,10 @@ import { inForce } from "../../lib/reading";
 import type { EditSet } from "../../lib/reviewTypes";
 import type { RunProvenance } from "../../lib/runProvenance";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
+import { Fact, Facts } from "../../ui/Facts";
 import TextField from "../../ui/TextField";
-import { notify } from "../DialogService";
-import { DetailHeading, FactRow } from "./DetailParts";
+import { DetailHeading } from "./DetailParts";
 import useSavedNotes from "./useSavedNotes";
 
 function Lines({ items }: { items: string[] }) {
@@ -44,7 +44,7 @@ function Disclosure({
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? disclosureSentence(sentences, model);
   return (
-    <FactRow label="Disclosure">
+    <Fact label="Disclosure">
       <div className="max-w-2xl">
         <p>{usedLine(sentences)}</p>
         <TextField
@@ -67,23 +67,14 @@ function Disclosure({
           <span className="flex flex-wrap items-center gap-x-3 text-ink-muted">
             Journal rules
             {JOURNAL_RULES.map(({ name, url }) => (
-              <Button
-                key={name}
-                size="sm"
-                variant="link"
-                onClick={() =>
-                  void openUrl(url).catch(() =>
-                    notify(`Couldn’t open the ${name} page.`),
-                  )
-                }
-              >
-                {name} <span aria-hidden="true">↗</span>
-              </Button>
+              <ExternalLink key={name} url={url} look="link" size="sm">
+                {name}
+              </ExternalLink>
             ))}
           </span>
         </div>
       </div>
-    </FactRow>
+    </Fact>
   );
 }
 
@@ -107,9 +98,9 @@ export default function EditingFacts({
       className="mt-6"
     >
       <DetailHeading id="report-editing-heading">Editing</DetailHeading>
-      <dl>
+      <Facts>
         {test && (
-          <FactRow label="Reader test">
+          <Fact label="Reader test">
             <p>{readerTestLine(test)}</p>
             {test.passed && (
               <p className="mt-1">
@@ -117,29 +108,29 @@ export default function EditingFacts({
                 passage. Light editing by AI usually can’t be seen.
               </p>
             )}
-          </FactRow>
+          </Fact>
         )}
-        {audience && <FactRow label="Audience">{audience}</FactRow>}
-        {style && <FactRow label="Style">{style}</FactRow>}
+        {audience && <Fact label="Audience">{audience}</Fact>}
+        {style && <Fact label="Style">{style}</Fact>}
         {!!reviewed?.length && (
-          <FactRow label="Read">
+          <Fact label="Read">
             <Lines items={reviewed} />
-          </FactRow>
+          </Fact>
         )}
         {!!not_read?.length && (
-          <FactRow label="Not read">
+          <Fact label="Not read">
             <Lines items={not_read} />
-          </FactRow>
+          </Fact>
         )}
         {!!caveats?.length && (
-          <FactRow label="Caveats">
+          <Fact label="Caveats">
             <Lines items={caveats} />
-          </FactRow>
+          </Fact>
         )}
         {test && sentences > 0 && (
           <Disclosure sentences={sentences} model={writingModel(provenance)} />
         )}
-      </dl>
+      </Facts>
     </section>
   );
 }

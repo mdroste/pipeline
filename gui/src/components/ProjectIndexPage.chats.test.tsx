@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   sessionSnapshot: vi.fn(),
   moveSession: vi.fn(),
 }));
+const addToDashboard = vi.hoisted(() => vi.fn());
+vi.mock("./dashboard/AddToDashboard", () => ({ addToDashboard }));
 vi.mock("../lib/workbench/workspaceClient", () => ({
   workspaceClient: { listWorkspaces: mocks.listWorkspaces },
 }));
@@ -253,10 +255,9 @@ it("moves an unfiled chat into a project and refreshes its membership", async ()
   renderPage();
   await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await user.click(
-    await screen.findByRole("button", {
-      name: "Move Bartik shares to project",
-    }),
+    await screen.findByRole("button", { name: "Actions for Bartik shares" }),
   );
+  await user.click(screen.getByRole("menuitem", { name: "Move to project…" }));
   const dialog = screen.getByRole("dialog", { name: "Move “Bartik shares”" });
   expect(selectValue(within(dialog).getByRole("combobox"))).toBe("trade");
   await user.click(within(dialog).getByRole("button", { name: "Move" }));
@@ -271,7 +272,25 @@ it("moves an unfiled chat into a project and refreshes its membership", async ()
   expect(await screen.findByText(/No unfiled conversations/)).toBeVisible();
 });
 
-it("keeps a failed move retryable and can remove a chat's project", async () => {
+it("adds the list on screen to the Dashboard from the header's menu", async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
+  await user.click(await screen.findByRole("radio", { name: "Unfiled" }));
+  await user.type(screen.getByRole("searchbox"), "Bartik");
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(
+    screen.getByRole("menuitem", { name: "Add this list to Dashboard" }),
+  );
+  expect(addToDashboard).toHaveBeenCalledWith({
+    kind: "chats",
+    scope: "unfiled",
+    archived: false,
+    query: "Bartik",
+  });
+});
+
+it("keeps a failed move retryable and can remove a chat’s project", async () => {
   const user = userEvent.setup();
   mocks.sessionSnapshot.mockResolvedValue({ session: { revision: 9 } });
   mocks.moveSession.mockRejectedValueOnce(new Error("Chat is busy"));
@@ -279,9 +298,10 @@ it("keeps a failed move retryable and can remove a chat's project", async () => 
   await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await user.click(
     await screen.findByRole("button", {
-      name: "Move Elasticity priors to project",
+      name: "Actions for Elasticity priors",
     }),
   );
+  await user.click(screen.getByRole("menuitem", { name: "Change project…" }));
   const dialog = within(screen.getByRole("dialog"));
   expect(selectValue(dialog.getByRole("combobox"))).toBe("");
   await user.click(dialog.getByRole("button", { name: "Move" }));

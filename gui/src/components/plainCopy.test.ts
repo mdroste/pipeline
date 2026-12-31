@@ -16,7 +16,7 @@ describe("researcher-facing copy", () => {
     ["research-studio/Responses.tsx", /Workflow/],
     [
       "WorkspaceExchangePanel.tsx",
-      /Task change sets|Acceptance journals|recipe runs|blob\(s\)|Draft workflow/,
+      /Task change sets|Acceptance journals|recipe runs|blob\(s\)/,
     ],
     ["WorkspaceReleasePanel.tsx", /choose the workflow/i],
     ["harness-editor/harnessHelpers.ts", /label: "Workspace"/],

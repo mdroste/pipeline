@@ -1,12 +1,14 @@
-// Overview's short summary of the paper's tables and figures: the few that
-// need a look first, each a way into its details. The full list, with filters,
-// sources and numbers, is the Tables & figures view; there is no second one.
+// Overview's short summary of the paper's tables and figures, shown while one
+// needs a look: those first, each a way into its details. The full list, with
+// filters, sources and numbers, is the Tables and figures view; there is no
+// second one.
 import {
   contactSheet,
   exhibitFile,
   exhibitName,
   exhibitSummary,
   fileName,
+  needsLook,
   producerOf,
   STATE_LABEL,
   stateTone,
@@ -26,22 +28,22 @@ export default function OverviewExhibits({
   map: ProjectMap;
   onAction: (action: OverviewAction) => void;
 }) {
-  if (!map.exhibits.length) return null;
+  if (!map.exhibits.some(needsLook)) return null;
   // Paper order, except that one needing a look is never left out.
   const shown = contactSheet(map, SECTION_ROWS);
   const open = (id?: string) =>
     onAction({
       kind: "tab",
-      label: "Tables & figures",
+      label: "Tables and figures",
       tab: "exhibits",
       targetId: id,
     });
   return (
     <OverviewSection
-      title="Tables & figures"
+      title="Tables and figures"
       label="Tables and figures"
       meta={exhibitSummary(map)}
-      seeAll={{ label: "All tables & figures", onClick: () => open() }}
+      seeAll={{ label: "All tables and figures", onClick: () => open() }}
       className="map-exhibits"
     >
       {shown.map((exhibit) => {

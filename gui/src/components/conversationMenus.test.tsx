@@ -78,6 +78,25 @@ it("gives a project conversation row the same actions as its ⋯ menu, plus Open
   expect(open).toHaveBeenCalledWith("a");
 });
 
+it("exports a conversation from its row, one at a time", () => {
+  const onExport = vi.fn();
+  const list = (exporting: boolean) => (
+    <WorkspaceChatList
+      sessions={[session("a", "Referee reply", "p")]}
+      workspaceId="p"
+      onSelectSession={vi.fn()}
+      conversationActions={() => ({ ...actions, onExport, exporting })}
+    />
+  );
+  const page = render(list(false));
+  fireEvent.contextMenu(screen.getByText("Referee reply"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Export…" }));
+  expect(onExport).toHaveBeenCalledOnce();
+  page.rerender(list(true));
+  fireEvent.contextMenu(screen.getByText("Referee reply"));
+  expect(screen.getByRole("menuitem", { name: "Exporting…" })).toBeDisabled();
+});
+
 it("leaves the native menu alone while the list is busy", () => {
   render(
     <WorkspaceChatList
@@ -118,7 +137,7 @@ it("gives an unfiled conversation in the sidebar its menu, with its working file
   expect(actions.onDelete).toHaveBeenCalledOnce();
 });
 
-it("lists a tab's conversation actions after its tab actions", () => {
+it("lists a tab’s conversation actions after its tab actions", () => {
   render(
     <ConversationTabs
       tabs={[
@@ -157,7 +176,7 @@ it("lists a tab's conversation actions after its tab actions", () => {
   expect(actions.onGenerateTitle).toHaveBeenCalledOnce();
 });
 
-it("keeps conversations out of the sidebar's Projects section and only asks whether unfiled ones exist", async () => {
+it("keeps conversations out of the sidebar’s Projects section and only asks whether unfiled ones exist", async () => {
   const user = userEvent.setup();
   index.mockResolvedValue({
     items: [{ session: session("u", "Loose idea", null), projectName: null }],
@@ -197,7 +216,7 @@ it("keeps conversations out of the sidebar's Projects section and only asks whet
   ]);
 });
 
-it("gives a recent project in the sidebar the project's actions", async () => {
+it("gives a recent project in the sidebar the project’s actions", async () => {
   const user = userEvent.setup();
   const openProject = vi.fn();
   render(
@@ -228,11 +247,11 @@ it("gives a recent project in the sidebar the project's actions", async () => {
   );
   const items = labels();
   expect(items[0]).toBe("Open");
-  expect(screen.getByRole("menuitem", { name: "Go to…" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Go to" })).toBeVisible();
   expect(items.slice(-4)).toEqual([
-    "Copy folder path",
-    "Rename project…",
     "Pin",
+    "Copy path",
+    "Rename…",
     "Project settings",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));

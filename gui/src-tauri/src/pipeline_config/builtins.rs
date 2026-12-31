@@ -194,7 +194,8 @@ pub(crate) const PANGRAM_CHECK_ID: &str = "pangram-check";
 
 /// The built-in workflows. They are read-only: they can't be saved,
 /// renamed, or deleted, and every launch rewrites their files to the shipped
-/// definition. A researcher changes one by duplicating it.
+/// definition. A researcher changes one by duplicating it. One added here may
+/// take the ID of a workflow a researcher has: `migrations/adoption.rs`.
 pub(super) const BUILTIN_PROFILES: &[&str] = &[
     PAPER_REVIEW_ID,
     SLIDE_REVIEW_ID,

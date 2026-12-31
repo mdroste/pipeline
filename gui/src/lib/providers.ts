@@ -6,6 +6,7 @@ import {
   unsetModel,
   unsetModelOption,
 } from "./modelChoice";
+import { effortLabel } from "./thinkingLevels";
 
 import {
   providerFamilies,
@@ -78,7 +79,7 @@ export function withAccessMode(
   };
 }
 
-/** The default model, by name, as in "Claude Code · Opus 5.5 (Claude Code's choice)". */
+/** The default model, by name, as in "Claude Code · Opus 5.5 (Claude Code’s choice)". */
 export function defaultModelSummary(
   settings: Settings,
   catalogs: Record<string, ModelCatalog>,
@@ -94,10 +95,10 @@ export function defaultModelSummary(
     pinned
       ? modelDisplayName(catalog, pinned)
       : unset.name
-        ? `${unset.name} (${unset.chooser}'s choice)`
-        : `${unset.chooser}'s choice`,
+        ? `${unset.name} (${unset.chooser}’s choice)`
+        : `${unset.chooser}’s choice`,
     effort
-      ? effort.charAt(0).toUpperCase() + effort.slice(1)
+      ? effortLabel(effort)
       : catalog?.models.find((model) => model.id === (pinned || unset.id))
             ?.default_effort
         ? unsetEffortLabel(settings, provider, catalog)

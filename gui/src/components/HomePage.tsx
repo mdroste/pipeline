@@ -1,17 +1,19 @@
 import { preloadReviewSetup } from "./reviewPreload";
 import type { AppPage, RecentProject } from "./NavRail";
-import { Badge, Button } from "../ui";
+import { Button } from "../ui";
 import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
 import PageHeader from "../ui/PageHeader";
 import useToday, { useNow } from "../hooks/useToday";
 import Skeleton from "../ui/Skeleton";
+import WorkStatus from "../ui/WorkStatus";
 import { Icon, type IconName } from "../ui/icons";
 import {
   pickUpTime,
   type PickUpEntry,
   type PickUpTarget,
 } from "../lib/homePickUp";
+import { dateTimeLabel } from "../lib/time";
 import "./HomePage.css";
 
 /** Projects shown under Recent projects; the Projects button lists them all. */
@@ -34,7 +36,11 @@ function pickUpIcon(target: PickUpTarget): IconName {
 }
 
 function RowTime({ at }: { at: string }) {
-  return <time dateTime={at}>{pickUpTime(at)}</time>;
+  return (
+    <time dateTime={at} title={dateTimeLabel(at)}>
+      {pickUpTime(at)}
+    </time>
+  );
 }
 
 export default function HomePage({
@@ -161,9 +167,9 @@ export default function HomePage({
 
   return (
     <div className="home-page min-h-full">
-      <div className="ui-page ui-page--index">
+      <div className="ui-page">
         <div className="home-column">
-          <PageHeader title="Home" description={date} />
+          <PageHeader variant="large" title="Home" description={date} />
           {setupNeeded && (
             <Notice
               tone="warning"
@@ -220,12 +226,8 @@ export default function HomePage({
                       </span>{" "}
                       <span className="home-row-meta">
                         {entry.live ? (
-                          <Badge
-                            kind={entry.live === "running" ? "running" : "idle"}
-                            label={
-                              entry.live === "running" ? "Running" : "Queued"
-                            }
-                            showLabel
+                          <WorkStatus
+                            state={entry.live}
                             className="home-pill"
                           />
                         ) : (
@@ -320,7 +322,7 @@ export default function HomePage({
                 <EmptyState
                   compact
                   title="No projects yet."
-                  description="A project keeps a paper's conversations, files, and research decisions together."
+                  description="A project keeps a paper’s files, notes, reviews and conversations together."
                 />
               </div>
             )}

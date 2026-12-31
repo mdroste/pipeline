@@ -47,7 +47,7 @@ const file = (
 });
 beforeEach(() => localStorage.clear());
 function openFileMenu() {
-  fireEvent.click(screen.getByRole("button", { name: "More file actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
 }
 function clickReload() {
   openFileMenu();
@@ -236,7 +236,7 @@ it("gives tabs scoped panels, manual activation and keyboard closing with draft 
   fireEvent.change(await screen.findByLabelText("Source editor: a.py"), {
     target: { value: "Preserved draft" },
   });
-  const search = screen.getByRole("textbox", { name: "Find a file" });
+  const search = screen.getByRole("searchbox", { name: "Find a file" });
   await user.type(search, "b.py{Enter}");
   await screen.findByLabelText("Source editor: b.py");
   const a = screen.getByRole("tab", { name: "a.py •" });
@@ -321,15 +321,14 @@ it("compares a conflicting draft with the current file, then saves against the c
       initial={{ path: "a.py" }}
     />,
   );
-  await screen.findByText(/Restored draft; the file changed externally/);
+  await screen.findByText(/Restored draft. The file changed externally/);
   fireEvent.click(
     screen.getByRole("button", { name: "Compare with current file" }),
   );
-  await screen.findByText(/compares your draft with the current file/);
-  expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await screen.findByText(/compared with the current file/);
+  expect(
+    screen.getByRole("radio", { name: "Unsaved changes" }),
+  ).toHaveAttribute("aria-checked", "true");
   expect(await screen.findByText("Other edit")).toBeInTheDocument();
   await waitFor(() =>
     expect(
@@ -442,7 +441,7 @@ it("discards a draft only after confirmation", async () => {
   );
   const editor = await screen.findByLabelText("Source editor: a.py");
   fireEvent.change(editor, { target: { value: "Unsaved" } });
-  const discard = screen.getByRole("button", { name: "Discard draft" });
+  const discard = screen.getByRole("button", { name: "Discard draft…" });
   await act(async () => fireEvent.click(discard));
   expect(confirmDialog).toHaveBeenCalledOnce();
   expect(editor).toHaveValue("Unsaved");
@@ -477,7 +476,7 @@ it("reloads a file with unsaved edits only after confirmation", async () => {
   await waitFor(() => expect(editor).toHaveValue("Changed on disk"));
 });
 
-it("opens each file tab in a fresh view instead of reusing the previous file's scroll position", async () => {
+it("opens each file tab in a fresh view instead of reusing the previous file’s scroll position", async () => {
   const adapter: FileAdapter = {
     id: "fresh-panes",
     read: vi.fn(async (path) => ({
@@ -517,12 +516,14 @@ it("hides the file list, remembers that, and brings it back to find a file", asy
   expect(screen.getByLabelText("Find a file")).not.toBeVisible();
   view.unmount();
   render(<FileWorkspace adapter={adapter} paths={["a.py", "b.py"]} />);
-  expect(screen.queryByText("Choose a file from the list.")).toBeNull();
+  expect(screen.getByLabelText("Find a file")).not.toBeVisible();
   fireEvent.click(screen.getByText("Show file list", { selector: "button" }));
   await waitFor(() =>
     expect(screen.getByLabelText("Find a file")).toHaveFocus(),
   );
-  expect(screen.getByText("Choose a file from the list.")).toBeVisible();
+  expect(
+    screen.queryByText("Show file list", { selector: "button" }),
+  ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Hide file list" }));
   fireEvent.keyDown(window, { key: "p", metaKey: true });
   await waitFor(() =>

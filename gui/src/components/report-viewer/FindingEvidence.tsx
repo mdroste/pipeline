@@ -8,11 +8,7 @@ import SafeMarkdownLink from "../SafeMarkdownLink";
 import { EvidenceVerificationBadge } from "../report-workspace/EvidenceVerificationBadge";
 import { useArtifactLabels } from "./artifactLabels";
 import { InlineMathText } from "./CompactMarkdown";
-import {
-  evidenceIdentifiers,
-  evidenceLabel,
-  opensEvidence,
-} from "./evidenceLabel";
+import { evidenceLabel, opensEvidence } from "./evidenceLabel";
 
 export function FindingEvidence({
   issue,
@@ -29,9 +25,7 @@ export function FindingEvidence({
   if (!issue.evidence?.length) return null;
   return (
     <div className={panel ? "reader-citations" : "mt-4"}>
-      {!panel && (
-        <h4 className="text-ui-label font-semibold text-ink">Evidence</h4>
-      )}
+      <h4 className="text-ui-label font-semibold text-ink">Evidence</h4>
       <div className="mt-2 space-y-3">
         {issue.evidence.map((evidence, evidenceIndex) => {
           const canOpen = opensEvidence(
@@ -40,7 +34,6 @@ export function FindingEvidence({
             pagesUnavailable,
           );
           const label = evidenceLabel(evidence, evidenceIndex, labels);
-          const identifiers = evidenceIdentifiers(evidence);
           const pageMissing =
             !canOpen &&
             !!evidence.page &&
@@ -53,18 +46,12 @@ export function FindingEvidence({
             >
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 {canOpen && onOpenEvidence ? (
-                  <Tooltip
-                    label={
-                      identifiers
-                        ? `Open ${label} · ${identifiers}`
-                        : `Open ${label}`
-                    }
-                  >
+                  <Tooltip label={`Open ${label}`}>
                     <button
                       type="button"
                       aria-label={`View ${label} evidence`}
                       onClick={() => onOpenEvidence(evidence, issue)}
-                      className="rounded-sm font-medium text-ink underline decoration-line-strong underline-offset-[0.2em] hover:decoration-current"
+                      className="rounded-ui-xs font-medium text-ink underline decoration-line-strong underline-offset-[0.2em] hover:decoration-current"
                     >
                       {label}
                     </button>

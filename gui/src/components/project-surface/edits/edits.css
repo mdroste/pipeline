@@ -38,37 +38,21 @@
 .edit-summary > span {
   margin-right: auto;
 }
-.edit-picker .ui-button,
-.edit-summary .ui-button,
-.edit-accept .ui-button {
-  flex-shrink: 0;
-  padding-block: 0;
-  padding-inline: var(--ui-space-2);
-  font-size: var(--ui-text-meta);
-  min-height: var(--ui-space-6);
-}
-.edit-picker .ui-button {
-  min-height: var(--ui-control-height-sm);
-}
-.edit-summary ~ p,
-.edit-details,
-.edit-details p {
+.edit-summary ~ p {
   color: var(--ui-muted);
   margin-top: var(--ui-space-1);
 }
 .edit-summary ~ :not(p) {
   margin-top: var(--ui-space-2);
 }
-.edit-details {
-  padding-block: var(--ui-space-2);
-}
-.edit-details summary {
-  cursor: pointer;
-}
 .edit-accept {
   padding: var(--ui-space-1) var(--ui-space-2);
   min-height: calc(var(--ui-space-6) + var(--ui-space-2) + 2px);
   border-block: 1px solid var(--ui-border);
+}
+/* Centered on its row, so without the offset that lines it up with a label. */
+:is(.edit-count, .edit-list li) .ui-check-input {
+  margin-top: 0;
 }
 .edit-count {
   font-weight: var(--ui-weight-medium);
@@ -98,13 +82,6 @@
   padding: var(--ui-space-0-5) var(--ui-space-2);
   border-bottom: 1px solid var(--ui-border);
 }
-.edit-list li[data-current="true"] {
-  background: var(--ui-sunken);
-  box-shadow: inset 2px 0 var(--ui-text);
-}
-.edit-list li:hover {
-  background: var(--ui-sunken);
-}
 .edit-inspect {
   flex: 1;
   min-width: 0;
@@ -113,45 +90,32 @@
   font-size: var(--ui-text-meta);
   padding: 0;
 }
-.edit-diff {
-  container: edit-diff / inline-size;
-}
-/* A manuscript paragraph can be one source line. Wrap both versions even
-   when the changed word is near the end of a long TeX command. */
-.edit-diff .file-code-block pre,
-.edit-diff .file-code-block code {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .edit-diff-path {
   font: inherit;
   font-family: var(--ui-font-mono);
   padding-block: var(--ui-space-1);
 }
-.edit-diff .file-toolbar {
-  min-height: var(--ui-space-6);
-  padding: 0 0 var(--ui-space-1);
-  gap: var(--ui-space-1);
+/* Accepted edits and saves: hairline rows, the way back at the row's end. */
+.edit-history {
+  border-top: 1px solid var(--ui-border);
 }
-.edit-diff .file-toolbar button:not(.ui-select-trigger) {
-  min-height: var(--ui-space-6);
-  padding-inline: var(--ui-space-1);
+.edit-history > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0 var(--ui-space-3);
+  padding-block: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-border);
 }
-.edit-diff [data-hunk] {
-  padding: var(--ui-space-2) 0;
-  margin: 0;
-  border: 0;
-}
-.edit-diff [data-hunk] > .grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-.edit-diff [data-hunk] > .grid > div {
+.edit-history-text {
+  flex: 1;
   min-width: 0;
 }
-@container edit-diff (min-width: 34rem) {
-  .edit-diff [data-hunk] > .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+/* What an edit from another folder needs first: the whole width, under its
+   row. */
+.edit-history-verify {
+  flex-basis: 100%;
 }
 @container project-edits (max-width: 42.5rem) {
   .edit-review {

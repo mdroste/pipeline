@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import useProjectMap from "../../../hooks/useProjectMap";
 import { copyText } from "../../../lib/clipboard";
 import type { FileLocation } from "../../../lib/fileLinks";
@@ -36,6 +36,9 @@ import "./ProjectMap.css";
 import Select from "../../../ui/Select";
 import Notice from "../../../ui/Notice";
 import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
+import Fold from "../../../ui/Fold";
+import PaneToolbar from "../../../ui/PaneToolbar";
 import Spinner from "../../../ui/Spinner";
 
 type Filter = "all" | "behind" | "older" | "not_in_code";
@@ -176,24 +179,21 @@ export default function ProjectExhibits({
     ) : null;
   if (!root)
     return (
-      <Empty>
-        <p>
-          Attach the project’s folder to list the paper’s tables and figures.
-        </p>
-        <button type="button" className="ui-button" onClick={onAttachFolder}>
-          Attach folder
-        </button>
-      </Empty>
+      <Waiting>
+        <EmptyState
+          title="No folder attached."
+          action={<Button onClick={onAttachFolder}>Attach folder</Button>}
+        />
+      </Waiting>
     );
   if (!map)
     return (
-      <Empty>
-        {switcher}
+      <Waiting toolbar={switcher}>
         {error ? (
           <Notice
             tone="error"
             role="alert"
-            title="Couldn't read the project folder."
+            title="Couldn’t read the project folder."
             action={
               <Button size="sm" onClick={reload}>
                 Retry
@@ -205,122 +205,114 @@ export default function ProjectExhibits({
         ) : loading ? (
           <Spinner label="Reading the folder…" />
         ) : (
-          <p role="status">Nothing read yet.</p>
+          <div role="status">
+            <EmptyState title="Nothing read yet." />
+          </div>
         )}
-      </Empty>
+      </Waiting>
     );
   if (!map.paper || !exhibits.length)
     return (
-      <Empty>
-        {switcher}
-        <p>
-          {map.paper
-            ? `${map.paper.root} has no tables or figures.`
-            : "No paper was found in this folder, in LaTeX, Quarto, R Markdown or Word, so there are no tables or figures to list."}
-        </p>
-        <button type="button" className="ui-button" onClick={reload}>
-          Read again
-        </button>
-      </Empty>
+      <Waiting toolbar={switcher}>
+        <EmptyState
+          title={
+            map.paper
+              ? `${map.paper.root} has no tables or figures.`
+              : "No paper was found in this folder, in LaTeX, Quarto, R Markdown or Word, so there are no tables or figures to list."
+          }
+          action={
+            <Button disabled={loading} onClick={reload}>
+              {loading ? "Reading…" : "Refresh"}
+            </Button>
+          }
+        />
+      </Waiting>
     );
   return (
     <div className="exhibits-host">
+      <PaneToolbar>
+        {switcher}
+        <SegmentedControl<View>
+          label="View"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "list", label: "List" },
+            { value: "flow", label: "Flow" },
+          ]}
+        />
+        {view === "list" && (
+          <SegmentedControl<Filter>
+            label="Which tables and figures"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: `All ${counts.all}` },
+              {
+                value: "behind",
+                label: `Behind ${counts.behind}`,
+                disabled: !counts.behind,
+              },
+              // Only a Word paper holds copies of its pictures.
+              ...(counts.older
+                ? [
+                    {
+                      value: "older" as const,
+                      label: `Older than file ${counts.older}`,
+                    },
+                  ]
+                : []),
+              {
+                value: "not_in_code",
+                label: `Not in code ${counts.not_in_code}`,
+                disabled: !counts.not_in_code,
+              },
+            ]}
+          />
+        )}
+        {view === "list" && order === "script" && (
+          <span className="text-ui-meta text-ink-muted">By script</span>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          {counts.behind > 0 && (
+            <Button size="sm" variant="primary" onClick={() => setRerun(true)}>
+              Bring {counts.behind} up to date…
+            </Button>
+          )}
+          <WorkspaceMenu label="More" text="More">
+            {view === "list" && (
+              <>
+                <MenuLabel>Order</MenuLabel>
+                <MenuItem
+                  checked={order === "paper"}
+                  onSelect={() => setOrder("paper")}
+                >
+                  Paper order
+                </MenuItem>
+                <MenuItem
+                  checked={order === "script"}
+                  onSelect={() => setOrder("script")}
+                >
+                  By script
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            )}
+            <MenuItem
+              onSelect={() =>
+                void copyText(readmeTable(map), "the list as a README table")
+              }
+            >
+              Copy as README table
+            </MenuItem>
+            <MenuItem disabled={loading} onSelect={reload}>
+              {loading ? "Reading…" : "Refresh"}
+            </MenuItem>
+          </WorkspaceMenu>
+        </div>
+      </PaneToolbar>
       <div className="exhibits-page" data-detail={chosen ? "" : undefined}>
         <div className="exhibits-main">
-          <div className="exhibits-toolbar">
-            {switcher}
-            <div className="exhibits-filters">
-              <SegmentedControl<View>
-                label="View"
-                value={view}
-                onChange={setView}
-                options={[
-                  { value: "list", label: "List" },
-                  { value: "flow", label: "Flow" },
-                ]}
-              />
-              {view === "list" && (
-                <>
-                  <SegmentedControl<Filter>
-                    label="Which tables and figures"
-                    value={filter}
-                    onChange={setFilter}
-                    options={[
-                      { value: "all", label: `All ${counts.all}` },
-                      {
-                        value: "behind",
-                        label: `Behind ${counts.behind}`,
-                        disabled: !counts.behind,
-                      },
-                      // Only a Word paper holds copies of its pictures.
-                      ...(counts.older
-                        ? [
-                            {
-                              value: "older" as const,
-                              label: `Older than file ${counts.older}`,
-                            },
-                          ]
-                        : []),
-                      {
-                        value: "not_in_code",
-                        label: `Not in code ${counts.not_in_code}`,
-                        disabled: !counts.not_in_code,
-                      },
-                    ]}
-                  />
-                  {order === "script" && (
-                    <span className="text-ui-meta text-ink-muted">
-                      By script
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-            <div>
-              {counts.behind > 0 && (
-                <button
-                  type="button"
-                  className="ui-button ui-button--primary"
-                  onClick={() => setRerun(true)}
-                >
-                  Bring {counts.behind} up to date…
-                </button>
-              )}
-              <WorkspaceMenu label="More" text="More">
-                {view === "list" && (
-                  <>
-                    <MenuLabel>Order</MenuLabel>
-                    <MenuItem
-                      checked={order === "paper"}
-                      onSelect={() => setOrder("paper")}
-                    >
-                      Paper order
-                    </MenuItem>
-                    <MenuItem
-                      checked={order === "script"}
-                      onSelect={() => setOrder("script")}
-                    >
-                      By script
-                    </MenuItem>
-                    <MenuSeparator />
-                  </>
-                )}
-                <MenuItem
-                  onSelect={() =>
-                    void copyText(
-                      readmeTable(map),
-                      "the list as a README table",
-                    )
-                  }
-                >
-                  Copy as README table
-                </MenuItem>
-                <MenuItem disabled={loading} onSelect={reload}>
-                  {loading ? "Reading…" : "Read again"}
-                </MenuItem>
-              </WorkspaceMenu>
-            </div>
-          </div>
           {view === "flow" ? (
             <ProjectFlow
               initialExhibit={selected}
@@ -337,10 +329,10 @@ export default function ProjectExhibits({
               <p className="exhibits-hint">
                 <span className="map-mono">{map.paper.root}</span>
               </p>
-              <table className="exhibits-table">
+              <table className="ui-table ui-table--rows exhibits-table">
                 <thead>
                   <tr>
-                    <th scope="col">Exhibit</th>
+                    <th scope="col">Table or figure</th>
                     <th scope="col">In the paper</th>
                     <th scope="col">Written by</th>
                     <th scope="col">State</th>
@@ -367,15 +359,15 @@ export default function ProjectExhibits({
                   </tbody>
                 ))}
               </table>
-              <p className="exhibits-note">{coverageSentence(map)}</p>
-              {!map.coverage.complete && map.coverage.notes.length > 0 && (
-                <details className="exhibits-note">
-                  <summary>Map coverage</summary>
-                  {map.coverage.notes.map((note) => (
-                    <p key={note}>{note}</p>
-                  ))}
-                </details>
-              )}
+              <Fold
+                variant="quiet"
+                title="Map coverage"
+                className="mt-3 text-ui-meta text-ink-muted"
+              >
+                <p>{coverageSentence(map)}</p>
+                {!map.coverage.complete &&
+                  map.coverage.notes.map((note) => <p key={note}>{note}</p>)}
+              </Fold>
             </>
           )}
         </div>
@@ -437,11 +429,19 @@ export default function ProjectExhibits({
   );
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
+/** The view before there is a list: what is missing, or what is being read. */
+function Waiting({
+  toolbar,
+  children,
+}: {
+  toolbar?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="exhibits-host">
+      {toolbar && <PaneToolbar>{toolbar}</PaneToolbar>}
       <div className="exhibits-page">
-        <div className="exhibits-main space-y-3">{children}</div>
+        <div className="exhibits-main">{children}</div>
       </div>
     </div>
   );
@@ -601,18 +601,19 @@ function ExhibitInspector({
           />
           {/* A link from the paper's folder can't name one in another. */}
           {onPlace && /^[^@].*\.(png|jpe?g|pdf|svg|tex)$/i.test(file.path) && (
-            <button
-              className="ui-button mt-2"
+            <Button
+              size="sm"
+              className="mt-2"
               onClick={() => onPlace(file.path)}
             >
               Use in outputs…
-            </button>
+            </Button>
           )}
         </section>
       )}
       {numbers.length > 0 && (
         <section>
-          <h3>Numbers the text takes from it</h3>
+          <h3>Numbers that match a cell</h3>
           <ul className="exhibit-numbers">
             {numbers.map((note) => (
               <li key={note.key}>
@@ -632,13 +633,14 @@ function ExhibitInspector({
                   </button>
                 </span>
                 {note.status === "changed" && onDismiss && (
-                  <button
-                    type="button"
-                    className="project-home-link"
+                  <Button
+                    size="sm"
+                    variant="link"
+                    className="-my-1"
                     onClick={() => onDismiss(note.key, true)}
                   >
                     Dismiss
-                  </button>
+                  </Button>
                 )}
                 <p>
                   {note.status === "changed"
@@ -648,44 +650,34 @@ function ExhibitInspector({
               </li>
             ))}
           </ul>
-          <p className="exhibits-note">
-            Candidates, not verdicts: a number is listed when it equals a cell
-            of this table, now or before its last change.
-          </p>
         </section>
       )}
       <div className="exhibit-actions">
-        <button
-          type="button"
-          className="ui-button ui-button--primary"
+        <Button
+          size="sm"
+          variant="primary"
           onClick={() => onOpenFile({ path: exhibit.path, line: exhibit.line })}
         >
           Open in the paper
-        </button>
+        </Button>
         {producer && (
-          <button
-            type="button"
-            className="ui-button"
+          <Button
+            size="sm"
             onClick={() =>
               onOpenFile({ path: producer.script, line: producer.line })
             }
           >
             <Icon name="code" />
             Open script
-          </button>
+          </Button>
         )}
         {file?.exists && (
-          <button
-            type="button"
-            className="ui-button"
-            onClick={() => setComparing(true)}
-          >
+          <Button size="sm" onClick={() => setComparing(true)}>
             Compare with earlier copy
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="ui-button"
+        <Button
+          size="sm"
           onClick={() =>
             onAsk(
               `Help me with ${name}${exhibit.caption ? ` (${exhibit.caption})` : ""}. It is at ${exhibit.path}:${exhibit.line}${file ? ` and shows ${file.path}` : ""}${producer ? `, which ${producer.script}:${producer.line} writes` : ""}. `,
@@ -693,7 +685,7 @@ function ExhibitInspector({
           }
         >
           Ask
-        </button>
+        </Button>
       </div>
       {file && (
         <EarlierCompare

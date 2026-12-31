@@ -1,7 +1,10 @@
 import { type ApiCheck, type ApiKeyField, savedApiProviders } from "./guide";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccountStatus } from "../../lib/chatgptAccountClient";
-import { saveClaudePlanAnswer } from "../../lib/claudePlanNotice";
+import {
+  claudePlanAnswer,
+  saveClaudePlanAnswer,
+} from "../../lib/claudePlanNotice";
 import { settingsClient } from "../../lib/settingsClient";
 import useChatgptAccount, {
   type ChatgptAccount,
@@ -212,12 +215,6 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     setPlanSave({ confirmed, pending: true, error: null });
     try {
       await saveClaudePlanAnswer(confirmed);
-      const next = (await settingsClient.load())?.settings ?? null;
-      if (request === generation.current) {
-        setSettings(next);
-        setPlanSave(null);
-      }
-      return true;
     } catch (error) {
       if (request === generation.current)
         setPlanSave({
@@ -227,6 +224,20 @@ export default function useGuideStatus(open: boolean): GuideStatus {
         });
       return false;
     }
+    // The answer is saved, so a failed read of the rest doesn't undo it.
+    const next = await settingsClient
+      .load()
+      .then((response) => response?.settings ?? null)
+      .catch(() => undefined);
+    if (request === generation.current) {
+      setSettings((current) =>
+        next === undefined
+          ? current && { ...current, ...claudePlanAnswer(confirmed) }
+          : next,
+      );
+      setPlanSave(null);
+    }
+    return true;
   }, []);
 
   const detectTools = useCallback(() => {

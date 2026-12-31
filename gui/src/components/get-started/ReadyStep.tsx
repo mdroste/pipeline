@@ -1,26 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, Button, Notice } from "../../ui";
-import { Icon, type IconName } from "../../ui/icons";
+import { Button, Notice } from "../../ui";
 import EnginesPanel from "../EnginesPanel";
-import ReportIssueLink from "../ReportIssueLink";
-import { foundToolNames, type setupSummary, type Tone } from "./guide";
+import { foundToolNames, type setupSummary } from "./guide";
 import ToolsDetails from "./ToolsDetails";
 import type { GuideStatus } from "./useGuideStatus";
 
 /** One quiet status row: what it is, where it stands, and one action. The
- * status is written out, so the dot beside it is decoration. The dot and the
- * action sit on the row's first line, and the action's button (taller than
- * that line) never adds height to the row. */
+ * action sits on the row's first line, and its button (taller than that line)
+ * never adds height to the row. */
 function StatusRow({
   label,
-  tone,
   status,
   detail,
   action,
   children,
 }: {
   label: string;
-  tone: Tone;
   status: string;
   detail?: string;
   action?: ReactNode;
@@ -29,12 +24,6 @@ function StatusRow({
   return (
     <li className="px-3 py-2.5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span
-          aria-hidden="true"
-          className="flex h-[1lh] items-center self-start text-ui-label"
-        >
-          <Badge kind={tone} label="" />
-        </span>
         <div className="min-w-[12rem] flex-1 text-ui-label">
           <p>
             <span className="font-medium">{label}</span>
@@ -95,19 +84,16 @@ export default function ReadyStep({
   const examples: {
     title: string;
     description: string;
-    icon: IconName;
     onClick: () => void;
   }[] = [
     {
       title: "See an example review",
       description: "Follow a sample review from setup to its report.",
-      icon: "review",
       onClick: onOpenExampleReview,
     },
     {
       title: "Explore an example project",
-      description: "Tour a sample project's files, notes, and action items.",
-      icon: "project",
+      description: "Tour a sample project’s files, notes, and action items.",
       onClick: onOpenExampleProject,
     },
   ];
@@ -128,7 +114,8 @@ export default function ReadyStep({
       >
         <StatusRow
           label="Model access"
-          {...model}
+          status={model.status}
+          detail={model.detail}
           action={
             <Button
               variant="link"
@@ -141,10 +128,11 @@ export default function ReadyStep({
         />
         <StatusRow
           label="PDF reading"
-          {...pdf}
+          status={pdf.status}
+          detail={pdf.detail}
           action={
             <Button variant="link" onClick={onOpenPdfSettings}>
-              PDF settings
+              PDF reading settings
             </Button>
           }
         >
@@ -164,11 +152,10 @@ export default function ReadyStep({
         </StatusRow>
         <StatusRow
           label="Optional tools"
-          tone={tools.length ? "ok" : "idle"}
           status={
             report
               ? tools.length
-                ? `Found ${tools.join(", ")}`
+                ? `Installed: ${tools.join(", ")}`
                 : "None found"
               : detecting
                 ? "Checking…"
@@ -201,8 +188,7 @@ export default function ReadyStep({
                 </Button>
               }
             >
-              Couldn’t look for research tools: {error}
-              <ReportIssueLink />
+              Couldn’t look for research tools. {error}
             </Notice>
           )}
           {toolsOpen && <ToolsDetails status={status} />}
@@ -214,24 +200,19 @@ export default function ReadyStep({
           Both examples run without a model.
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <ul className="space-y-1 text-ui-label">
         {examples.map((example) => (
-          <Button
+          <li
             key={example.title}
-            align="start"
-            onClick={example.onClick}
-            className="h-auto flex-col items-start gap-2 rounded-ui-md border-line p-4 font-normal"
+            className="flex flex-wrap items-baseline gap-x-3"
           >
-            <span className="flex items-center gap-2 font-medium">
-              <Icon name={example.icon} className="h-4 w-4 text-ink-muted" />
+            <Button variant="link" onClick={example.onClick}>
               {example.title}
-            </span>
-            <span className="text-ui-label text-ink-muted">
-              {example.description}
-            </span>
-          </Button>
+            </Button>
+            <span className="text-ink-muted">{example.description}</span>
+          </li>
         ))}
-      </div>
+      </ul>
 
       <p className="text-ui-label text-ink-muted">
         Or start on your own work:{" "}

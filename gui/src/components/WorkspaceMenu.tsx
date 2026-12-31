@@ -8,12 +8,16 @@ import { Icon } from "../ui/icons";
 export default function WorkspaceMenu({
   label,
   text,
+  size,
   children,
   triggerRef,
   disabled = false,
 }: {
   label: string;
   text?: string;
+  /** To match the controls beside it: "sm" in a row, "xs" in a pane's
+   *  toolbar. */
+  size?: "xs" | "sm";
   children: ReactNode;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   disabled?: boolean;
@@ -26,7 +30,7 @@ export default function WorkspaceMenu({
       {text ? (
         <Button
           ref={trigger}
-          size="sm"
+          size={size ?? "sm"}
           aria-label={label}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -38,6 +42,7 @@ export default function WorkspaceMenu({
       ) : (
         <IconButton
           ref={trigger}
+          size={size}
           label={label}
           tooltipSide="bottom"
           aria-haspopup="menu"

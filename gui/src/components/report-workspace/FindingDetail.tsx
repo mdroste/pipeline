@@ -3,13 +3,15 @@
 // note. Shown in the detail pane beside the list, or under its row when the
 // list is narrow.
 import { useLayoutEffect, useRef } from "react";
+import { reportDecisionLabel } from "../../lib/findingState";
 import type { Issue, IssueEvidence } from "../../lib/issues";
 import CompactMarkdown, {
   InlineMathText,
 } from "../report-viewer/CompactMarkdown";
 import { FindingEvidence } from "../report-viewer/FindingEvidence";
 import FindingHeader from "../report-viewer/FindingHeader";
-import { previousDecision, type Annotation } from "./findingNotes";
+import TextField from "../../ui/TextField";
+import type { Annotation } from "./findingNotes";
 import { ReportFindingActions } from "./ReportRevisions";
 
 /** Grows the note field with its text, up to a limit, then scrolls. */
@@ -24,19 +26,11 @@ function useAutoGrow(value: string) {
   return ref;
 }
 
-function savedLabel(savedAt: Date | null): string {
-  return savedAt
-    ? `Saved ${savedAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
-    : "";
-}
-
 export default function FindingDetail({
   issue,
   number,
-  total,
   annotation,
   annotationsLoaded,
-  savedAt,
   pagesUnavailable,
   onOpenEvidence,
   onNote,
@@ -44,11 +38,8 @@ export default function FindingDetail({
 }: {
   issue: Issue;
   number: number;
-  total: number;
   annotation: Annotation | undefined;
   annotationsLoaded: boolean;
-  /** When this report's notes were last saved, shown beside the note. */
-  savedAt: Date | null;
   pagesUnavailable: boolean;
   onOpenEvidence?: (evidence: IssueEvidence, issue?: Issue) => void;
   onNote: (id: string, note: string) => void;
@@ -57,12 +48,12 @@ export default function FindingDetail({
 }) {
   const note = annotation?.note ?? "";
   const field = useAutoGrow(note);
-  const previous = previousDecision(annotation);
+  const previous = reportDecisionLabel(annotation?.status);
   return (
     <div className="finding-detail">
       {showHeader && (
         <FindingHeader
-          position={`Finding ${number} of ${total}`}
+          position={`Finding ${number}`}
           severity={issue.severity}
           topic={
             issue.section ? <InlineMathText text={issue.section} /> : undefined
@@ -90,24 +81,20 @@ export default function FindingDetail({
           Previous decision · {previous}
         </p>
       )}
-      <div className="mt-4">
-        <textarea
-          ref={field}
-          rows={2}
-          aria-label={`Note for finding: ${issue.title}`}
-          data-finding-note
-          value={note}
-          onChange={(event) => onNote(issue.id, event.target.value)}
-          disabled={!annotationsLoaded}
-          placeholder="Add a note…"
-          className="ui-input block min-h-14 w-full resize-none py-1.5 text-ui-label"
-        />
-        {savedAt && note && (
-          <p className="mt-1 text-right text-ui-meta text-ink-muted">
-            {savedLabel(savedAt)}
-          </p>
-        )}
-      </div>
+      <TextField
+        multiline
+        ref={field}
+        rows={2}
+        label={`Note for finding: ${issue.title}`}
+        hideLabel
+        data-finding-note
+        value={note}
+        onChange={(event) => onNote(issue.id, event.target.value)}
+        disabled={!annotationsLoaded}
+        placeholder="Add a note…"
+        className="mt-4"
+        inputClassName="min-h-14 resize-none py-1.5"
+      />
     </div>
   );
 }

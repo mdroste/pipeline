@@ -315,14 +315,11 @@ impl Environment {
         sandbox: Option<&Value>,
         args: &[String],
         directory: &Path,
-        working: Option<&Path>,
+        working: &Path,
     ) -> Result<(tokio::process::Command, Value, OwnedGroup), String> {
         let status = self.status(mode)?;
         let scratch = self.path(directory.to_str().ok_or("Scratch path is not UTF-8")?)?;
-        let cwd = match working {
-            Some(path) => self.path(path.to_str().ok_or("Working path is not UTF-8")?)?,
-            None => scratch.clone(),
-        };
+        let cwd = self.path(working.to_str().ok_or("Working path is not UTF-8")?)?;
         let mut sandbox = sandbox.cloned();
         if let Some(value) = &mut sandbox {
             self.translated(value)?;
@@ -386,6 +383,21 @@ pub(super) struct OwnedGroup {
     record: PathBuf,
 }
 impl OwnedGroup {
+    /// Whether the launcher got as far as recording its group, which it does
+    /// just before it starts Claude Code.
+    pub(super) fn launched(&self) -> bool {
+        self.record.exists()
+    }
+
+    #[cfg(all(test, unix))]
+    pub(super) fn recorded_at(record: PathBuf) -> Self {
+        Self {
+            wsl: crate::env::resolve_command("sh").unwrap(),
+            python: "python3".into(),
+            record,
+        }
+    }
+
     pub(super) fn stop(&self) {
         let Some(record) = std::fs::read(&self.record)
             .ok()

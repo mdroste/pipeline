@@ -12,22 +12,22 @@ import {
   type AutomationSummary,
 } from "../lib/automationClient";
 import { router } from "../lib/router";
-import { dateTimeLabel } from "../lib/time";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
-import { workStatus, type WorkGroup } from "../lib/workStatus";
+import { couldnt } from "../lib/workbenchError";
+import { GROUP_LABELS, workStatus, type WorkGroup } from "../lib/workStatus";
 import type { QueuedRun, RunSummary } from "../lib/reviewTypes";
 import PageHeader from "../ui/PageHeader";
-import WorkStatus from "../ui/WorkStatus";
+import ListRow from "../ui/ListRow";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
+import { Fact, Facts } from "../ui/Facts";
+import Fold from "../ui/Fold";
 import Notice from "../ui/Notice";
 import Skeleton from "../ui/Skeleton";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { MenuGroups, MenuItem } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
-import ReportIssueLink from "./ReportIssueLink";
 import { RequestSummary } from "./WorkspaceRequestCard";
 
 const QUEUE_REFRESH_MS = 1000;
@@ -39,6 +39,7 @@ interface ActivityRow {
   state: string;
   project?: string;
   reason?: string;
+  /** Epoch seconds. */
   updated?: number;
   open: () => void;
   stop?: () => Promise<void>;
@@ -47,12 +48,7 @@ interface ActivityRow {
   approval?: boolean;
   details?: ReactNode;
 }
-const groups: { key: WorkGroup; label: string }[] = [
-  { key: "attention", label: "Needs attention" },
-  { key: "running", label: "Running" },
-  { key: "waiting", label: "Waiting or paused" },
-  { key: "finished", label: "Recently finished" },
-];
+const GROUPS: WorkGroup[] = ["attention", "running", "waiting", "finished"];
 
 /** The one action list for an activity row: its ⋯ menu and its right-click
  * menu show these items, in this order. */
@@ -74,7 +70,7 @@ function ActivityMenuItems({
         [
           item.stop && (
             <MenuItem danger disabled={stopping} onSelect={() => onStop(item)}>
-              {stopping ? "Stopping…" : "Stop response"}
+              {stopping ? "Stopping…" : "Stop answer"}
             </MenuItem>
           ),
           item.dismiss && (
@@ -134,11 +130,7 @@ export default function ResearchActivity({
     setActionError("");
     void item
       .stop()
-      .catch((e) =>
-        setActionError(
-          `Couldn’t stop the response. ${workbenchErrorMessage(e)}`,
-        ),
-      )
+      .catch((e) => setActionError(couldnt("stop the answer", e)))
       .finally(() => setStopping(null));
   };
   // A step automation opens through the app shell; an investigation or a
@@ -157,9 +149,7 @@ export default function ResearchActivity({
     setActionError("");
     void item
       .dismiss()
-      .catch((e) =>
-        setActionError(`Couldn’t dismiss the job. ${workbenchErrorMessage(e)}`),
-      );
+      .catch((e) => setActionError(couldnt("dismiss the job", e)));
   };
   const refresh = async () => {
     const [a, t] = await Promise.allSettled([
@@ -173,7 +163,10 @@ export default function ResearchActivity({
         .flatMap((result, i) =>
           result.status === "rejected"
             ? [
-                `Couldn’t load ${i ? "automations" : "conversations and jobs"}. ${workbenchErrorMessage(result.reason)}`,
+                couldnt(
+                  `load ${i ? "automations" : "conversations and jobs"}`,
+                  result.reason,
+                ),
               ]
             : [],
         )
@@ -197,9 +190,7 @@ export default function ResearchActivity({
         setReviews(next);
         setReviewError("");
       })
-      .catch((e) =>
-        setReviewError(`Couldn’t load reviews. ${workbenchErrorMessage(e)}`),
-      )
+      .catch((e) => setReviewError(couldnt("load reviews", e)))
       .finally(() => {
         setReviewsLoading(false);
         read.running = false;
@@ -316,16 +307,10 @@ export default function ResearchActivity({
             }
           : undefined,
       details: (
-        <dl className="text-ui-meta">
-          <dt>Tool</dt>
-          <dd>{job.adapter}</dd>
-          {job.owner && (
-            <>
-              <dt>Owner</dt>
-              <dd className="break-all">{job.owner}</dd>
-            </>
-          )}
-        </dl>
+        <Facts>
+          <Fact label="Tool">{job.adapter}</Fact>
+          {job.owner && <Fact label="Owner">{job.owner}</Fact>}
+        </Facts>
       ),
     })),
     ...automations.map((automation): ActivityRow => ({
@@ -362,145 +347,119 @@ export default function ResearchActivity({
   const ready = !loading && !reviewsLoading;
   const failures = [error, reviewError].filter(Boolean);
   return (
-    <aside aria-label="All activity" className="ui-page ui-page--index">
+    <main aria-label="All activity" className="ui-page">
       <PageHeader title="All activity" variant="compact" />
       {!ready && <Skeleton label="Loading activity…" lines={4} />}
-      {failures.length > 0 && (
-        <Notice
-          tone="error"
-          role="alert"
-          className="mb-4"
-          action={
-            <Button
-              size="sm"
-              onClick={() => {
-                void refresh();
-                refreshReviews();
-              }}
-            >
-              Retry
-            </Button>
-          }
-        >
-          <p>{failures.join(" ")}</p>
-          <p className="text-ui-meta">Activity may be incomplete.</p>
-          <ReportIssueLink />
-        </Notice>
-      )}
-      {actionError && (
-        <Notice
-          tone="error"
-          role="alert"
-          className="mb-4"
-          onDismiss={() => setActionError("")}
-        >
-          {actionError}
-        </Notice>
-      )}
-      {unmatched > 0 && (
-        <Notice tone="warning" className="mb-4">
-          <p>
-            {unmatched} conversation{" "}
-            {unmatched === 1 ? "request is" : "requests are"} waiting for your
-            answer.
-          </p>
-        </Notice>
-      )}
-      {groups.map((group) => {
+      <div className="grid gap-3">
+        {failures.length > 0 && (
+          <Notice
+            tone="error"
+            role="alert"
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  void refresh();
+                  refreshReviews();
+                }}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {failures.join(" ")} Activity may be incomplete.
+          </Notice>
+        )}
+        {actionError && (
+          <Notice
+            tone="error"
+            role="alert"
+            onDismiss={() => setActionError("")}
+          >
+            {actionError}
+          </Notice>
+        )}
+        {unmatched > 0 && (
+          <Notice tone="warning">
+            {unmatched === 1
+              ? "1 conversation request is waiting for your answer."
+              : `${unmatched} conversation requests are waiting for your answer.`}
+          </Notice>
+        )}
+      </div>
+      {GROUPS.map((group) => {
         const items = rows.filter(
-          (item) => workStatus(item.state).group === group.key,
+          (item) => workStatus(item.state).group === group,
         );
         if (!items.length) return null;
         const visible =
-          group.key === "finished"
+          group === "finished"
             ? items
                 .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))
                 .slice(0, 6)
             : items;
         return (
-          <section key={group.key} aria-label={group.label} className="mb-6">
-            <h2 className="ui-page-label">{group.label}</h2>
-            {visible.map((item) => (
-              <article
-                key={item.id}
-                className="border-t border-line py-3"
-                onContextMenu={menu.onContextMenu(item)}
-                onKeyDown={(event) => menu.onMenuKey(item, event)}
-              >
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="min-w-0 flex-1 basis-48">
-                    <h3 className="break-words">
-                      <button
-                        type="button"
-                        className="text-left font-medium hover:underline"
-                        onClick={item.open}
-                        aria-label={`Open ${item.title}`}
-                      >
-                        {item.title}
-                      </button>
-                    </h3>
-                    <p className="text-ui-meta text-ink-muted">
-                      {item.kind}
-                      {item.project ? ` · ${item.project}` : ""}
-                      {item.updated != null &&
-                        Number.isFinite(item.updated) && (
-                          <>
-                            {" "}
-                            ·{" "}
-                            <time
-                              dateTime={new Date(
-                                item.updated * 1000,
-                              ).toISOString()}
+          <section
+            key={group}
+            aria-label={GROUP_LABELS[group]}
+            className="ui-list ui-list-group"
+          >
+            <h2 className="ui-list-heading">{GROUP_LABELS[group]}</h2>
+            {visible.map((item) => {
+              // What needs the researcher says why; elsewhere the reason is
+              // one of the details.
+              const urgent = group === "attention";
+              return (
+                <article
+                  key={item.id}
+                  onContextMenu={menu.onContextMenu(item)}
+                  onKeyDown={(event) => menu.onMenuKey(item, event)}
+                >
+                  <ListRow
+                    level={3}
+                    title={item.title}
+                    meta={[item.kind, item.project].filter(Boolean).join(" · ")}
+                    line={urgent && item.reason}
+                    state={item.state}
+                    time={item.updated != null ? item.updated * 1000 : null}
+                    onClick={item.open}
+                    aria-label={`Open ${item.title}`}
+                    actions={
+                      (item.approval || item.stop || item.dismiss) && (
+                        <>
+                          {item.approval && (
+                            <Button
+                              size="sm"
+                              onClick={item.open}
+                              aria-label={`Open request in ${item.title}`}
                             >
-                              {dateTimeLabel(item.updated * 1000)}
-                            </time>
-                          </>
-                        )}
-                    </p>
-                  </div>
-                  <WorkStatus state={item.state} />
-                  {item.approval && (
-                    <Button
-                      size="sm"
-                      onClick={item.open}
-                      aria-label={`Review request in ${item.title}`}
-                    >
-                      Review request
-                    </Button>
-                  )}
-                  {(item.stop || item.dismiss) && (
-                    <WorkspaceMenu label={`Actions for ${item.title}`}>
-                      <ActivityMenuItems
-                        item={item}
-                        stopping={stopping === item.id}
-                        onStop={stopTurn}
-                        onDismiss={dismissJob}
-                      />
-                    </WorkspaceMenu>
-                  )}
-                </div>
-                {item.reason &&
-                  workStatus(item.state).group === "attention" && (
-                    <p className="mt-2 text-ui-label text-ink-muted">
-                      {item.reason}
-                    </p>
-                  )}
-                {(item.details ||
-                  (item.reason &&
-                    workStatus(item.state).group !== "attention")) && (
-                  <details className="mt-2 text-ui-meta text-ink-muted">
-                    <summary className="cursor-pointer text-ui-label">
-                      Details
-                    </summary>
-                    {item.details}
-                    {item.reason &&
-                      workStatus(item.state).group !== "attention" && (
-                        <p>{item.reason}</p>
-                      )}
-                  </details>
-                )}
-              </article>
-            ))}
+                              Open request
+                            </Button>
+                          )}
+                          {(item.stop || item.dismiss) && (
+                            <WorkspaceMenu label={`Actions for ${item.title}`}>
+                              <ActivityMenuItems
+                                item={item}
+                                stopping={stopping === item.id}
+                                onStop={stopTurn}
+                                onDismiss={dismissJob}
+                              />
+                            </WorkspaceMenu>
+                          )}
+                        </>
+                      )
+                    }
+                  >
+                    {(item.details || (item.reason && !urgent)) && (
+                      <Fold variant="quiet" title="Details">
+                        {item.details}
+                        {!urgent && item.reason && <p>{item.reason}</p>}
+                      </Fold>
+                    )}
+                  </ListRow>
+                </article>
+              );
+            })}
           </section>
         );
       })}
@@ -523,6 +482,6 @@ export default function ResearchActivity({
           />
         )}
       </ContextMenu>
-    </aside>
+    </main>
   );
 }

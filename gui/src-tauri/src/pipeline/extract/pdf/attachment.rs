@@ -150,7 +150,7 @@ impl Attachment {
         format!(
             "This PDF ({} pages, {} MB) cannot be split into page ranges, and it is over \
              the direct-API attachment limits for LLM extraction ({}). \
-             Use a CLI provider, or PaddleOCR-VL / pdftotext extraction instead.",
+             Use a CLI provider, or choose Full Parser or Text layer to read the PDF.",
             self.pages,
             self.bytes / 1024 / 1024,
             self.limits.describe()
@@ -165,7 +165,7 @@ impl Attachment {
         };
         format!(
             "{pages} {:.1} MB as an excerpt, over the {} MB direct-API attachment limit for \
-             LLM extraction. Use a CLI provider, or PaddleOCR-VL / pdftotext extraction instead.",
+             LLM extraction. Use a CLI provider, or choose Full Parser or Text layer to read the PDF.",
             bytes as f64 / (1024.0 * 1024.0),
             self.limits.bytes / 1024 / 1024
         )

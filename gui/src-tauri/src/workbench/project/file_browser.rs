@@ -276,7 +276,7 @@ pub fn external_target(store: &Store, request: &FileReadRequest) -> WorkbenchRes
         // system opens an immutable snapshot instead of the live file.
         if stat.size > MAX_FILE {
             return Err(WorkbenchError::invalid(
-                "This file is too large to open from a task copy. Reveal it in its folder to open it yourself.",
+                "This file is too large to open from an edit’s copy. Reveal it in its folder to open it yourself.",
             ));
         }
         let snapshot = super::file_workspace::snapshot_for_opening(store, &folder, &request.path)?;

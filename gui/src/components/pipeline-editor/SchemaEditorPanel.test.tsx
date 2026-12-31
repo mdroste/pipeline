@@ -72,7 +72,7 @@ describe("SchemaEditorPanel", () => {
     );
   });
 
-  it("shows a check's result as read-only", () => {
+  it("shows a check’s result as read-only", () => {
     panel(
       step({
         kind: "analyzer",
@@ -249,7 +249,7 @@ describe("SchemaEditorPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("explains the published findings contract's keywords", async () => {
+  it("explains the published findings contract’s keywords", async () => {
     panel(step({ output_schema: schemaDialect.reference.schema }));
     await screen.findByText("Structure");
     expect(

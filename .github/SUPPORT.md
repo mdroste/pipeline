@@ -37,7 +37,7 @@ Only the latest stable release gets security and maintenance fixes.
 | Claude subscription access fails | Run `claude auth login` and choose a Claude subscription account. See [Models](../docs/connections.md) |
 | An API or local conversation cannot use tools or images | Check that the selected model supports function calling and images. See [API conversations](../docs/connections.md#api-conversations) |
 | Commands are unavailable in an API or local conversation | On macOS or Linux, open **Assistant settings → Manage agent profiles… → Access & inheritance**. Setup starts there and shows its progress, with a retry button if it fails. See [setup requirements](../docs/connections.md#api-conversations) |
-| A PDF review fails during extraction | Read the error and check the parser in **Settings → Reviews**. See [PDF extraction](../docs/reviews.md#pdf-extraction) |
+| A PDF review fails during extraction | Read the error and check the parser in **Settings → Reviews**. See [PDF reading](../docs/reviews.md#pdf-reading) |
 | A review stops early | See [When a review can't finish](../docs/reviews.md#when-a-review-cant-finish) |
 | Research is missing after changing the data folder | Choose the previous folder and restart. Changing folders doesn't move data |
 | A scheduled automation didn't run | Keep Pipeline running and the computer awake. See [Automations](../docs/automations.md) |

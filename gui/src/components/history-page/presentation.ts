@@ -1,5 +1,6 @@
 import { providerFamilies } from "../../lib/connections";
 import { fmtTokens } from "../../lib/consolePresentation";
+import { plural } from "../../lib/format";
 import type { RunSummary } from "../../lib/reviewTypes";
 
 export function hasReportedUsage(run: RunSummary): boolean {
@@ -16,7 +17,7 @@ export function usageSummary(run: RunSummary): string {
   if (hasReportedUsage(run))
     return `${fmtTokens(run.input_tokens)} in · ${fmtTokens(run.output_tokens)} out`;
   const calls = run.model_round_trips ?? 0;
-  return calls > 0 ? `${calls} model ${calls === 1 ? "call" : "calls"}` : "—";
+  return calls > 0 ? plural(calls, "model call") : "—";
 }
 
 const MODEL_FAMILIES = new Map<string, string>(

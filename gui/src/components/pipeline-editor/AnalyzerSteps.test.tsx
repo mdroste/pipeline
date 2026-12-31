@@ -19,7 +19,7 @@ const referenceCheck: AnalyzerInfo = {
   description: "Checks each reference against Crossref.",
   reads: ["Extracted document"],
   networkServices: ["Crossref"],
-  networkPayload: "Each reference's text as written in the bibliography.",
+  networkPayload: "Each reference’s text as written in the bibliography.",
 };
 const packageCheck: AnalyzerInfo = {
   id: "replication_static",
@@ -174,7 +174,7 @@ describe("Pipeline checks in the designer", () => {
         onOutputRoleChange={vi.fn()}
       />,
     );
-    const timing = screen.getByRole("combobox", { name: "When it runs" });
+    const timing = screen.getByRole("combobox", { name: "Runs" });
     expect(selectValue(timing)).toBe(step.phase);
     await chooseOption(user, timing, "After earlier steps, on its own");
     expect(onPhaseChange).toHaveBeenCalledWith("refs", "sequential");
@@ -219,7 +219,7 @@ describe("Pipeline checks in the run preview", () => {
               analyzer: "Reference check",
               reads: ["Extracted document"],
               networkServices: ["Crossref"],
-              networkPayload: "Each reference's text.",
+              networkPayload: "Each reference’s text.",
             },
           ],
         }}

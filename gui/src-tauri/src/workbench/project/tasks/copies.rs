@@ -1,15 +1,17 @@
 //! Create, inspect, and retire an isolated project copy.
 
 use super::{
-    application::{changed, ensure_no_application},
+    application::{another_folder, changed, ensure_no_application, WAITING},
     refresh::Contents,
     Author, Checkpoint, LeftOut, ResearchTask,
 };
 use crate::workbench::project::{
     blob_on, capture_inventory_at, decode, err, files,
     git_process::{capture_git, git_path, GitLimits},
-    hash, home_record, id, ignored, lock_waiting, now, put, record, root, version_control,
-    FileEntry, ProjectHomeSettings, ProjectRecord, MAX_CAPTURE, MAX_FILES, SCRATCH,
+    hash, home_record, id, ignored, lock_waiting, now, put, record,
+    records::put_checked,
+    root, version_control, FileEntry, ProjectHomeSettings, ProjectRecord, MAX_CAPTURE, MAX_FILES,
+    SCRATCH,
 };
 use crate::workbench::{
     research,
@@ -191,21 +193,20 @@ pub(super) fn validated_task_root(
     checkpoint: &Checkpoint,
 ) -> WorkbenchResult<PathBuf> {
     let current = root(store, ws)?;
-    if store::root_identity(&current)? != checkpoint.root_identity {
-        return Err(WorkbenchError::conflict(
-            "The project root changed; restore/remap task files explicitly before continuing",
-        ));
+    if !store.is_folder(ws, &checkpoint.root_identity, &current)? {
+        return Err(another_folder(WAITING));
     }
     let private = super::super::connections::private_copy_parent(store, ws).join(checkpoint_id);
     // Older copies remain readable at their original location; new copies are private.
-    let expected = if Path::new(&checkpoint.task_root) == private {
-        private
+    let (holder, expected) = if Path::new(&checkpoint.task_root) == private {
+        (store.root_path(), private)
     } else {
-        current.join(SCRATCH).join(checkpoint_id)
+        let older = current.join(SCRATCH).join(checkpoint_id);
+        (current.as_path(), older)
     };
     let unavailable = || {
         WorkbenchError::conflict(
-            "Task copy is missing, relocated, or replaced; its saved snapshots remain available",
+            "The edit’s copy is missing, moved, or replaced. Its saved snapshots remain available.",
         )
     };
     let metadata = match fs::symlink_metadata(&expected) {
@@ -214,7 +215,7 @@ pub(super) fn validated_task_root(
     };
     if expected != Path::new(&checkpoint.task_root)
         || metadata.file_type().is_symlink()
-        || store::root_identity(&expected)? != checkpoint.task_root_identity
+        || !store::is_copy(holder, &checkpoint.task_root_identity, &expected)?
     {
         return Err(unavailable());
     }
@@ -288,7 +289,7 @@ fn make_copy(
     }
     let source = root(store, ws)?;
     if store.root_path().starts_with(&source) {
-        return Err(WorkbenchError::invalid("Move Pipeline's private data folder outside this project before creating isolated task copies"));
+        return Err(WorkbenchError::invalid("Move Pipeline's private data folder outside this project before starting an assistant edit."));
     }
     let reader = files::SafeRoot::open(&source)?;
     let mut base = BTreeMap::new();
@@ -459,7 +460,7 @@ fn make_copy(
         .transpose()?;
     let specification = json!({"taskId":task_id,"expectedOutputs":task.expected_outputs,"expectedChecks":task.expected_checks,"selection":selection});
     let instruction=format!("{}\nTask specification and selected source material: {}\nAccepted manuscript: {}\nAccepted baseline: {}\nOnly this task copy is writable. Review/accept its captured changes through Pipeline; do not alter the source checkout or Git metadata.",task.objective,specification,settings.manuscript_revision_id.as_deref().unwrap_or("none"),settings.baseline_execution_id.as_deref().unwrap_or("none"));
-    let saved=put(store,ws,&checkpoint_id,"checkpoint",0,&Checkpoint{copy_discarded:false,origin:Some(task.origin.unwrap_or(Author::Assistant)),task_id:task_id.into(),backend:backend.into(),root_identity:store::root_identity(&source)?,task_root:task_root.to_string_lossy().into_owned(),task_root_identity:store::root_identity(&task_root)?,base,proposed:BTreeMap::new(),state:"isolated".into(),instruction,git:git_state,limitations:vec!["Only selected regular files were captured. Excluded or large datasets are not implicitly readable in the task.".into(),"Checks are valid only for their recorded input identities; partial acceptance needs fresh checks.".into()],left_out:left_out.unwrap_or_default(),newer_in_folder:Vec::new(),checked_execution_ids:Vec::new(),captured_at:now()})?;
+    let saved=put(store,ws,&checkpoint_id,"checkpoint",0,&Checkpoint{copy_discarded:false,origin:Some(task.origin.unwrap_or(Author::Assistant)),task_id:task_id.into(),backend:backend.into(),root_identity:store.folder_identity(&store.workspace(ws)?,&source)?,task_root:task_root.to_string_lossy().into_owned(),task_root_identity:store::root_identity(&task_root)?,base,proposed:BTreeMap::new(),state:"isolated".into(),instruction,git:git_state,limitations:vec!["Only selected regular files were captured. Excluded or large datasets are not implicitly readable in the task.".into(),"Checks are valid only for their recorded input identities; partial acceptance needs fresh checks.".into()],left_out:left_out.unwrap_or_default(),newer_in_folder:Vec::new(),checked_execution_ids:Vec::new(),captured_at:now()})?;
     copy.saved = true;
     Ok(saved)
 }
@@ -472,7 +473,7 @@ pub(in crate::workbench::project) fn capture_changes(
     let mut c: Checkpoint = decode(&r)?;
     if !["isolated", "review"].contains(&c.state.as_str()) {
         return Err(WorkbenchError::invalid(
-            "This checkpoint is already accepted or rejected; create another task copy",
+            "This edit is already accepted or discarded. Start another edit.",
         ));
     }
     let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
@@ -539,6 +540,9 @@ pub(in crate::workbench::project) fn reject(
     checkpoint_id: &str,
 ) -> WorkbenchResult<ProjectRecord> {
     ensure_no_application(store, ws, checkpoint_id)?;
+    // An update of the copy that can't be finished would keep the edit open and
+    // stop every backup. Discarding the edit is the way out, so it goes with it.
+    let unfinished = super::resume_update(store, ws, checkpoint_id).is_err();
     let r = record(store, ws, checkpoint_id, "checkpoint")?;
     let mut c: Checkpoint = decode(&r)?;
     if !["isolated", "review"].contains(&c.state.as_str()) {
@@ -547,8 +551,26 @@ pub(in crate::workbench::project) fn reject(
         ));
     }
     research::jobs::ensure_copy_free(ws, Path::new(&c.task_root))?;
+    if unfinished {
+        super::update::put_back(store, ws, checkpoint_id, &c);
+    }
     c.state = "rejected".into();
-    let saved = put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
+    let saved = put_checked(
+        store,
+        ws,
+        checkpoint_id,
+        "checkpoint",
+        r.revision,
+        &c,
+        |tx| {
+            tx.execute(
+                "DELETE FROM project_copy_updates WHERE checkpoint_id=?1 AND workspace_id=?2",
+                params![checkpoint_id, ws],
+            )
+            .map_err(err)?;
+            Ok(())
+        },
+    )?;
     super::settle_automatic_task(store, ws, &c);
     Ok(saved)
 }
@@ -564,7 +586,7 @@ pub fn task_session(
     task_root_path(store, ws, checkpoint_id, &c)?;
     if !["isolated", "review"].contains(&c.state.as_str()) {
         return Err(WorkbenchError::invalid(
-            "This task copy is no longer editable",
+            "This edit’s copy can no longer be changed.",
         ));
     }
     // A conversation belongs to the project, whichever folder it works in.

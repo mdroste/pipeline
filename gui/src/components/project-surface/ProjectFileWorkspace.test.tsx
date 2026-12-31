@@ -53,7 +53,7 @@ it("keeps the editor mounted through configuration, execution, and closing outpu
   fireEvent.change(editor, { target: { value: "unsaved draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Configure" }));
   expect(
-    screen.getByRole("dialog", { name: "Run configuration · analysis.py" }),
+    screen.getByRole("dialog", { name: "Run settings · analysis.py" }),
   ).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "Start configured run" }),

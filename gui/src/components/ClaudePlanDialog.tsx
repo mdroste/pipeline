@@ -1,33 +1,13 @@
-import { useState } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { CLAUDE_PLAN_RULES_URL } from "../lib/claudePlanNotice";
-import { Button, Dialog } from "../ui";
+import { Button, Dialog, ExternalLink, Notice } from "../ui";
 
 /**
  * A text link to Anthropic's page on running Claude Code in other products. It
  * takes the size and color of the text around it.
  */
-export function ClaudePlanRulesLink({
-  className = "",
-}: {
-  className?: string;
-}) {
-  const [failed, setFailed] = useState(false);
-  return failed ? (
-    <span className={className}>
-      {CLAUDE_PLAN_RULES_URL.replace("https://", "")}
-    </span>
-  ) : (
-    <a
-      href={CLAUDE_PLAN_RULES_URL}
-      onClick={(event) => {
-        event.preventDefault();
-        void openUrl(CLAUDE_PLAN_RULES_URL).catch(() => setFailed(true));
-      }}
-      className={`cursor-pointer underline underline-offset-2 hover:text-ink ${className}`}
-    >
-      Anthropic’s rules
-    </a>
+export function ClaudePlanRulesLink() {
+  return (
+    <ExternalLink url={CLAUDE_PLAN_RULES_URL}>Anthropic’s rules</ExternalLink>
   );
 }
 
@@ -60,7 +40,9 @@ export default function ClaudePlanDialog({
       bodyClassName="space-y-3"
       footer={
         <>
-          <ClaudePlanRulesLink className="mr-auto text-ui-label text-ink-muted" />
+          <span className="mr-auto text-ui-label text-ink-muted">
+            <ClaudePlanRulesLink />
+          </span>
           <Button data-autofocus disabled={pending} onClick={onClose}>
             Not now
           </Button>
@@ -80,9 +62,9 @@ export default function ClaudePlanDialog({
         of this applies to an Anthropic API key.
       </p>
       {error && (
-        <p role="alert" className="text-ui-label text-danger">
-          Couldn’t save your answer: {error}
-        </p>
+        <Notice variant="inline" tone="error" role="alert">
+          Couldn’t save your answer. {error}
+        </Notice>
       )}
     </Dialog>
   );

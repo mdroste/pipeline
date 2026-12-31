@@ -359,7 +359,7 @@ fn may_write(
 ) -> WorkbenchResult<()> {
     if turn.mode != "edit" {
         return Err(WorkbenchError::invalid(
-            "File editing needs Allow edits, under Assistants in Project settings or Access mode in Assistant settings",
+            "To edit files, set File changes allowed to Yes under Assistants in Project settings or in Assistant settings",
         ));
     }
     if let Some(other) = elsewhere {

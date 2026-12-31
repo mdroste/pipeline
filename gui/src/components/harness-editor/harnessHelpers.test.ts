@@ -15,6 +15,7 @@ import {
   instructionSections,
   lintHarnessInstructions,
   moduleBundles,
+  inheritedValue,
   scopeValue,
   toggleModule,
   winningScope,
@@ -144,7 +145,7 @@ describe("summaries", () => {
         }),
         CATALOG,
       ),
-    ).toBe("Adds paper context and notes & sources.");
+    ).toBe("Adds paper context, notes and sources.");
     expect(
       describeModules(
         [
@@ -156,7 +157,7 @@ describe("summaries", () => {
         CATALOG,
         "",
       ),
-    ).toBe("Adds notes & sources and local analysis. No preset instructions.");
+    ).toBe("Adds notes and sources, local analysis. No preset instructions.");
   });
 
   it("summarizes access and module counts compactly", () => {
@@ -166,11 +167,9 @@ describe("summaries", () => {
       contextBudgetBytes: 262144,
     });
     expect(compactAccessSummary(value)).toBe(
-      "Allow edits · command network · 256 KiB",
+      "File changes allowed · internet access for commands · 256 KiB",
     );
-    expect(compactModuleSummary(value)).toBe(
-      "1 of 2 modules active · workbench-inspect",
-    );
+    expect(compactModuleSummary(value)).toBe("1 of 2 tool groups on");
     expect(
       compactModuleSummary(
         effective({
@@ -179,7 +178,7 @@ describe("summaries", () => {
           unavailableModules: [],
         }),
       ),
-    ).toBe("no modules · workbench-inspect");
+    ).toBe("No tool groups");
   });
 });
 
@@ -208,6 +207,10 @@ describe("access inheritance", () => {
     expect(scopeValue("commandNetwork", "global", bodies)).toBeUndefined();
     expect(scopeValue("mode", "workspace", bodies)).toBeUndefined();
     expect(scopeValue("contextBudgetBytes", "builtIn", bodies)).toBe(65536);
+    // An empty cell follows the nearest scope before it that sets a value.
+    expect(inheritedValue("mode", "conversation", bodies)).toBe("edit");
+    expect(inheritedValue("mode", "global", bodies)).toBe("inspect");
+    expect(inheritedValue("commandNetwork", "workspace", bodies)).toBe(false);
   });
 });
 
@@ -221,9 +224,9 @@ describe("instructions", () => {
     ).toEqual(["warning"]);
     expect(
       lintHarnessInstructions("Use {step:consolidate} here")[0].message,
-    ).toMatch(/not expanded/);
+    ).toMatch(/only work in review workflows/);
     expect(lintHarnessInstructions("a".repeat(40 * 1024))[0].message).toMatch(
-      /Long instructions/,
+      /These instructions are long/,
     );
     expect(lintHarnessInstructions("a".repeat(257 * 1024))[0].level).toBe(
       "error",
@@ -232,7 +235,7 @@ describe("instructions", () => {
 
   it("falls back to one band when the backend reports no sections", () => {
     expect(instructionSections(effective({}))).toEqual([
-      { id: "all", label: "Developer instructions", text: "all" },
+      { id: "all", label: "Instructions", text: "all" },
     ]);
     const sections = [{ id: "preamble", label: "Preamble", text: "p" }];
     expect(

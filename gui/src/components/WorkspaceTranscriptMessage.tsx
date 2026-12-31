@@ -1,4 +1,11 @@
-import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
@@ -201,14 +208,16 @@ const TranscriptMessage = memo(function TranscriptMessage({
   const user = role === "You";
   const richText = useRichTextMenu();
   const remembers = Boolean(workspaceId && conversationId) && !user;
-  // Rises each time the message menu asks for Remember this decision.
+  // Rises each time a menu asks for Remember this decision.
   const [rememberRequest, setRememberRequest] = useState(0);
+  const remember = remembers
+    ? () => setRememberRequest((count) => count + 1)
+    : undefined;
+  const more = useRef<HTMLButtonElement>(null);
   const target: MessageMenuTarget = {
     kind: "message",
     text,
-    remember: remembers
-      ? () => setRememberRequest((count) => count + 1)
-      : undefined,
+    remember,
     secondOpinion: onSecondOpinion ? () => onSecondOpinion(id) : undefined,
   };
   return (
@@ -247,15 +256,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
       {richText.menu}
       <WorkspaceMessageActions
         text={text}
-        label={user ? "prompt" : "response"}
+        kind={user ? "message" : "answer"}
         onQuote={onQuote}
-        remember={
+        onRemember={remember}
+        moreRef={more}
+        form={
           remembers && (
             <RememberDecision
               workspaceId={workspaceId!}
               conversationTitle={conversationTitle}
               text={text}
               openRequest={rememberRequest}
+              returnFocusRef={more}
             />
           )
         }

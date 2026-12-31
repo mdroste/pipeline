@@ -1,16 +1,19 @@
 import { useMemo, useRef, useState } from "react";
 import type useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import { documentTypes } from "../../lib/documentTypes";
+import { plural } from "../../lib/format";
 import { outputPathKey } from "../../lib/outputLockFiles";
 import type { OutputCandidate } from "../../lib/projectRoots";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
 import Dialog from "../../ui/Dialog";
+import EmptyState from "../../ui/EmptyState";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
 import TextField from "../../ui/TextField";
+import Tooltip from "../../ui/Tooltip";
 
 export type BulkLockRow = Pick<
   OutputCandidate,
@@ -61,13 +64,13 @@ export default function BulkOutputLocks({
         const paths = row.pdf ? [row.path, row.pdf] : [row.path];
         const files = paths.map((path) => {
           const { direct, folder } = locks.protection(path);
-          return { path, rule: folder ?? direct };
+          return { path, folder, locked: Boolean(folder ?? direct) };
         });
         return {
           row,
           id: row.documentId ?? row.path,
           files,
-          eligible: files.some((file) => !file.rule),
+          eligible: files.some((file) => !file.locked),
           search: [row.title, ...paths].join("\n").toLowerCase(),
         };
       }),
@@ -91,7 +94,7 @@ export default function BulkOutputLocks({
     for (const file of o.files) {
       const key = outputPathKey(file.path);
       paths.set(key, file.path);
-      if (!file.rule) newLocks.add(key);
+      if (!file.locked) newLocks.add(key);
     }
   }
   function toggle(keys: string[], checked: boolean) {
@@ -127,7 +130,7 @@ export default function BulkOutputLocks({
         <TextField
           type="search"
           data-autofocus
-          label="Search outputs by title or path"
+          label="Search documents by title or path"
           hideLabel
           placeholder="Search titles or paths"
           className="min-w-32 flex-1"
@@ -139,7 +142,7 @@ export default function BulkOutputLocks({
           }}
         />
         <Select
-          label="Filter by output type"
+          label="Filter by document type"
           value={type}
           disabled={saving}
           onChange={(value) => {
@@ -156,7 +159,7 @@ export default function BulkOutputLocks({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Checkbox
-          label={"Select all matching outputs (" + available.length + ")"}
+          label={"Select all matching documents (" + available.length + ")"}
           checked={all}
           indeterminate={!all && matchingChosen > 0}
           disabled={blocked || !available.length}
@@ -188,7 +191,7 @@ export default function BulkOutputLocks({
         </fieldset>
       )}
       {!locks.paths && !locks.error && (
-        <Spinner inline label="Reading file locks…" />
+        <Spinner inline label="Loading locks…" />
       )}
       {(error || locks.error) && (
         <Notice
@@ -203,8 +206,8 @@ export default function BulkOutputLocks({
           }
         >
           {error
-            ? "Couldn't lock the files. " + error
-            : "Couldn't read the file locks. " + locks.error}
+            ? "Couldn’t lock the files. " + error
+            : "Couldn’t load the locks. " + locks.error}
         </Notice>
       )}
     </div>
@@ -214,12 +217,7 @@ export default function BulkOutputLocks({
     <Dialog
       open
       size="lg"
-      title="Lock multiple outputs"
-      description={
-        documentFilters
-          ? "Choose the working files in Documents to protect from assistant edits."
-          : "Choose the working files to protect from assistant edits. Your import choices stay as selected."
-      }
+      title="Lock several documents"
       onClose={onClose}
       dismissible={!saving}
       toolbar={toolbar}
@@ -239,7 +237,7 @@ export default function BulkOutputLocks({
             disabled={blocked || !newLocks.size}
             onClick={() => void apply()}
           >
-            Lock {newLocks.size} {newLocks.size === 1 ? "file" : "files"}
+            Lock {plural(newLocks.size, "file")}
           </Button>
         </>
       }
@@ -266,7 +264,7 @@ export default function BulkOutputLocks({
               )}
             </span>
           }
-          description={files.map(({ path, rule }, index) => (
+          description={files.map(({ path, folder, locked }, index) => (
             <span className="block break-all" key={path}>
               {index === 1
                 ? "Compiled PDF · "
@@ -276,17 +274,19 @@ export default function BulkOutputLocks({
                     : "Source only · "
                   : ""}
               {path}
-              {rule && <span title={"Protected by " + rule}> · Locked</span>}
+              {locked && (
+                <Tooltip label={folder && "Locked by folder " + folder}>
+                  <span> · Locked</span>
+                </Tooltip>
+              )}
             </span>
           ))}
         />
       ))}
-      {!matches.length && (
-        <p className="py-3 text-ui-label text-ink-muted">No matches.</p>
-      )}
+      {!matches.length && <EmptyState compact title="No matches." />}
       {matches.length > limit && (
         <Button className="my-2" onClick={() => setLimit((n) => n + 100)}>
-          Show more outputs
+          Show more
         </Button>
       )}
     </Dialog>

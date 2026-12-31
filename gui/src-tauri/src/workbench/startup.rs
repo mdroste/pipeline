@@ -10,7 +10,7 @@ pub fn start() {
     }
     tauri::async_runtime::spawn(async move {
         // Jobs an ended launch left behind must not read as running in Activity,
-        // or hold up cleanup, until someone opens Local jobs. Those of another
+        // or hold up cleanup, until someone opens Jobs. Those of another
         // open Pipeline are left alone.
         if let Err(e) = run_store(|s| research::jobs::reconcile_abandoned(&s)).await {
             eprintln!("Interrupted jobs could not be marked: {}", e.message);

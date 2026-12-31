@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { NumberField } from "./NumberField";
+import NumberField from "../../ui/NumberField";
 import { Timing } from "./Timing";
 import type { Trigger } from "../../lib/taskTypes";
 
@@ -74,4 +74,25 @@ it("lets the interval be retyped instead of snapping a cleared field to 1", () =
     screen.getByRole("combobox", { name: "Interval unit" }),
   ).toHaveAttribute("data-value", "3600");
   expect(onChange).toHaveBeenCalledWith({ ...trigger, seconds: 54000 });
+});
+
+it("rounds to its step when it has one", () => {
+  const onChange = vi.fn();
+  render(
+    <NumberField
+      aria-label="Hours"
+      min={0.1}
+      max={168}
+      step={0.1}
+      value={6}
+      onChange={onChange}
+    />,
+  );
+  const input = screen.getByRole("spinbutton", { name: "Hours" });
+  fireEvent.change(input, { target: { value: "0.32" } });
+  fireEvent.blur(input);
+  expect(onChange).toHaveBeenLastCalledWith(0.3);
+  fireEvent.change(input, { target: { value: "0.01" } });
+  fireEvent.blur(input);
+  expect(onChange).toHaveBeenLastCalledWith(0.1);
 });

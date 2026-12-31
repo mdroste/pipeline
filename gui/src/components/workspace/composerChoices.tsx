@@ -18,7 +18,7 @@ export function BusyNote() {
       role="note"
       className="border-b border-line px-3 py-2 text-ui-meta text-ink-muted"
     >
-      Wait for the response to finish before changing these settings.
+      Wait for the answer to finish before changing these settings.
     </p>
   );
 }
@@ -107,7 +107,7 @@ export function ComposerChip({
           fixed ? " workspace-composer-chip--fixed" : ""
         }`}
       >
-        {warning && <Icon name="warning" className="h-4 w-4 shrink-0" />}
+        {warning && <Icon size="md" name="warning" className="shrink-0" />}
         <span className="workspace-chip-text">
           {compact && compact !== text ? (
             <>
@@ -120,8 +120,9 @@ export function ComposerChip({
         </span>
         {access && <span className="workspace-chip-access">{access}</span>}
         <Icon
+          size="sm"
           name="chevron-down"
-          className="workspace-chip-chevron h-3.5 w-3.5 shrink-0"
+          className="workspace-chip-chevron shrink-0"
         />
       </button>
     </Tooltip>
@@ -196,9 +197,7 @@ export function ChoicePanel<T extends string = string>({
               )}
             </span>
             <span className="w-4 shrink-0">
-              {option.value === value && (
-                <Icon name="check" className="h-4 w-4" />
-              )}
+              {option.value === value && <Icon size="md" name="check" />}
             </span>
           </div>
         ))}

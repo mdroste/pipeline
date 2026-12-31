@@ -33,10 +33,9 @@ it("stops saying it is opening after a failed read, and can try again", async ()
     />,
   );
   expect(
-    await screen.findByRole("heading", {
-      name: "Couldn't open this item",
-    }),
+    await screen.findByText("Couldn’t open this source."),
   ).toBeInTheDocument();
+  expect(screen.queryByText("Opening source…")).toBeNull();
   expect(onError).toHaveBeenCalledWith("Source is unavailable");
 
   read.mockResolvedValue({ title: "Card (1994)", text: "Body" });

@@ -45,7 +45,9 @@ impl Resource {
             Self::Source => {
                 ext_eq(path, "tex")
                     || path.extension().is_none()
-                    || (Path::new(target).extension() == path.extension()
+                    // A macro can stand for the whole name, extension and all.
+                    || ((Path::new(target).extension() == path.extension()
+                        || target.contains('\\'))
                         && !ext_eq(path, "bib")
                         && !ext_eq(path, "bbl"))
             }

@@ -10,7 +10,7 @@
 //! An ephemeral thread (a fork of shared material, see `shared.rs`) isn't on
 //! disk. It is closed rather than deleted, and only its status can be read.
 
-use super::connection::Connection;
+use super::connection::{Connection, ThreadHold};
 use super::rounds::Rounds;
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::pipeline::correction::CorrectionSlot;
@@ -46,10 +46,11 @@ pub(super) struct KeepOpen {
     pub spent: crate::models::CallUsage,
 }
 
-/// A finished thread waiting for its answer to be accepted or corrected.
-/// Dropping it deletes the thread.
+/// A finished thread waiting for its answer to be accepted or corrected, or
+/// for other calls to start from what it loaded. Dropping it deletes the
+/// thread. If its connection has closed, the next startup does.
 pub struct KeptThread {
-    connection: Arc<Connection>,
+    hold: ThreadHold,
     /// Taken once another attempt owns the thread or it has been deleted.
     thread: Option<String>,
     /// The settled receipt of the turn that finished last.
@@ -67,7 +68,7 @@ impl KeptThread {
     /// fixed when the thread started must still be what the attempt asks for.
     pub(super) fn fits(&self, connection: &Arc<Connection>, contract: &Value) -> bool {
         self.thread.is_some()
-            && Arc::ptr_eq(&self.connection, connection)
+            && self.hold.is_on(connection)
             && !connection.native.client.is_closed()
             && self.contract == *contract
             && !self.copies_miss()
@@ -120,8 +121,11 @@ impl KeptThread {
     }
 
     pub(crate) async fn delete(mut self) {
-        if let Some(thread) = self.thread.take() {
-            forget_settled_thread(&self.connection, &thread, &self.path, &mut self.record).await;
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        if let Some(connection) = self.hold.open() {
+            forget_settled_thread(&connection, &thread, &self.path, &mut self.record).await;
         }
     }
 }
@@ -135,11 +139,13 @@ impl Drop for KeptThread {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let connection = self.connection.clone();
+        let hold = self.hold.clone();
         let path = std::mem::take(&mut self.path);
         let mut record = self.record.take();
         runtime.spawn(async move {
-            forget_settled_thread(&connection, &thread, &path, &mut record).await;
+            if let Some(connection) = hold.open() {
+                forget_settled_thread(&connection, &thread, &path, &mut record).await;
+            }
         });
     }
 }
@@ -191,7 +197,7 @@ impl Attempt {
         let mut spent = keep.spent;
         spent.add_usage(usage.unwrap_or_default());
         keep.slot.put(KeptThread {
-            connection: self.connection.clone(),
+            hold: ThreadHold::on(&self.connection),
             thread: self.thread.take(),
             path: self.path.clone(),
             record: self.record.clone(),

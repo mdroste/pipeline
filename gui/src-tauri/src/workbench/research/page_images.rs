@@ -63,7 +63,7 @@ fn render_page_image(
     let (content_hash, pdf_reference): (String, String) = connection.query_row("SELECT pr.content_hash, a.storage_reference FROM paper_revisions pr JOIN papers p ON p.id=pr.paper_id JOIN artifacts a ON a.workspace_id=p.workspace_id AND a.content_hash=pr.content_hash AND a.media_kind='pdf' WHERE pr.id=?1 AND p.workspace_id=?2 AND pr.input_kind='pdf'", params![revision_id, workspace_id], |row| Ok((row.get(0)?,row.get(1)?))).optional().map_err(|error| WorkbenchError::storage("Failed to resolve PDF revision page", error))?.ok_or_else(|| WorkbenchError::invalid("The requested revision is not an immutable PDF in this workspace"))?;
     drop(connection);
     crate::workbench::store::require_available("This PDF", &pdf_reference)?;
-    let rendered = tempfile::tempdir()
+    let rendered = crate::private_temp::dir("pipeline-page-")
         .map_err(|error| WorkbenchError::storage("Failed to stage PDF page render", error))?;
     let preview = crate::pipeline::extract::render_pdf_page_span(
         Path::new(&pdf_reference),

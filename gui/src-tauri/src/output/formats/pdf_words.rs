@@ -183,9 +183,7 @@ pub fn pdftotext_bbox_layout(pdf: &[u8]) -> Result<Vec<PageWords>, String> {
     let program = crate::env::resolve_command("pdftotext").ok_or(
         "Pipeline's PDF text tool (pdftotext) is unavailable, so it cannot find quotations in the PDF",
     )?;
-    let staging = tempfile::Builder::new()
-        .prefix("pipeline_pdf_annotate_")
-        .tempdir()
+    let staging = crate::private_temp::dir("pipeline_pdf_annotate_")
         .map_err(|error| format!("Could not create a private working folder: {error}"))?;
     let input = staging.path().join("reviewed.pdf");
     std::fs::write(&input, pdf)

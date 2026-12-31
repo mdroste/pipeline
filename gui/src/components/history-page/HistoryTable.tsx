@@ -5,6 +5,7 @@
 import { Fragment, useState, type FormEvent, type MouseEvent } from "react";
 import { Button, Checkbox, Tag, TextField, Tooltip } from "../../ui";
 import WorkStatus from "../../ui/WorkStatus";
+import { plural } from "../../lib/format";
 import { listedRunStatus } from "../../lib/reportPresentation";
 import { formatRunDuration } from "../../lib/runProvenance";
 import { dateTimeLabel, relativeTime } from "../../lib/time";
@@ -70,7 +71,7 @@ function EditRow({
     <tr>
       <td colSpan={columns}>
         <form
-          aria-label={`Rename and tag ${runName(run)}`}
+          aria-label={`Details of ${runName(run)}`}
           onSubmit={submit}
           onKeyDown={(event) => {
             if (event.key === "Escape") onCancel();
@@ -123,7 +124,7 @@ export default function HistoryTable({
 }: Props) {
   const columns = 6 + (compareMode ? 1 : 0) + (showUsage ? 1 : 0);
   return (
-    <table className="review-history-table">
+    <table className="ui-table ui-table--rows review-history-table">
       <thead>
         <tr>
           {compareMode && (
@@ -227,15 +228,17 @@ export default function HistoryTable({
                     {failed > 0 &&
                       historyStatusTab(r.status) === "attention" && (
                         <span className="text-ui-meta text-ink-muted">
-                          {failed} {failed === 1 ? "step" : "steps"} failed
+                          {plural(failed, "step")} failed
                         </span>
                       )}
                   </div>
                 </td>
                 <td className="review-history-muted whitespace-nowrap">
-                  <time dateTime={r.created} title={dateTimeLabel(r.created)}>
-                    {relativeTime(r.created) || r.created}
-                  </time>
+                  <Tooltip label={dateTimeLabel(r.created)}>
+                    <time dateTime={r.created}>
+                      {relativeTime(r.created) || r.created}
+                    </time>
+                  </Tooltip>
                 </td>
                 <td className="num review-history-duration review-history-muted">
                   {formatRunDuration(r.duration_secs)}

@@ -94,6 +94,33 @@ it.each([
   },
 );
 
+it("keeps only the words typed after a capture that was being saved", async () => {
+  let finish!: () => void;
+  invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ id: "saved" });
+      }),
+  );
+  const user = userEvent.setup();
+  render(<Capture {...props("capture", [projects[0]])} />);
+  const editor = screen.getByRole("textbox", { name: "Capture" });
+  const add = screen.getByRole("button", { name: "Add" });
+  await user.type(editor, "Check clustering");
+  await user.click(add);
+  await user.type(editor, "{Enter}Email editor");
+  await act(async () => finish());
+  expect(editor).toHaveValue("Email editor");
+  expect(screen.getByText(`Added to ${projects[0].name}`)).toBeVisible();
+
+  invoke.mockResolvedValueOnce({ id: "second" });
+  await user.click(add);
+  expect(invoke).toHaveBeenLastCalledWith("workbench_create_note", {
+    request: expect.objectContaining({ body: "Email editor" }),
+  });
+  expect(editor).toHaveValue("");
+});
+
 it("captures a note or an action item into the chosen project", async () => {
   invoke.mockResolvedValue({ id: "made" });
   const user = userEvent.setup();
@@ -180,7 +207,7 @@ it("lists own deadlines with paper revision dates and keeps them on this compute
   expect(screen.queryByText("NSF report")).toBeNull();
 });
 
-it("moves a paper through the pipeline with the project's own settings save", async () => {
+it("moves a paper through the pipeline with the project’s own settings save", async () => {
   invoke.mockImplementation(async (command: string) =>
     command === "workbench_project_home"
       ? { settings: { revision: 4, body: { layout: "", ignoredPaths: [] } } }
@@ -226,7 +253,7 @@ it("moves a paper through the pipeline with the project's own settings save", as
       }),
     }),
   );
-  expect(screen.getByRole("button", { name: /Add a paper/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add paper" })).toBeVisible();
 });
 
 it("lists recent runs failures first with the shared status words", async () => {
@@ -316,6 +343,7 @@ it("lists open tasks from Todoist and Trello soonest first", () => {
   render(
     <Tasks
       {...props("tasks")}
+      showSources={vi.fn()}
       connections={connections([
         feed({
           tasks: [
@@ -358,11 +386,42 @@ it("lists open tasks from Todoist and Trello soonest first", () => {
   expect(screen.getByText(/Trello · Doing/)).toBeVisible();
 });
 
-it("asks for a task source when none is connected", () => {
-  render(<Tasks {...props("tasks")} connections={connections([])} />);
+it("offers the source a section still needs", async () => {
+  const user = userEvent.setup();
+  const showSources = vi.fn();
+  const connect = () =>
+    screen.getByRole("button", { name: "Connect a source" });
+  const none = { connections: connections([]), showSources };
+  const view = render(<Tasks {...props("tasks")} {...none} />);
+  expect(screen.getByText("No task source connected.")).toBeVisible();
+  await user.click(connect());
+  view.rerender(<Citations {...props("citations")} {...none} />);
+  expect(screen.getByText("No OpenAlex source connected.")).toBeVisible();
+  await user.click(connect());
+  expect(showSources).toHaveBeenCalledTimes(2);
+  view.rerender(
+    <Citations
+      {...props("citations")}
+      {...none}
+      connections={connections([
+        feed({ provider: "OpenAlex", resource: "Paper searches only" }),
+      ])}
+    />,
+  );
   expect(
-    screen.getByText("Connect Todoist or Trello in ⋯ → Show sources."),
+    screen.getByText("The OpenAlex source has no author to follow."),
   ).toBeVisible();
+});
+
+it("offers search terms for a New papers section without any", async () => {
+  const user = userEvent.setup();
+  const customize = vi.fn();
+  render(
+    <NewPapers {...props("papers")} setup={vi.fn()} customize={customize} />,
+  );
+  expect(await screen.findByText("No search terms yet.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Choose search terms" }));
+  expect(customize).toHaveBeenCalledOnce();
 });
 
 it("merges the reading inbox with recent Zotero items and marks a paper read", async () => {
@@ -427,6 +486,7 @@ it("tags citations not seen before and remembers them", async () => {
     render(
       <Citations
         {...props("citations")}
+        showSources={vi.fn()}
         connections={connections([
           feed({ provider: "OpenAlex", resource: "Ada", works: [work] }),
         ])}
@@ -445,7 +505,7 @@ it("tags citations not seen before and remembers them", async () => {
   }
 });
 
-it("shows new papers with arXiv's acknowledgement and switches to the weekly ranking", async () => {
+it("shows new papers with arXiv’s acknowledgement and switches to the weekly ranking", async () => {
   invoke.mockImplementation(
     async (command: string, args: { stepId?: string }) => {
       if (command === "dashboard_papers")
@@ -501,6 +561,7 @@ it("shows new papers with arXiv's acknowledgement and switches to the weekly ran
       {...props("papers")}
       tile={{ ...tile("papers"), query: "minimum wage" }}
       setup={change}
+      customize={vi.fn()}
     />,
   );
   expect(await screen.findByText("Fresh result")).toBeVisible();
@@ -514,13 +575,14 @@ it("shows new papers with arXiv's acknowledgement and switches to the weekly ran
       {...props("papers")}
       tile={{ ...tile("papers"), query: "minimum wage", automation: "sched" }}
       setup={change}
+      customize={vi.fn()}
     />,
   );
   expect(await screen.findByText("Ranked paper")).toBeVisible();
   expect(screen.getByText(/Same design as yours/)).toBeVisible();
 });
 
-it("summarizes the week per project and shows the assistant's last review", async () => {
+it("summarizes the week per project and shows the assistant’s last review", async () => {
   invoke.mockImplementation(async (command: string) =>
     command === "workbench_weekly_digest"
       ? {

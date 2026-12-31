@@ -187,7 +187,7 @@ pub async fn route<'s, 'm>(
             app.label()
         )),
         Status::Stopped if app == LocalApp::Pipeline => Err(
-            "Pipeline’s engine isn’t set up. Set it up in Settings → Models, then try again.".into(),
+            "Pipeline isn’t set up to run models. Set it up in Settings → Models, then try again.".into(),
         ),
         Status::Stopped => Err(format!(
             "{} isn’t running. Start it in Settings → Models, then try again.",

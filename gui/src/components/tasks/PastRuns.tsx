@@ -4,7 +4,10 @@ import { taskClient } from "../../lib/taskClient";
 import type { TaskSummary } from "../../lib/taskTypes";
 import { taskTime } from "../../lib/taskPresentation";
 import Button from "../../ui/Button";
-import { Status } from "./shared";
+import EmptyState from "../../ui/EmptyState";
+import ListRow from "../../ui/ListRow";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The backend returns runs in pages of this size. */
@@ -39,23 +42,29 @@ export default function PastRuns({
       live = false;
     };
   }, [scheduleId, revision]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!runs) return <p className="task-muted">Loading runs…</p>;
-  if (!runs.length) return <p className="task-muted">No runs yet.</p>;
+  if (error)
+    return (
+      <Notice variant="inline" tone="error" role="alert">
+        {error}
+      </Notice>
+    );
+  if (!runs) return <Spinner inline label="Loading runs…" />;
+  if (!runs.length) return <EmptyState compact title="No runs yet." />;
   return (
     <div className="task-past-runs">
-      <ul aria-label="Past runs">
+      <ul aria-label="Past runs" className="ui-list">
         {runs.map((run) => (
           <li key={run.id}>
-            <button type="button" onClick={() => onOpen(run.id)}>
-              <time dateTime={new Date(run.createdAt * 1000).toISOString()}>
-                {taskTime(run.createdAt)}
-              </time>
-              <Status state={run.state} />
-              {run.reason && run.state !== "finished" && (
-                <span className="task-muted">{run.reason}</span>
-              )}
-            </button>
+            <ListRow
+              title={
+                <time dateTime={new Date(run.createdAt * 1000).toISOString()}>
+                  {taskTime(run.createdAt)}
+                </time>
+              }
+              meta={run.state !== "finished" && run.reason}
+              state={run.state}
+              onClick={() => onOpen(run.id)}
+            />
           </li>
         ))}
       </ul>

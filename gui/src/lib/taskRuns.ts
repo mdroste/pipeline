@@ -43,3 +43,20 @@ export function replyCorrections(run: TaskRun): Receipt[] {
       !readsFile(steps.find((step) => step.id === receipt.stepId)),
   );
 }
+
+/** How many actions a run has used, and how many it may take, as the scheduler
+ * counts them: steps that only wait are left out, and each retry past the limit
+ * allows as many again. */
+export function actionBudget(run: TaskRun) {
+  const waits = new Set(
+    flattenSteps(run.chain.steps)
+      .filter((step) => ["delay", "until", "input"].includes(step.kind))
+      .map((step) => step.id),
+  );
+  const { actions, extraActions = 0, receipts } = run.progress;
+  const waited = Object.values(receipts).filter((r) => waits.has(r.stepId));
+  return {
+    used: Math.max(0, actions - waited.length),
+    limit: run.chain.limits.maxActions + extraActions,
+  };
+}

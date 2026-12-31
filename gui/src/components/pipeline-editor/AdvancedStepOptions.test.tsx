@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { StepConfig } from "../../lib/workflowTypes";
+import { readsAttachments } from "../../lib/callsModel";
 import AdvancedStepOptions from "./AdvancedStepOptions";
+import ArtifactContextEditor from "./ArtifactContextEditor";
 import { chooseOption, selectValue } from "../../test/selectHelpers";
 
 function artifactFanOutStep(): StepConfig {
@@ -28,17 +30,25 @@ describe("optional documents in step inputs", () => {
   function Inputs({ kind = "model" }: Pick<StepConfig, "kind">) {
     const [step, setStep] = useState({ ...artifactFanOutStep(), kind });
     return (
-      <AdvancedStepOptions
-        step={step}
-        otherSteps={[]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
-        conditionStepIds={[]}
-        section="inputs"
-        onChange={(patch) => setStep((current) => ({ ...current, ...patch }))}
-      />
+      <>
+        <ArtifactContextEditor
+          step={step}
+          otherSteps={[]}
+          defaultReportStepIds={[]}
+          namedInputs={[]}
+          inputMode="document"
+          surveyEnabled
+          onChange={(context) =>
+            setStep((current) => ({ ...current, context }))
+          }
+        />
+        <output>
+          {[
+            ...step.context.include.map((selector) => selector.kind),
+            ...(readsAttachments(step) ? ["optional documents"] : []),
+          ].join(", ") || "nothing"}
+        </output>
+      </>
     );
   }
 
@@ -50,18 +60,19 @@ describe("optional documents in step inputs", () => {
     });
     const text = screen.getByLabelText("Readable text");
     expect(selectValue(control)).toBe("auto");
-    expect(screen.getByText("isolated")).toBeVisible();
+    const reads = screen.getByRole("status");
+    expect(reads).toHaveTextContent(/^nothing$/);
     await user.click(text);
-    expect(screen.getByText("input 1 · optional documents")).toBeVisible();
+    expect(reads).toHaveTextContent(/^primary, optional documents$/);
     await chooseOption(user, control, "Never");
-    await user.click(screen.getByLabelText("Document overview JSON"));
+    await user.click(screen.getByLabelText("Document overview"));
     expect(selectValue(control)).toBe("never");
-    expect(screen.getByText("input 1 · survey")).toBeVisible();
+    expect(reads).toHaveTextContent(/^primary, survey$/);
     await chooseOption(user, control, "Always");
     await user.click(text);
-    expect(screen.getByText("survey · optional documents")).toBeVisible();
+    expect(reads).toHaveTextContent(/^survey, optional documents$/);
     await chooseOption(user, control, "Auto");
-    expect(screen.getByText("survey")).toBeVisible();
+    expect(reads).toHaveTextContent(/^survey$/);
   });
 
   it("respects presets that promise to withhold other documents", async () => {
@@ -71,13 +82,14 @@ describe("optional documents in step inputs", () => {
       name: "Optional documents",
     });
     await chooseOption(user, control, "Always");
-    expect(screen.getByText("optional documents")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Primary only" }));
+    const reads = screen.getByRole("status");
+    expect(reads).toHaveTextContent(/^optional documents$/);
+    await user.click(screen.getByRole("button", { name: "Document only" }));
     expect(selectValue(control)).toBe("never");
     expect(screen.getByLabelText("Readable text")).toBeChecked();
     await chooseOption(user, control, "Always");
-    await user.click(screen.getByRole("button", { name: "Isolated" }));
-    expect(screen.getByText("isolated")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Nothing" }));
+    expect(reads).toHaveTextContent(/^nothing$/);
   });
 
   it("does not offer the model setting to Pipeline checks", () => {
@@ -88,6 +100,51 @@ describe("optional documents in step inputs", () => {
   });
 });
 
+describe("an earlier step's files in step inputs", () => {
+  const change = async (part: "Report" | "Files") => {
+    const onChange = vi.fn();
+    render(
+      <ArtifactContextEditor
+        step={{
+          ...artifactFanOutStep(),
+          phase: "sequential",
+          for_each: null,
+          context: {
+            include: [
+              {
+                kind: "step",
+                step: "tables",
+                parts: ["report", "files"],
+                glob: "**/*.csv",
+              },
+            ],
+          },
+        }}
+        otherSteps={[{ id: "tables", label: "Tables" }]}
+        defaultReportStepIds={[]}
+        namedInputs={[]}
+        inputMode="document"
+        surveyEnabled
+        onChange={onChange}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("checkbox", { name: part }));
+    return onChange.mock.lastCall![0].include;
+  };
+
+  it("drop their filter when they are no longer read", async () => {
+    expect(await change("Files")).toStrictEqual([
+      { kind: "step", step: "tables", parts: ["report"] },
+    ]);
+  });
+
+  it("keep their filter without the report", async () => {
+    expect(await change("Report")).toStrictEqual([
+      { kind: "step", step: "tables", parts: ["files"], glob: "**/*.csv" },
+    ]);
+  });
+});
+
 describe("AdvancedStepOptions artifact fan-out", () => {
   const renderOptions = (step: StepConfig) => {
     const onChange = vi.fn();
@@ -95,12 +152,7 @@ describe("AdvancedStepOptions artifact fan-out", () => {
       <AdvancedStepOptions
         step={step}
         otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
         conditionStepIds={[]}
-        section="execution"
         onChange={onChange}
       />,
     );
@@ -150,12 +202,7 @@ describe("AdvancedStepOptions artifact fan-out", () => {
       <AdvancedStepOptions
         step={artifactFanOutStep()}
         otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
         conditionStepIds={[]}
-        section="execution"
         onChange={onChange}
       />,
     );
@@ -174,10 +221,10 @@ describe("AdvancedStepOptions artifact fan-out", () => {
       },
     });
 
-    fireEvent.change(screen.getByLabelText("Maximum items"), {
+    fireEvent.change(screen.getByLabelText("Max items"), {
       target: { value: "7" },
     });
-    fireEvent.blur(screen.getByLabelText("Maximum items"));
+    fireEvent.blur(screen.getByLabelText("Max items"));
     expect(onChange).toHaveBeenLastCalledWith({
       for_each: {
         glob: "",
@@ -196,22 +243,13 @@ describe("AdvancedStepOptions run conditions", () => {
       <AdvancedStepOptions
         step={{ ...artifactFanOutStep(), for_each: null }}
         otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
         conditionStepIds={["synthesis"]}
-        section="execution"
         onChange={onChange}
       />,
     );
     const condition = screen.getByRole("combobox", { name: "Run condition" });
     expect(selectValue(condition)).toBe("none");
-    await chooseOption(
-      user,
-      condition,
-      "An upstream step's output matches a pattern",
-    );
+    await chooseOption(user, condition, "An earlier step’s report matches");
     expect(onChange).toHaveBeenLastCalledWith({
       run_if: { kind: "output_matches", step: "synthesis", pattern: "" },
     });
@@ -223,12 +261,7 @@ describe("AdvancedStepOptions run conditions", () => {
           run_if: { kind: "output_matches", step: "gone", pattern: "" },
         }}
         otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
         conditionStepIds={["synthesis"]}
-        section="execution"
         onChange={onChange}
       />,
     );
@@ -256,12 +289,7 @@ describe("AdvancedStepOptions typed values", () => {
       <AdvancedStepOptions
         step={step}
         otherSteps={[]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
         conditionStepIds={[]}
-        section="execution"
         onChange={(patch) => {
           const next = { ...step, ...patch };
           setStep(next);
@@ -321,8 +349,46 @@ describe("AdvancedStepOptions typed values", () => {
     expect(field).toHaveValue("");
   });
 
+  it.each(["Survey value to equal", "Survey array value to contain"])(
+    "goes back to an absent pointer when “%s” is cleared",
+    async (label) => {
+      const absent = surveyStep();
+      absent.run_if = {
+        kind: "survey_path",
+        pointer: "/score",
+        exists: false,
+      };
+      const { changed, field } = await typeInto(label, "1", absent);
+      const user = userEvent.setup();
+      const last = () => changed.mock.lastCall![0].run_if;
+      // A value has to be there to equal something.
+      expect(last()).not.toHaveProperty("exists");
+      expect(
+        screen.getByText(/require only that the pointer is absent\./),
+      ).toBeVisible();
+      await user.clear(field);
+      await user.tab();
+      expect(last()).toEqual(absent.run_if);
+    },
+  );
+
+  it("says that a blank condition needs the pointer to exist", async () => {
+    const { changed, field } = await typeInto(
+      "Survey value to equal",
+      "1",
+      surveyStep(),
+    );
+    const hint = /require only that the pointer exists\./;
+    expect(screen.getByText(hint)).toBeVisible();
+    const user = userEvent.setup();
+    await user.clear(field);
+    await user.tab();
+    expect(changed.mock.lastCall![0].run_if.exists).toBe(true);
+    expect(screen.getByText(hint)).toBeVisible();
+  });
+
   it("retypes the maximum without snapping to 1", async () => {
-    const { changed } = await typeInto("Maximum items", "50", {
+    const { changed } = await typeInto("Max files", "50", {
       ...artifactFanOutStep(),
       for_each: { glob: "*", max: 20 },
     });
@@ -342,7 +408,7 @@ describe("AdvancedStepOptions typed values", () => {
         onChange={changed}
       />,
     );
-    const field = screen.getByLabelText("Maximum items");
+    const field = screen.getByLabelText("Max files");
     await user.clear(field);
     await user.tab();
     expect(changed).not.toHaveBeenCalled();
@@ -364,12 +430,7 @@ describe("AdvancedStepOptions for a pipeline check", () => {
       <AdvancedStepOptions
         step={step}
         otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
-        defaultReportStepIds={[]}
-        namedInputs={[]}
-        inputMode="document"
-        surveyEnabled
         conditionStepIds={[]}
-        section="execution"
         modelFields={false}
         onChange={vi.fn()}
       />,
@@ -378,7 +439,7 @@ describe("AdvancedStepOptions for a pipeline check", () => {
   it("offers only ordering and run conditions", () => {
     renderCheck(check());
     expect(
-      screen.queryByLabelText("Reviewer instructions"),
+      screen.queryByLabelText("Standing instructions"),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("checkbox", { name: "Run once for each item" }),
@@ -391,11 +452,66 @@ describe("AdvancedStepOptions for a pipeline check", () => {
     renderCheck(
       check({ system_prompt: "Be strict", for_each: { glob: "*", max: 2 } }),
     );
-    expect(screen.getByLabelText("Reviewer instructions")).toHaveValue(
+    expect(screen.getByLabelText("Standing instructions")).toHaveValue(
       "Be strict",
     );
     expect(
       screen.getByRole("checkbox", { name: "Run once for each item" }),
     ).toBeChecked();
+  });
+});
+
+describe("AdvancedStepOptions in Basic", () => {
+  const renderBasic = (patch: Partial<StepConfig> = {}) => {
+    function Harness() {
+      const [step, setStep] = useState<StepConfig>({
+        ...artifactFanOutStep(),
+        for_each: null,
+        ...patch,
+      });
+      return (
+        <AdvancedStepOptions
+          step={step}
+          otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
+          conditionStepIds={["synthesis"]}
+          advanced={false}
+          onChange={(change) =>
+            setStep((current) => ({ ...current, ...change }))
+          }
+        />
+      );
+    }
+    render(<Harness />);
+  };
+  const repeat = () =>
+    screen.queryByRole("checkbox", { name: "Run once for each item" });
+
+  it("leaves out what the step does not use", () => {
+    renderBasic();
+    expect(screen.getByLabelText("Run condition")).toBeVisible();
+    expect(
+      screen.queryByLabelText("Standing instructions"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Wait for (order only)")).not.toBeInTheDocument();
+    expect(repeat()).not.toBeInTheDocument();
+  });
+
+  it("shows every setting that is not its default", async () => {
+    const user = userEvent.setup();
+    renderBasic({
+      system_prompt: "Be strict",
+      after: ["synthesis"],
+      for_each: { glob: "*", max: 2 },
+    });
+    expect(screen.getByLabelText("Standing instructions")).toHaveValue(
+      "Be strict",
+    );
+    expect(screen.getByText("Wait for (order only)")).toBeVisible();
+    expect(repeat()).toBeChecked();
+    // Clearing one does not take its control away from under the pointer.
+    await user.click(repeat()!);
+    expect(repeat()).not.toBeChecked();
+    await user.clear(screen.getByLabelText("Standing instructions"));
+    expect(screen.getByLabelText("Standing instructions")).toHaveValue("");
   });
 });

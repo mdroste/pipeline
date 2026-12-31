@@ -23,7 +23,7 @@ it("holds only the sidebar toggle, with no Back or Forward buttons", async () =>
   expect(toggle).toHaveBeenCalledOnce();
 });
 
-it("shows where the window is, and the app's name on Windows", () => {
+it("shows where the window is, and the app’s name on Windows", () => {
   const { rerender } = render(
     <WindowTitleBar
       isMac={false}
@@ -53,7 +53,7 @@ it("shows where the window is, and the app's name on Windows", () => {
   ).toHaveLength(1);
 });
 
-it("names the sidebar shortcut in the toggle's tooltip", async () => {
+it("names the sidebar shortcut in the toggle’s tooltip", async () => {
   const user = userEvent.setup();
   render(<WindowTitleBar isMac={false} collapsed onToggleSidebar={vi.fn()} />);
   await user.hover(screen.getByRole("button", { name: "Expand sidebar" }));

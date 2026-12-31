@@ -3,10 +3,9 @@ import { textSelection, type DocumentView } from "../../lib/projectClient";
 import { researchClient } from "../../lib/workbench/researchClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
-import IconButton from "../../ui/IconButton";
+import FindBar from "../../ui/FindBar";
 import { Icon } from "../../ui/icons";
 import Select from "../../ui/Select";
-import TextField from "../../ui/TextField";
 import { Menu, MenuItem } from "../../ui/Menu";
 
 const LIMIT = 20;
@@ -157,151 +156,73 @@ export default function DocumentFind({
     }
   };
   const count = hits?.length ?? 0;
-  const message = busy
-    ? "Finding…"
-    : !hits
-      ? ""
-      : count === 0
-        ? "No matches."
-        : count >= LIMIT
-          ? "First " + count + " matches"
-          : count === 1
-            ? "1 match"
-            : count + " matches";
+  const cut = count === LIMIT;
   return (
-    <form
-      className="document-find"
-      aria-label="Find in document"
-      onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        }
+    <FindBar
+      label="Find in document"
+      query={query}
+      onQuery={(value) => {
+        setQuery(value);
+        reset();
       }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void find();
-      }}
-    >
-      <TextField
-        ref={input}
-        autoFocus
-        type="search"
-        label="Search document"
-        hideLabel
-        placeholder="Find text…"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          reset();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && hits?.length) {
-            event.preventDefault();
-            jump(hits, current + (event.shiftKey ? -1 : 1));
-          }
-        }}
-        className="min-w-20 flex-1"
-      />
-      <Select
-        label="Search scope"
-        size="sm"
-        value={scope}
-        onChange={(value: "document" | "segment") => {
-          setScope(value);
-          reset();
-        }}
-        options={[
-          { value: "document", label: "Whole document" },
-          { value: "segment", label: "This segment", disabled: !view?.text },
-        ]}
-      />
-      <span
-        role="status"
-        className={
-          busy || (hits && !count) ? "text-ui-meta text-ink-muted" : "sr-only"
-        }
-      >
-        {message}
-      </span>
-      {hits?.length ? (
-        <>
-          <Button
-            ref={resultsButton}
-            size="sm"
-            variant="quiet"
-            aria-label={
-              "Show matches, " +
-              (current + 1) +
-              " of " +
-              count +
-              (count === LIMIT ? " or more" : "")
-            }
-            aria-expanded={showMatches}
-            aria-haspopup="menu"
-            onClick={() => setShowMatches(!showMatches)}
-          >
-            <span className="tabular-nums">
+      found={hits && { current: current + 1, total: count, more: cut }}
+      busy={busy}
+      inputRef={input}
+      onFind={() => void find()}
+      onNext={() => void find()}
+      onPrevious={() => (hits?.length ? jump(hits, current - 1) : void find())}
+      onClose={onClose}
+      options={
+        <Select
+          label="Search scope"
+          size="sm"
+          value={scope}
+          onChange={(value: "document" | "segment") => {
+            setScope(value);
+            reset();
+          }}
+          options={[
+            { value: "document", label: "Whole document" },
+            { value: "segment", label: "This segment", disabled: !view?.text },
+          ]}
+        />
+      }
+      matches={
+        hits?.length ? (
+          <>
+            <Button
+              ref={resultsButton}
+              size="sm"
+              variant="quiet"
+              aria-label={`Show matches, ${current + 1} of ${count}${cut ? " or more" : ""}`}
+              aria-expanded={showMatches}
+              aria-haspopup="menu"
+              onClick={() => setShowMatches(!showMatches)}
+            >
               {current + 1} of {count}
-              {count === LIMIT ? "+" : ""}
-            </span>
-            <Icon name="chevron-down" size="sm" />
-          </Button>
-          <Menu
-            open={showMatches}
-            onClose={() => setShowMatches(false)}
-            anchorRef={resultsButton}
-            label="Matches"
-            width={360}
-          >
-            {hits.map((hit, index) => (
-              <MenuItem
-                key={hit.start}
-                checked={index === current}
-                onSelect={() => jump(hits, index)}
-              >
-                {excerpt(hits, index, query)}
-              </MenuItem>
-            ))}
-          </Menu>
-          {count > 1 && (
-            <>
-              <IconButton
-                size="sm"
-                label="Previous match"
-                tooltip="Previous match (Shift+Enter)"
-                onClick={() => jump(hits, current - 1)}
-              >
-                <Icon name="arrow-up" size="sm" />
-              </IconButton>
-              <IconButton
-                size="sm"
-                label="Next match"
-                tooltip="Next match (Enter)"
-                onClick={() => jump(hits, current + 1)}
-              >
-                <Icon name="arrow-down" size="sm" />
-              </IconButton>
-            </>
-          )}
-        </>
-      ) : (
-        !busy && (
-          <Button
-            type="submit"
-            size="sm"
-            disabled={!query.trim()}
-            onClick={() => input.current?.focus()}
-          >
-            Find
-          </Button>
-        )
-      )}
-      <IconButton size="sm" label="Close find" onClick={onClose}>
-        <Icon name="close" size="sm" />
-      </IconButton>
-    </form>
+              {cut ? "+" : ""}
+              <Icon name="chevron-down" size="sm" />
+            </Button>
+            <Menu
+              open={showMatches}
+              onClose={() => setShowMatches(false)}
+              anchorRef={resultsButton}
+              label="Matches"
+              width={360}
+            >
+              {hits.map((hit, index) => (
+                <MenuItem
+                  key={hit.start}
+                  checked={index === current}
+                  onSelect={() => jump(hits, index)}
+                >
+                  {excerpt(hits, index, query)}
+                </MenuItem>
+              ))}
+            </Menu>
+          </>
+        ) : undefined
+      }
+    />
   );
 }

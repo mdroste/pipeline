@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { completionFiles, REFERENCE_BEING_TYPED } from "./fileLanguages";
 
 describe("completing references", () => {
-  it("reads the bibliographies and the paper's folder before other tables", () => {
+  it("reads the bibliographies and the paper’s folder before other tables", () => {
     const files = [
       ...Array.from({ length: 60 }, (_, n) => ({
         path: `output/tables/t${n}.tex`,

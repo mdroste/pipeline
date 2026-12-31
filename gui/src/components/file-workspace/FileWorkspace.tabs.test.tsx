@@ -251,7 +251,7 @@ it("opens files from the list into the pane last used, and closing a pane keeps 
   expect(panes()).toEqual([["a.do", "b.do", "c.do"]]);
 });
 
-it("closes other tabs, and tabs to the right, from a tab's menu", async () => {
+it("closes other tabs, and tabs to the right, from a tab’s menu", async () => {
   open(["a.do", "b.do", "c.do", "d.do"]);
   await screen.findByText("text of a.do");
   fireEvent.contextMenu(screen.getByRole("tab", { name: "b.do" }));

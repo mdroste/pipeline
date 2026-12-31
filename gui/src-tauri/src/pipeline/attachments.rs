@@ -13,8 +13,12 @@ pub(crate) const MAX_ATTACHMENTS: usize = 12;
 // move or a Resume, and a rename must change what readers see.
 const HEADING: &str = "Optional document: ";
 
+/// The name as the researcher sees it, so a report can cite it. It must stay
+/// on one line, which `display_name` reads back.
 pub(crate) fn heading(name: &str) -> String {
-    format!("{HEADING}{name:?}\n\n")
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    let name = name.replace(breaks, " ");
+    format!("{HEADING}\"{name}\"\n\n")
 }
 
 /// Read only the host-written heading. Never inline the document body or
@@ -98,6 +102,19 @@ pub(crate) fn ordered(inputs: &HashMap<String, String>) -> Vec<(&str, &str)> {
     selected
 }
 
+/// The file or folder given for an input, if any. A path for a workflow's own
+/// input may be typed. An optional document is always an existing item, and a
+/// folder's name may end in a space.
+pub(crate) fn chosen_path<'a>(inputs: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
+    let path = inputs.get(key)?;
+    let path = if kind(key).is_some() {
+        path.as_str()
+    } else {
+        path.trim()
+    };
+    (!path.is_empty()).then_some(path)
+}
+
 /// The same slots drive validation, dependency checks, capture, and restoration.
 /// Once supplied, an optional document must be captured and restored in full.
 pub(crate) fn slots<'a>(
@@ -122,4 +139,42 @@ pub(crate) fn slots<'a>(
                 ..Default::default()
             }
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{display_name, heading};
+
+    fn read_back(heading: &str) -> String {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("captured.txt");
+        std::fs::write(&file, format!("{heading}The document's text.")).unwrap();
+        display_name(&file.to_string_lossy())
+    }
+
+    #[test]
+    fn reviewers_see_a_document_name_as_it_is_written() {
+        for name in [
+            "appendix.pdf",
+            "दस्तावेज़.pdf",
+            "Scha\u{308}tzung.pdf",
+            "Scan 9.41.05\u{202f}AM.pdf",
+            "The \"new\" draft \\ v2.pdf",
+            "分析 👩\u{200d}🔬.docx",
+        ] {
+            assert_eq!(read_back(&heading(name)), format!(" \"{name}\""));
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_start_a_second_line() {
+        let name = "one\ntwo\r\u{2028}three\u{2029}\tfour.pdf";
+        assert_eq!(read_back(&heading(name)), " \"one two  three  four.pdf\"");
+    }
+
+    #[test]
+    fn headings_saved_with_escape_codes_still_read_back() {
+        let saved = "Optional document: \"Scha\\u{308}tzung.pdf\"\n\n";
+        assert_eq!(read_back(saved), " \"Scha\\u{308}tzung.pdf\"");
+    }
 }

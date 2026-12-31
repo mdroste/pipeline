@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalModel, LocalSource } from "../../lib/localModels";
@@ -164,6 +170,7 @@ describe("LocalModelList", () => {
     revision: "a",
     model: "Qwen/Toy-GGUF",
     label: "Q4_K_M",
+    pieces: [{ name: "Toy-Q4_K_M.gguf" }],
     state: "done" as const,
     update: false,
     bytes: 4e8,
@@ -208,14 +215,89 @@ describe("LocalModelList", () => {
     );
   });
 
-  it("explains a restart with a model loaded, and waits to be told", async () => {
+  it("acts on the version of the row, not on one with a shorter label", async () => {
+    const version = (job: string, label: string, update: boolean) => ({
+      ...toy,
+      job,
+      model: "pub/X-GGUF",
+      label,
+      update,
+      pieces: [{ name: `${label}/X-${label}.gguf` }, { name: "mmproj.gguf" }],
+    });
+    const models = ["Q6_K", "UD-Q6_K_XL", "Q8_0"].map((label) =>
+      model(`pipeline::pub/X-GGUF/X-${label}`, `X-${label}`),
+    );
+    invoke.mockResolvedValue(
+      localOverview({
+        engine,
+        sources: [{ ...own, models }],
+        downloads: [
+          version("short", "Q6_K", true),
+          version("long", "UD-Q6_K_XL", false),
+        ],
+      }),
+    );
+    confirmDialog.mockReset().mockResolvedValue(true);
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for X-UD-Q6_K_XL" }),
+    );
+    // The update is the other version's.
+    expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("local_model_remove", {
+        job: "long",
+        installed: true,
+      }),
+    );
+    expect(confirmDialog).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: "Remove “pub/X-GGUF UD-Q6_K_XL”?" }),
+    );
+    // Another program downloaded this one.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for X-Q8_0" }),
+    );
+    expect(screen.queryByRole("menuitem", { name: "Remove…" })).toBeNull();
+  });
+
+  it("offers the engine only where it can be set up", async () => {
+    const folder: LocalSource = {
+      id: "huggingface",
+      name: "Hugging Face folder",
+      state: "folder",
+      canStart: false,
+      models: [model("", "Toy")],
+    };
+    invoke.mockResolvedValue(localOverview({ sources: [folder] }));
+    show();
+    expect(
+      await screen.findByText(/set up Pipeline to run models, or import it/),
+    ).toBeVisible();
+    cleanup();
+    invoke.mockResolvedValue(
+      localOverview({
+        sources: [folder],
+        engine: { ...localOverview().engine, supported: false },
+      }),
+    );
+    show();
+    expect(
+      await screen.findByText("To use one, import it into LM Studio"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Set up/ })).toBeNull();
+  });
+
+  it("explains a restart before a model was unloaded, and waits to be told", async () => {
     invoke.mockResolvedValue(
       localOverview({ engine: { ...engine, interrupted: "Muse 30B" } }),
     );
     show();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "restarted unexpectedly while Pipeline had Muse 30B loaded",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Pipeline didn’t unload Muse 30B properly");
+    // Pipeline may have crashed before an ordinary restart.
+    expect(alert).not.toHaveTextContent("unexpectedly");
     await userEvent.click(
       screen.getByRole("button", { name: "Allow local models" }),
     );
@@ -250,13 +332,30 @@ describe("LocalModelList", () => {
       localOverview({ engine, downloads: [toy, waiting] }),
     );
     show();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Cancel" }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(invoke).toHaveBeenCalledWith("local_model_remove", {
       job: "next",
       installed: false,
     });
+  });
+  it("looks through the apps again when its card checks the connection", async () => {
+    invoke.mockResolvedValue(localOverview({ sources: [] }));
+    const list = (checks: number) => (
+      <LocalModelList
+        serverUrl="http://localhost:11434/v1"
+        checks={checks}
+        value=""
+        onChange={vi.fn()}
+        onRefresh={vi.fn()}
+      />
+    );
+    const { rerender } = render(list(0));
+    await screen.findByText(/appear here/);
+    invoke.mockResolvedValue(localOverview({ sources: [studio] }));
+    rerender(list(1));
+    expect(
+      await screen.findByRole("rowgroup", { name: "LM Studio" }),
+    ).toBeVisible();
   });
   it("refreshes models when a revision changes at a constant installed count", async () => {
     const next = { ...toy, job: "next", revision: "b" };

@@ -102,7 +102,7 @@ export function draftBlock(
     rows.push({
       id: "build",
       text: failed ? "The last build failed" : "The last build succeeded",
-      detail: `${paper?.paper.title} · ${errors[0] ? `${counts} · ${clip(errors[0].message)}` : counts}${signals.sources?.builds?.state === "error" ? " · Last known result; refresh failed" : ""}`,
+      detail: `${paper?.paper.title} · ${errors[0] ? `${counts} · ${clip(errors[0].message)}` : counts}${signals.sources?.builds?.state === "error" ? " · Couldn’t refresh, so this may be out of date" : ""}`,
       attention: failed,
       lane: failed ? "next" : undefined,
       action: failed
@@ -177,7 +177,7 @@ export function draftBlock(
       rows.push({
         id: "findings",
         text: outstanding
-          ? `${plural(outstanding, "review finding")} outstanding${regressed ? `, ${regressed} regressed` : ""}${partial ? " in loaded collections" : ""}`
+          ? `${plural(outstanding, "review finding")} outstanding${regressed ? `, ${regressed} reported again` : ""}${partial ? " in loaded collections" : ""}`
           : unselected
             ? plural(unselected, "new review finding")
             : partial
@@ -223,7 +223,7 @@ export function draftBlock(
         id: "review",
         text: "This saved version has not been reviewed",
         lane: "next",
-        action: { kind: "review", label: "Start a review" },
+        action: { kind: "review", label: "New review" },
       });
     else if (paper?.revision && !exact)
       rows.push({
@@ -244,9 +244,7 @@ export function draftBlock(
         text: `Last review: ${last.profile_name}`,
         detail: [
           overviewDay(last.created),
-          exact
-            ? "Matches this saved version; working edits are separate"
-            : "Project review; document identity unavailable",
+          exact ? "Matches this saved version" : "Reviewed document unknown",
           last.status === "degraded" ? "Some checks were limited" : "",
           runStatusLabel(last.status),
           last.failed_steps.length

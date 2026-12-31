@@ -39,7 +39,6 @@ function withNote(
 export default function useFindingNotes(runId: string | null) {
   const [annotations, setAnnotations] = useState<Annotations>({});
   const [loaded, setLoaded] = useState(!runId);
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<NotesError | null>(null);
   // The newest annotations, which can be ahead of the ones on screen: a report
@@ -78,7 +77,6 @@ export default function useFindingNotes(runId: string | null) {
     dirtyRunRef.current = null;
     annotationsRef.current = {};
     setAnnotations({});
-    setSavedAt(null);
     setLoaded(false);
     setError(null);
     if (!runId) {
@@ -135,10 +133,7 @@ export default function useFindingNotes(runId: string | null) {
         .then(() => {
           if (runId !== loadedRunRef.current) return;
           setError(null);
-          if (annotationsRef.current === value) {
-            dirtyRunRef.current = null;
-            setSavedAt(new Date());
-          }
+          if (annotationsRef.current === value) dirtyRunRef.current = null;
         })
         .catch((failure) => {
           if (runId === loadedRunRef.current)
@@ -232,7 +227,6 @@ export default function useFindingNotes(runId: string | null) {
   return {
     annotations,
     loaded,
-    savedAt,
     error,
     setError,
     setNote,

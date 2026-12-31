@@ -8,9 +8,9 @@
   border-radius: var(--ui-radius-xs);
   font-family: var(--ui-font-sans);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   font-style: normal;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--ui-tracking-label);
   line-height: var(--ui-leading-snug);
   white-space: nowrap;
 }
@@ -22,9 +22,4 @@
 }
 .report-severity--low {
   color: var(--ui-muted);
-}
-/* In the report's contents the label follows the finding's short title. */
-.toc-issue-severity {
-  margin-inline-start: var(--ui-space-1-5);
-  line-height: var(--ui-leading-tight);
 }

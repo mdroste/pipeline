@@ -75,7 +75,7 @@ export function pickUpEntries(
           ? stageWord(run.stage)
           : run.waiting
             ? "Waiting for another review or the Full Parser"
-            : "Waiting to start",
+            : "Queued",
       live: run.status === "running" ? "running" : "queued",
       at: null,
       warning: false,
@@ -109,7 +109,7 @@ export function pickUpEntries(
     past.push({
       id: `conversation:${session.id}`,
       title: session.title,
-      detail: projectName ?? "Not in a project",
+      detail: projectName ?? "Unfiled",
       live: null,
       at: session.updatedAt,
       warning: false,

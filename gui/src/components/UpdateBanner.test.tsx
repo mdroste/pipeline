@@ -24,7 +24,6 @@ const DISMISS_KEY = "pipeline:update-dismissed-version";
 
 let emitUpdate: (payload: UpdateInfo) => void = () => {};
 let emitInstall: (payload: UpdateInstallState) => void = () => {};
-let emitStatus: (payload: UpdateStatus) => void = () => {};
 const confirmRestart = vi.fn<() => Promise<boolean>>();
 
 function info(overrides: Partial<UpdateInfo> = {}): UpdateInfo {
@@ -106,9 +105,7 @@ describe("UpdateBanner", () => {
       (event: string, handler: (event: { payload: never }) => void) => {
         if (event === "update-available")
           emitUpdate = (payload) => handler({ payload: payload as never });
-        else if (event === "update-install")
-          emitInstall = (payload) => handler({ payload: payload as never });
-        else emitStatus = (payload) => handler({ payload: payload as never });
+        else emitInstall = (payload) => handler({ payload: payload as never });
         return Promise.resolve(unlisten);
       },
     );
@@ -176,11 +173,11 @@ describe("UpdateBanner", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("downloads this platform's installer", async () => {
+  it("downloads this platform’s installer", async () => {
     respond(status(info()));
     renderBanner();
     const btn = await screen.findByRole("button", {
-      name: /^Download version/,
+      name: "Download",
     });
     await userEvent.setup().click(btn);
     expect(openUrl).toHaveBeenCalledWith(info().download_url);
@@ -190,7 +187,7 @@ describe("UpdateBanner", () => {
     respond(status(info({ download_url: null })));
     renderBanner();
     const btn = await screen.findByRole("button", {
-      name: /^Download version/,
+      name: "Download",
     });
     await userEvent.setup().click(btn);
     expect(openUrl).toHaveBeenCalledWith(
@@ -214,12 +211,12 @@ describe("UpdateBanner", () => {
     renderBanner();
 
     const btn = await screen.findByRole("button", {
-      name: /^Download version/,
+      name: "Download",
     });
     await userEvent.setup().click(btn);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't open the release page: no system browser",
+      "Couldn’t open the release page. no system browser",
     );
   });
 
@@ -257,12 +254,73 @@ describe("UpdateBanner", () => {
     ).toBeInTheDocument();
   });
 
+  it("closes when browser storage refuses to remember the dismissal", async () => {
+    respond(status(info()));
+    const refused = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("The quota has been exceeded.");
+      });
+    try {
+      renderBanner();
+      await userEvent
+        .setup()
+        .click(await screen.findByRole("button", { name: /dismiss/i }));
+      await waitFor(() =>
+        expect(screen.queryByText(/is available\./)).not.toBeInTheDocument(),
+      );
+      expect(invoke).toHaveBeenCalledWith("update_install_cancel");
+    } finally {
+      refused.mockRestore();
+    }
+  });
+
+  it("closes a failed install when browser storage refuses the write", async () => {
+    respond(status(info({ can_install: true })));
+    renderBanner();
+    await screen.findByRole("button", { name: "Install" });
+    act(() =>
+      emitInstall(
+        installing({ phase: "failed", error: "Check your connection." }),
+      ),
+    );
+    invoke.mockClear();
+    const refused = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("The quota has been exceeded.");
+      });
+    try {
+      await userEvent
+        .setup()
+        .click(screen.getByRole("button", { name: /dismiss/i }));
+      expect(invoke).toHaveBeenCalledWith("update_install_cancel");
+    } finally {
+      refused.mockRestore();
+    }
+  });
+
+  it("still offers an update when browser storage cannot be read", async () => {
+    const refused = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new DOMException("The operation is insecure.");
+      });
+    try {
+      respond(status(info()));
+      renderBanner();
+      expect(await screen.findByText(/is available\./)).toBeInTheDocument();
+    } finally {
+      refused.mockRestore();
+    }
+  });
+
   it("stops listening on unmount", async () => {
     respond(status(null));
     const { unmount } = renderBanner();
     await settle();
     unmount();
-    expect(unlisten).toHaveBeenCalledTimes(3);
+    expect(unlisten).toHaveBeenCalledTimes(2);
   });
 
   describe("installing in the app", () => {
@@ -273,18 +331,18 @@ describe("UpdateBanner", () => {
       renderBanner();
       await userEvent
         .setup()
-        .click(await screen.findByRole("button", { name: /^Install version/ }));
+        .click(await screen.findByRole("button", { name: "Install" }));
       expect(invoke).toHaveBeenCalledWith("update_install_start");
       expect(openUrl).not.toHaveBeenCalled();
       expect(
-        screen.queryByRole("button", { name: /^Download version/ }),
+        screen.queryByRole("button", { name: "Download" }),
       ).not.toBeInTheDocument();
     });
 
     it("shows download progress and can stop back to the offer", async () => {
       respond(status(installable()));
       renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() =>
         emitInstall(installing({ downloaded: 21_000_000, total: 42_000_000 })),
       );
@@ -307,7 +365,7 @@ describe("UpdateBanner", () => {
     it("omits the progress bar when the size is unknown", async () => {
       respond(status(installable()));
       renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() => emitInstall(installing({ downloaded: 5_000_000 })));
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     });
@@ -315,7 +373,7 @@ describe("UpdateBanner", () => {
     it("waits for the researcher before restarting", async () => {
       respond(status(installable()));
       renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() => emitInstall(installing({ phase: "ready" })));
       expect(screen.getByText("Version 1.1.0 is ready.")).toBeInTheDocument();
       expect(invoke).not.toHaveBeenCalledWith("update_install_restart");
@@ -339,7 +397,7 @@ describe("UpdateBanner", () => {
     it("keeps the app open if drafts cannot be retained before restart", async () => {
       respond(status(installable()));
       renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() => emitInstall(installing({ phase: "ready" })));
       const block = (event: Event) => event.preventDefault();
       window.addEventListener("pipeline:flush-drafts", block);
@@ -360,7 +418,7 @@ describe("UpdateBanner", () => {
       confirmRestart.mockResolvedValue(false);
       respond(status(installable()));
       renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() => emitInstall(installing({ phase: "ready" })));
       await userEvent
         .setup()
@@ -369,14 +427,14 @@ describe("UpdateBanner", () => {
       expect(screen.getByText("Version 1.1.0 is ready.")).toBeInTheDocument();
     });
 
-    it("Later hides the banner without dismissing the version", async () => {
+    it("closing a finished download keeps the version on offer", async () => {
       respond(status(installable()));
       const { container } = renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() => emitInstall(installing({ phase: "ready" })));
       await userEvent
         .setup()
-        .click(screen.getByRole("button", { name: "Later" }));
+        .click(screen.getByRole("button", { name: "Dismiss" }));
       expect(invoke).toHaveBeenCalledWith("update_install_cancel");
       act(() => emitInstall(installing({ phase: "idle", version: null })));
       expect(container.firstChild).toBeNull();
@@ -398,7 +456,7 @@ describe("UpdateBanner", () => {
     it("offers a retry and the browser after a failure", async () => {
       respond(status(installable()));
       renderBanner();
-      await screen.findByRole("button", { name: /^Install version/ });
+      await screen.findByRole("button", { name: "Install" });
       act(() =>
         emitInstall(
           installing({ phase: "failed", error: "Check your connection." }),
@@ -434,62 +492,10 @@ describe("UpdateBanner", () => {
       renderBanner();
       await userEvent
         .setup()
-        .click(await screen.findByRole("button", { name: /^Install version/ }));
+        .click(await screen.findByRole("button", { name: "Install" }));
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "No update is available.",
       );
-    });
-  });
-
-  describe("the automatic check setting", () => {
-    it("turns checks off from the banner", async () => {
-      respond(status(info()), {
-        update_set_automatic: () => ({ ...status(info()), automatic: false }),
-      });
-      renderBanner();
-      const box = await screen.findByRole("switch", {
-        name: "Check automatically",
-      });
-      expect(box).toBeChecked();
-
-      await userEvent.setup().click(box);
-      expect(invoke).toHaveBeenCalledWith("update_set_automatic", {
-        enabled: false,
-      });
-      act(() => emitStatus({ ...status(info()), automatic: false }));
-      expect(box).not.toBeChecked();
-    });
-
-    it("follows a change made in Settings", async () => {
-      respond(status(info()));
-      renderBanner();
-      const box = await screen.findByRole("switch", {
-        name: "Check automatically",
-      });
-      act(() => emitStatus({ ...status(info()), automatic: false }));
-      expect(box).not.toBeChecked();
-    });
-
-    it("keeps the setting when it cannot be saved", async () => {
-      respond(status(info()), {
-        update_set_automatic: () => Promise.reject(new Error("read only")),
-      });
-      renderBanner();
-      const box = await screen.findByRole("switch", {
-        name: "Check automatically",
-      });
-      await userEvent.setup().click(box);
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Couldn't save the update setting.",
-      );
-      expect(box).toBeChecked();
-    });
-
-    it("is hidden in builds that never check by themselves", async () => {
-      respond({ ...status(info()), automatic_available: false });
-      renderBanner();
-      await screen.findByText(/is available\./);
-      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     });
   });
 
@@ -503,7 +509,7 @@ describe("UpdateBanner", () => {
     );
     render(<UpdateBanner confirmRestart={confirmRestart} />);
     const install = await screen.findByRole("button", {
-      name: /^Install version/,
+      name: "Install",
     });
     expect(install).toHaveClass("ui-button--primary");
     expect(install.className).not.toMatch(/bg-blue|text-white/);

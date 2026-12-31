@@ -85,7 +85,7 @@ pub(super) fn cmd_workflow(args: WorkflowArgs) -> i32 {
         }
         WorkflowArgs::Template => match pipeline_config::workflow_template() {
             Ok(template) => {
-                print!("{}", template.canonical_json);
+                emit_stdout(template.canonical_json.trim_end_matches('\n'));
                 0
             }
             Err(error) => {

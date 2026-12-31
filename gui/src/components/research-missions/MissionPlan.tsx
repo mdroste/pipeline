@@ -1,90 +1,84 @@
 /** An investigation's plan and permissions before it starts: where it works,
- * what its roles may do, which computations starting approves, and when it
- * stops. Setup's review screen and a draft's detail pane both show it.
+ * what its assistants may do, which commands and plans starting approves, and
+ * when it stops. The setup check, a draft's pane and the Plan fold show it,
+ * each in its own frame.
  * Execution records and capture fingerprints stay in Technical details. */
+import { READ_ONLY_MEANING } from "../../lib/assistantAccess";
+import { Fact, Facts } from "../../ui/Facts";
+import Fold from "../../ui/Fold";
 import { displayPath } from "../../lib/displayPath";
-import type { Mission } from "../../lib/missionClient";
+import { plural } from "../../lib/format";
+import { newMission, type Mission } from "../../lib/missionClient";
+import { limitFacts } from "../tasks/limits";
 
-export default function MissionPlan({
-  mission: m,
-  heading = true,
-}: {
-  mission: Mission;
-  /** Off on the review screen, which has its own heading. */
-  heading?: boolean;
-}) {
+export default function MissionPlan({ mission: m }: { mission: Mission }) {
+  const { budget } = m.definition;
   const checks = m.capabilities.filter((c) => c.kind === "check").length;
-  const variants = m.capabilities.filter((c) => c.kind === "experiment").length;
+  const plans = m.capabilities.filter((c) => c.kind === "experiment").length;
   return (
-    <div className="task-scope">
-      {heading && <h3>Plan and permissions</h3>}
-      <dl>
-        <dt>Folder</dt>
-        <dd>{displayPath(m.scope.runtimeRoot)}</dd>
-        <dt>Starts</dt>
-        <dd>When you choose Start automation</dd>
-        <dt>Role conversations</dt>
-        <dd>
-          Separate assistants plan, investigate, and critically review the work.
-          They can search the selected project and read its saved sources.
-        </dd>
-        <dt>File access</dt>
-        <dd>
+    <>
+      <Facts>
+        <Fact label="Folder">{displayPath(m.scope.runtimeRoot)}</Fact>
+        <Fact label="File access">
           {m.definition.policy.allowEdits
             ? "The investigator can edit a review copy of the project. The planner and reviewer have read-only access."
-            : "Inspect only."}
-        </dd>
-        <dt>Internet access for commands</dt>
-        <dd>
+            : READ_ONLY_MEANING}
+        </Fact>
+        <Fact label="Internet access for commands">
           {m.definition.policy.commandNetwork
-            ? "Uses the source conversation’s existing network permission."
-            : "Disabled."}
-        </dd>
-        <dt>Computation</dt>
-        <dd>
-          {checks} configured checks · {variants} saved analysis variants
-        </dd>
-        <dt>Additional review</dt>
-        <dd>
+            ? "As the conversation allows"
+            : "Off"}
+        </Fact>
+        <Fact label="Computation">
+          {plural(checks, "command")} · {plural(plans, "saved analysis plan")}
+        </Fact>
+        <Fact label="Additional review">
           {Object.values(m.scope.profiles)
             .map((p) => p.profileName)
             .join(", ") || "Built-in critical review"}
-        </dd>
-        <dt>Limits</dt>
-        <dd>
-          {m.definition.budget.maxRounds} rounds ·{" "}
-          {m.definition.budget.maxActions} actions ·{" "}
-          {m.definition.budget.activeSeconds / 3600} active hours
-        </dd>
-        <dt>Stopping rule</dt>
-        <dd>
+        </Fact>
+        {[
+          ["Investigation rounds", String(budget.maxRounds)] as const,
+          ...limitFacts({
+            ...budget,
+            actionTimeoutSeconds:
+              budget.actionTimeoutSeconds ===
+              newMission(m.definition.mode).budget.actionTimeoutSeconds
+                ? undefined
+                : budget.actionTimeoutSeconds,
+          }),
+        ].map(([label, value]) => (
+          <Fact key={label} label={label}>
+            {value}
+          </Fact>
+        ))}
+        <Fact label="Stopping rule">
           Every original criterion assessed as met with evidence, a resource
-          limit, or {m.definition.budget.maxStagnantRounds} rounds without
+          limit, or {plural(budget.maxStagnantRounds, "round")} without
           progress.
-        </dd>
-      </dl>
+        </Fact>
+      </Facts>
       {!!m.capabilities.length && (
-        <details className="task-disclosure">
-          <summary>Computations starting approves</summary>
+        <Fold title="Commands and plans this automation may run">
           <ul>
             {m.capabilities.map((c) => (
               <li key={`${c.kind}-${c.id}`}>
                 <strong>{c.name}</strong>{" "}
-                <span className="task-muted">
-                  {c.kind === "experiment" ? "Analysis variant" : "Check"} · up
-                  to {c.timeoutSeconds} seconds
+                <span className="ui-muted">
+                  {c.kind === "experiment" ? "Saved analysis plan" : "Command"}{" "}
+                  · up to {plural(c.timeoutSeconds, "second")}
                 </span>
               </li>
             ))}
           </ul>
-          <p className="task-muted">
-            Each analysis uses a new copy of its saved inputs and runs with your
-            computer’s permissions. Starting approves the listed variants. If a
-            check changes, approve it again in Project settings → Commands, then
+          <p className="ui-muted">
+            Starting approves these. Each plan uses a new copy of its saved
+            inputs and runs with your computer’s permissions. If a command
+            changes, approve it again in Project settings → Commands, then
             retry.
           </p>
-        </details>
+        </Fold>
       )}
-    </div>
+    </>
   );
 }

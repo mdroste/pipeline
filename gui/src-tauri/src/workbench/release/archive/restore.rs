@@ -313,7 +313,7 @@ struct Unpacked {
 }
 
 fn unpack(source_path: &Path) -> WorkbenchResult<Unpacked> {
-    let temporary = tempfile::tempdir().map_err(|error| {
+    let temporary = crate::private_temp::dir("restore-").map_err(|error| {
         WorkbenchError::storage("Failed to create import staging directory", error)
     })?;
     let file = File::open(source_path)

@@ -10,10 +10,11 @@ import {
 } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { confirmDialog } from "../DialogService";
+import { plural } from "../../lib/format";
 import { dateTimeLabel } from "../../lib/time";
-import { Button, EmptyState, Notice, Select } from "../../ui";
+import { Button, EmptyState, Fold, Notice, Select } from "../../ui";
 import EditUpToDate, { externalChangePath } from "./EditUpToDate";
-import { editStateLabel as editState, type SurfaceApi } from "./shared";
+import { editStateLabel as editState, muted, type SurfaceApi } from "./shared";
 import AcceptanceHistory from "./edits/AcceptanceHistory";
 import EditFiles from "./edits/EditFiles";
 import { useComposerRequest } from "./composerRequest";
@@ -106,6 +107,7 @@ export default function ProjectEdits(props: Props) {
           {!further && (
             <Button
               size="sm"
+              className="shrink-0"
               aria-expanded={creating}
               onClick={() => setCreating(!creating)}
             >
@@ -118,9 +120,9 @@ export default function ProjectEdits(props: Props) {
                 <MenuItem
                   onSelect={() =>
                     void confirmDialog(
-                      "Use the files for this edit in the currently selected research data folder? Choose this only after moving or copying that folder. Inspect the recovered files before accepting changes; Git working copies become ordinary edit copies and checks must be rerun.",
+                      "Pipeline will use this edit’s files from the current research data folder. Do this only after moving or copying that folder. A Git worktree becomes a plain copy. Inspect the recovered files before accepting changes, and run the checks again.",
                       {
-                        title: "Recover a moved edit copy?",
+                        title: "Recover the edit’s copy?",
                         confirmLabel: "Recover copy",
                       },
                     ).then((confirmed) => {
@@ -133,7 +135,7 @@ export default function ProjectEdits(props: Props) {
                     })
                   }
                 >
-                  Recover moved copy
+                  Recover the edit’s copy…
                 </MenuItem>
               )}
               {!selected.body.copyDiscarded && <MenuSeparator />}
@@ -142,7 +144,7 @@ export default function ProjectEdits(props: Props) {
                 disabled={!active}
                 onSelect={() =>
                   void confirmDialog(
-                    "The assistant's proposed changes won't reach your folder, and this edit can't be reopened. Its separate copy of the files stays on your computer.",
+                    "The assistant’s proposed changes won’t reach your folder, and this edit can’t be reopened. The edit’s copy of the files stays on your computer.",
                     {
                       title: "Discard this edit?",
                       confirmLabel: "Discard edit",
@@ -158,7 +160,7 @@ export default function ProjectEdits(props: Props) {
                   })
                 }
               >
-                Discard this edit
+                Discard this edit…
               </MenuItem>
               {!selected.body.copyDiscarded &&
                 [
@@ -171,9 +173,9 @@ export default function ProjectEdits(props: Props) {
                     danger
                     onSelect={() =>
                       void confirmDialog(
-                        "This deletes the edit's separate copy of the files, including files not captured in its history. Saved snapshots and Undo remain available, and your project folder is unchanged. Deleting it can unblock backups when the copy contains unsupported or oversized files. This can't be undone.",
+                        "This deletes the edit’s copy of the files, including files not captured in its history. Saved snapshots and Undo remain available, and your project folder is unchanged. Deleting it can unblock backups when the copy contains unsupported or oversized files. This can’t be undone.",
                         {
-                          title: "Permanently delete this edit's copy?",
+                          title: "Permanently delete the edit’s copy?",
                           confirmLabel: "Delete permanently",
                           destructive: true,
                         },
@@ -187,7 +189,7 @@ export default function ProjectEdits(props: Props) {
                       })
                     }
                   >
-                    Delete retained copy
+                    Delete the edit’s copy…
                   </MenuItem>
                 )}
             </WorkspaceMenu>
@@ -201,20 +203,13 @@ export default function ProjectEdits(props: Props) {
           <StartEdit api={props} onCreated={openEdit} />
         </div>
       )}
-      {!selected && further && (
-        <EmptyState
-          title="No edits yet."
-          description="A conversation edits this folder when you choose it below the message box."
-        />
-      )}
+      {!selected && further && <EmptyState title="No edits yet." />}
       {selected && (
         <div hidden={showSetup}>
           <div className="edit-summary">
             <span>
               {editState(selected.body.state)} ·{" "}
-              {runs
-                ? `${runs} completed run${runs === 1 ? "" : "s"}`
-                : "No runs recorded"}
+              {runs ? plural(runs, "finished run") : "No runs recorded"}
             </span>
             {active && (
               <>
@@ -246,15 +241,18 @@ export default function ProjectEdits(props: Props) {
           </div>
           {selected.body.copyDiscarded && (
             <p>
-              The retained copy was removed. Saved snapshots remain available.
+              The edit’s copy was removed. Saved snapshots remain available.
             </p>
           )}
           {Boolean(selected.body.leftOut?.length) && (
             <p>
               Not in this copy:{" "}
               {fileList(
-                selected.body.leftOut!.map(
-                  (file) => `${file.path} (${LEFT_OUT[file.reason]})`,
+                selected.body.leftOut!.map((file) =>
+                  // A newer Pipeline can record a reason this one can't name.
+                  LEFT_OUT[file.reason]
+                    ? `${file.path} (${LEFT_OUT[file.reason]})`
+                    : file.path,
                 ),
               )}
               .
@@ -317,24 +315,6 @@ export default function ProjectEdits(props: Props) {
               />
             </>
           )}
-          <details className="edit-details">
-            <summary>Working copy details</summary>
-            {selected.body.instruction.includes("\n") && (
-              <p>{selected.body.instruction}</p>
-            )}
-            <p>
-              {selected.body.backend === "git"
-                ? "Separate Git working copy"
-                : "A separate copy of the files you selected."}
-            </p>
-            <p className="font-mono">{displayPath(selected.body.taskRoot)}</p>
-            {active && (
-              <p>
-                After accepting the files, rebuild the manuscript or rerun the
-                analysis to check the results.
-              </p>
-            )}
-          </details>
         </div>
       )}
       <AcceptanceHistory
@@ -342,6 +322,25 @@ export default function ProjectEdits(props: Props) {
         act={act}
       />
       <OwnSaves saves={settled.filter((a) => ownSave(a.body))} act={act} />
+      {selected && (
+        <Fold title="About the edit’s copy" hidden={showSetup}>
+          {selected.body.instruction.includes("\n") && (
+            <p className={muted}>{selected.body.instruction}</p>
+          )}
+          {selected.body.backend === "git" && (
+            <p className={muted}>Separate Git worktree</p>
+          )}
+          <p className={`font-mono ${muted}`}>
+            {displayPath(selected.body.taskRoot)}
+          </p>
+          {active && (
+            <p className={muted}>
+              After accepting the files, rebuild the manuscript or rerun the
+              analysis to check the results.
+            </p>
+          )}
+        </Fold>
+      )}
     </div>
   );
 }

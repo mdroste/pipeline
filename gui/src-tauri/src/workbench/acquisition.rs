@@ -38,10 +38,13 @@ pub fn set_network(store: &Store, ws: &str, enabled: bool) -> WorkbenchResult<bo
 }
 pub fn normalize_doi(value: &str) -> Option<String> {
     let s = value.trim().to_lowercase();
-    let s = s
-        .strip_prefix("https://doi.org/")
-        .or_else(|| s.strip_prefix("http://dx.doi.org/"))
-        .or_else(|| s.strip_prefix("doi:"))
+    let address = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .unwrap_or(&s);
+    let s = ["doi.org/", "dx.doi.org/", "www.doi.org/", "doi:"]
+        .iter()
+        .find_map(|prefix| address.strip_prefix(prefix))
         .unwrap_or(&s)
         .trim();
     if s.starts_with("10.")
@@ -147,9 +150,19 @@ pub async fn crossref_with_contact(
         .as_array()
         .cloned()
         .unwrap_or_else(|| vec![data["message"].clone()]);
-    items.into_iter().take(20).map(|m|{let title=m["title"][0].as_str().unwrap_or("Untitled work").to_string();let doi=m["DOI"].as_str().and_then(normalize_doi);let authors=m["author"].as_array().into_iter().flatten().take(100).map(|a|format!("{} {}",a["given"].as_str().unwrap_or(""),a["family"].as_str().unwrap_or(""))).collect();
+    items.into_iter().take(20).map(|m|{let title=m["title"][0].as_str().unwrap_or("Untitled work").to_string();let doi=m["DOI"].as_str().and_then(normalize_doi);let authors=m["author"].as_array().into_iter().flatten().take(100).filter_map(author).collect();
         let abstract_text=m["abstract"].as_str().map(|s|crate::text::prefix(s,16000).to_string());
         Ok(Candidate{title,doi,authors,year:m["issued"]["date-parts"][0][0].as_i64(),url:m["URL"].as_str().map(str::to_string),abstract_text,metadata:json!({"type":m["type"],"containerTitle":m["container-title"],"license":m["license"],"relation":m["relation"],"published":m["published"]})})}).collect()
+}
+/// A Crossref author's name. An organization has one name, not two.
+fn author(entry: &Value) -> Option<String> {
+    let parts = [&entry["given"], &entry["family"]].map(|part| part.as_str().unwrap_or("").trim());
+    let name = parts.join(" ");
+    let name = match name.trim() {
+        "" => entry["name"].as_str().unwrap_or("").trim(),
+        name => name,
+    };
+    (!name.is_empty()).then(|| name.to_owned())
 }
 pub fn record_lookup(
     store: &Store,
@@ -325,3 +338,6 @@ pub fn reading_queue(
     }
     Ok(queue)
 }
+
+#[cfg(test)]
+mod tests;

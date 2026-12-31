@@ -5,24 +5,25 @@ import {
   digestClient,
   type DigestProject,
 } from "../../lib/workbench/digestClient";
+import { plural } from "../../lib/format";
 import { taskClient } from "../../lib/taskClient";
-import { relativeTime } from "../../lib/time";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import { useSource } from "./data";
 import { List, project, Row, type Props } from "./Rows";
 import { limitOf } from "./layout";
 import AssistantSetup from "./AssistantSetup";
 import { answer } from "./assistant";
 
-const count = (n: number, one: string, many = one + "s") =>
-  n ? `${n.toLocaleString()} ${n === 1 ? one : many}` : "";
 const summary = (p: DigestProject) =>
   [
-    count(p.wordsAdded, "word"),
-    count(p.notesAccepted, "note"),
-    count(p.actionItemsCompleted, "action item done", "action items done"),
-    count(p.conversations, "conversation"),
-    count(p.codeRuns, "run") +
-      (p.failedRuns ? ` (${p.failedRuns} failed)` : ""),
+    p.wordsAdded && plural(p.wordsAdded, "word"),
+    p.notesAccepted && plural(p.notesAccepted, "note"),
+    p.actionItemsCompleted &&
+      plural(p.actionItemsCompleted, "action item done", "action items done"),
+    p.conversations && plural(p.conversations, "conversation"),
+    p.codeRuns &&
+      plural(p.codeRuns, "run") +
+        (p.failedRuns ? ` (${p.failedRuns} failed)` : ""),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -48,13 +49,14 @@ export default function Weekly({
     (p) => ids.includes("all") || ids.includes(p.projectId),
   );
   const text = answer(written.data?.output);
+  const at = (written.data?.updatedAt ?? 0) * 1000;
   return (
     <>
       {text && (
         <div className="dash-review">
           <p>{text}</p>
-          <span className="dash-meta">
-            Written {relativeTime((written.data?.updatedAt ?? 0) * 1000)}
+          <span className="dash-meta" title={dateTimeLabel(at)}>
+            Written {relativeTime(at)}
           </span>
         </div>
       )}
@@ -63,7 +65,7 @@ export default function Weekly({
         errors={digest.error ? [{ id: "digest", message: digest.error }] : []}
         projects={projects}
         limit={limitOf(tile)}
-        empty="Nothing recorded in the last seven days."
+        empty="Nothing recorded this week."
         rows={shown.map((p) => (
           <Row
             key={p.projectId}

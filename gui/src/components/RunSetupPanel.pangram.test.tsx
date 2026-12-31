@@ -22,6 +22,9 @@ vi.mock("./WorkflowPanel", () => ({ default: () => null }));
 vi.mock("./RunModelChoice", () => ({
   default: ({ leading }: { leading?: React.ReactNode }) => leading ?? null,
 }));
+vi.mock("./review-setup/usePdfMethod", () => ({
+  usePdfMethod: () => ({ own: null }),
+}));
 const pdfOptions = vi.hoisted(() => vi.fn());
 vi.mock("./ReviewPdfOptions", () => ({
   default: (props: { localOnly?: boolean }) => {
@@ -231,7 +234,7 @@ describe("Pangram Check on New review", () => {
     await waitFor(() => expect(start()).toBeEnabled());
   });
 
-  it("offers only the whole document when its end can't be found", async () => {
+  it("offers only the whole document when its end can’t be found", async () => {
     answers.pangram_quote = { ...quote, main: null, upTo: true };
     render(<Harness />);
     expect(await screen.findByText(/up to \$7\.90/)).toBeInTheDocument();
@@ -241,7 +244,7 @@ describe("Pangram Check on New review", () => {
     await waitFor(() => expect(choices.at(-1)?.pangram?.appendices).toBe(true));
   });
 
-  it("says why it can't start", async () => {
+  it("says why it can’t start", async () => {
     answers.pangram_quote = new Error("Pangram needs at least 50 words.");
     const { rerender } = render(<Harness />);
     expect(

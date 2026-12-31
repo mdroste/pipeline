@@ -5,14 +5,13 @@ import {
   revisionChecks,
   sourceLineEndings,
 } from "../../lib/passageReview";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { Button, Checkbox, Notice, Spinner, TextField } from "../../ui";
 export default function RevisionEditor({
   source,
   original,
   initialGuidance,
   initialReplacement,
-  title = "Revise source passage",
   applyLabel,
   onApply,
   onRecover,
@@ -22,7 +21,6 @@ export default function RevisionEditor({
   original: string;
   initialGuidance: string;
   initialReplacement?: string | null;
-  title?: string;
   applyLabel: string;
   onApply: (s: string, guidance: string) => Promise<void>;
   onRecover?: (replacement: string, guidance: string) => void;
@@ -46,7 +44,7 @@ export default function RevisionEditor({
     try {
       await fn();
     } catch (e) {
-      setError(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
+      setError(couldnt(`${what}`, e));
     } finally {
       setPending("");
     }
@@ -57,7 +55,7 @@ export default function RevisionEditor({
   };
   return (
     <div className="review-revision">
-      <h3>{title}</h3>
+      <h3>Suggest a revision</h3>
       <pre>{original}</pre>
       <TextField
         multiline
@@ -70,6 +68,7 @@ export default function RevisionEditor({
       />
       <Button
         size="sm"
+        tooltip="Sends the passage and guidance to the configured model. You can edit the replacement yourself."
         disabled={busy}
         onClick={() =>
           void run(
@@ -81,10 +80,6 @@ export default function RevisionEditor({
       >
         Suggest wording
       </Button>
-      <small>
-        Suggest wording sends the passage and guidance to the configured model.
-        You can edit the replacement yourself.
-      </small>
       <TextField
         multiline
         label="Proposed replacement"

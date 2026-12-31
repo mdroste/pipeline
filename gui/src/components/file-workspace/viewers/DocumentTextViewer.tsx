@@ -4,8 +4,7 @@ import type {
   DocumentText,
   FileAdapter,
 } from "../../../lib/fileWorkspaceClient";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
-import ReportIssueLink from "../../ReportIssueLink";
+import { couldnt } from "../../../lib/workbenchError";
 import Notice from "../../../ui/Notice";
 import Spinner from "../../../ui/Spinner";
 
@@ -25,14 +24,12 @@ export default function DocumentTextViewer({
     setDocument(null);
     setError("");
     if (!adapter.documentText) {
-      setError("This document can't be read here. Open it externally.");
+      setError("This document can’t be read here. Open it externally.");
       return;
     }
     adapter.documentText(path).then(
       (value) => live && setDocument(value),
-      (e) =>
-        live &&
-        setError(`Couldn't read this document. ${workbenchErrorMessage(e)}`),
+      (e) => live && setError(couldnt("read this document", e)),
     );
     return () => {
       live = false;
@@ -42,16 +39,16 @@ export default function DocumentTextViewer({
     return (
       <Notice tone="error" role="alert" className="file-pane-notice">
         {error}
-        <ReportIssueLink />
       </Notice>
     );
-  if (!document) return <Spinner label="Reading document…" />;
+  if (!document) return <Spinner label={`Opening ${path}…`} />;
   return (
     <div className="file-document">
-      <p role="note" className="file-status">
-        Text only. Open externally to see the page layout.
-        {document.truncated ? " This view stops at 2 MB of text." : ""}
-      </p>
+      {document.truncated && (
+        <p role="note" className="file-status">
+          This view stops at 2 MB of text.
+        </p>
+      )}
       <article>{document.text}</article>
     </div>
   );

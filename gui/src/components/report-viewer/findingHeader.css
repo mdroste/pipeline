@@ -32,12 +32,12 @@
   font-family: var(--ui-font-sans);
   margin-bottom: var(--ui-space-3);
   font-size: var(--ui-text-label);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   color: var(--ui-muted);
 }
 .reader-position {
   color: var(--ui-text);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 .reader-topic {
@@ -47,9 +47,9 @@
 .reader-title {
   text-wrap: balance;
   font-size: 1.45em;
-  letter-spacing: -0.025em;
+  letter-spacing: var(--ui-tracking-title);
   line-height: var(--ui-leading-tight);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-text);
 }
 .reader-actions {
@@ -64,6 +64,6 @@
     break-after: avoid;
   }
   .reader-title {
-    font-weight: bold;
+    font-weight: var(--ui-weight-semibold);
   }
 }

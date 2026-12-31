@@ -43,7 +43,7 @@ it("names days the way people say them", () => {
   );
 });
 
-it("lists the changes in the paper's terms, sections first", () => {
+it("lists the changes in the paper’s terms, sections first", () => {
   const result = catchUp({ since, now, map, history });
   expect(
     result.items.map((item) => [item.kind, item.title, item.who.join(", ")]),
@@ -135,7 +135,7 @@ it("groups what happened by who did it", () => {
     [
       "you",
       "You",
-      "Ran 03_regressions.do twice. Tables 2 and 3 were rewritten; 1 number in the text no longer matches. Changed 1 Introduction and 4 Main results.",
+      "Ran 03_regressions.do twice. Tables 2 and 3 were rewritten. 1 number in the text no longer matches. Changed 1 Introduction and 4 Main results.",
     ],
     [
       "assistant",
@@ -188,7 +188,7 @@ it("tells the outline who changed each section", () => {
   });
 });
 
-it("falls back to the folder's file list without Git", () => {
+it("falls back to the folder’s file list without Git", () => {
   const result = catchUp({
     since,
     now,
@@ -241,7 +241,7 @@ it("drafts a question that asks for sources, not a stored summary", () => {
   expect(prompt).toContain("citing each file or commit");
 });
 
-it("reads a Word paper's tracked changes and comments by who made them", () => {
+it("reads a Word paper’s tracked changes and comments by who made them", () => {
   const top = map.sections.find((section) => section.level === 1)!;
   const recent = new Date(now - 3_600_000).toISOString();
   const before = new Date(now - 72 * 3_600_000).toISOString();

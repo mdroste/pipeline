@@ -116,10 +116,15 @@ pub fn first_exchange(snapshot: &ConversationSnapshot) -> Option<(String, String
             break;
         }
     }
-    Some((
-        truncate_chars(&user?, MAX_USER_EXCERPT_CHARS),
-        truncate_chars(&assistant?, MAX_ASSISTANT_EXCERPT_CHARS),
-    ))
+    Some(excerpts(&user?, &assistant?))
+}
+
+/// An exchange, no longer than a title needs it.
+pub(crate) fn excerpts(user: &str, assistant: &str) -> (String, String) {
+    (
+        truncate_chars(user, MAX_USER_EXCERPT_CHARS),
+        truncate_chars(assistant, MAX_ASSISTANT_EXCERPT_CHARS),
+    )
 }
 
 pub fn message_text(payload: &Value) -> Option<String> {

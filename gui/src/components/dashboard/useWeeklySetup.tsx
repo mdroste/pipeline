@@ -45,7 +45,7 @@ function pending(key: string): Pending[] {
         (p.run === undefined || typeof p.run === "string"),
     )
   )
-    throw Error("Couldn't read unfinished Dashboard setups.");
+    throw Error("Couldn’t read unfinished Dashboard setups.");
   return rows;
 }
 

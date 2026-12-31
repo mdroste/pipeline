@@ -78,7 +78,7 @@ export function attentionRows(
       category: "task",
       action: {
         kind: "tab",
-        label: "Open task",
+        label: "Open action item",
         tab: "tasks",
         targetId: task.id,
       },

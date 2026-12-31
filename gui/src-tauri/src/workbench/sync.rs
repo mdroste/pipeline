@@ -224,7 +224,7 @@ pub fn forget_computer(store: &Store, device: &str) -> WorkbenchResult<Status> {
     let config = active(&connection)?;
     if device == config.device_id {
         return Err(WorkbenchError::invalid(
-            "To take this computer off the list, choose Stop syncing on this computer.",
+            "To take this computer off the list, choose Stop syncing on this computer under Manage sync.",
         ));
     }
     let root = identity::verified_root(&connection, Path::new(&config.folder))?;

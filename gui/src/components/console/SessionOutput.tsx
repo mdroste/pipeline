@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { sessionName, type summarizeLogs } from "../../lib/consolePresentation";
 import ResponseBody from "./ResponseBody";
 import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
+import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import SavedResponses from "./SavedResponses";
 
@@ -50,23 +52,19 @@ export default function SessionOutput({
     <div className="console-output">
       {runId && !active && (
         <div className="console-output-toolbar">
-          <Button
-            size="sm"
-            variant="quiet"
-            aria-pressed={!showSaved}
-            onClick={() => setSaved(false)}
-            disabled={sessions.length === 0}
-          >
-            Model calls
-          </Button>
-          <Button
-            size="sm"
-            variant="quiet"
-            aria-pressed={showSaved}
-            onClick={() => setSaved(true)}
-          >
-            Saved outputs
-          </Button>
+          <SegmentedControl
+            label="Outputs from"
+            value={showSaved ? "saved" : "calls"}
+            options={[
+              {
+                value: "calls",
+                label: "Model calls",
+                disabled: sessions.length === 0,
+              },
+              { value: "saved", label: "Saved outputs" },
+            ]}
+            onChange={(value) => setSaved(value === "saved")}
+          />
         </div>
       )}
       {showSaved && runId ? (
@@ -84,11 +82,11 @@ export default function SessionOutput({
                 value: String(s.id),
                 label: `${sessionName(s.label, s.request)} · ${
                   s.response?.state === "complete"
-                    ? "Complete"
+                    ? "Finished"
                     : s.response?.state === "error" || s.hasError
-                      ? "Error"
+                      ? "Failed"
                       : active
-                        ? "In progress"
+                        ? "Running"
                         : "Ended"
                 }`,
               }))}
@@ -113,11 +111,16 @@ export default function SessionOutput({
             </Button>
           </div>
           {!response ? (
-            <p className="console-output-empty">
-              {active
-                ? "Waiting for model output. Responses appear here as the model service sends them; some send text only when the call finishes. Activity shows progress in the meantime."
-                : "No response was captured for this model call. Check Activity for errors, or open Saved outputs for the outputs the review kept."}
-            </p>
+            <div className="p-3">
+              <EmptyState
+                compact
+                title={
+                  active
+                    ? "Waiting for model output."
+                    : "No output was captured for this call."
+                }
+              />
+            </div>
           ) : (
             <>
               <div className="console-output-toolbar" role="status">

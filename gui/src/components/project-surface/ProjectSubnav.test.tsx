@@ -19,15 +19,11 @@ it("shows every view in the section as a tab, with no menu", () => {
   expect(onSelect).toHaveBeenCalledWith("tasks");
 });
 
-it("lists Responses among the review views and keeps the open view's tab", () => {
+it("lists Responses among the review views and keeps the open view’s tab", () => {
   const { rerender } = render(
     <ProjectSubnav tab="reviews" onSelect={vi.fn()} />,
   );
-  expect(labels()).toEqual([
-    "Reviews & findings",
-    "Responses",
-    "Send for review",
-  ]);
+  expect(labels()).toEqual(["Reviews and findings", "Responses", "New review"]);
   rerender(<ProjectSubnav tab="responses" onSelect={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Responses" })).toHaveAttribute(
     "aria-current",
@@ -35,7 +31,7 @@ it("lists Responses among the review views and keeps the open view's tab", () =>
   );
 });
 
-it("groups project settings apart from the overview, as one page's tabs", () => {
+it("groups project settings apart from the overview, as one page’s tabs", () => {
   render(<ProjectSubnav tab="exchange" onSelect={vi.fn()} />);
   expect(labels()).toEqual(["General", "Commands", "Sharing"]);
   expect(
@@ -65,7 +61,7 @@ it("draws views that are not destinations, as Changes does", () => {
   expect(show).toHaveBeenCalledTimes(1);
 });
 
-it("sits in the desk's top bar without repeating the section's name", () => {
+it("sits in the desk’s top bar without repeating the section’s name", () => {
   const slot = document.createElement("div");
   document.body.append(slot);
   const { container, rerender } = render(

@@ -1,4 +1,6 @@
 import Button from "../ui/Button";
+import SectionHeading from "../ui/SectionHeading";
+import Well from "../ui/Well";
 
 /** Plain text only: the note is author input, not generated report markup. */
 export default function AuthorNoteSummary({
@@ -12,26 +14,27 @@ export default function AuthorNoteSummary({
 }) {
   if (!note) return null;
   return (
-    <section
-      aria-label="Additional instructions"
-      className="rounded-ui-md border border-line bg-sunken p-4"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-ink">
-          Additional instructions
-        </h2>
-        {onEdit && (
-          <Button size="sm" variant="link" onClick={onEdit}>
-            Edit
-          </Button>
-        )}
-      </div>
-      <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-ink">
-        {note}
-      </p>
-      <p className="mt-3 text-xs leading-5 text-ink-muted">
+    <section aria-label="Additional instructions">
+      <SectionHeading
+        level={3}
+        action={
+          onEdit && (
+            <Button size="sm" variant="link" onClick={onEdit}>
+              Edit
+            </Button>
+          )
+        }
+      >
+        Additional instructions
+      </SectionHeading>
+      <Well className="mt-2">
+        <p className="text-ui-label leading-5 break-words whitespace-pre-wrap text-ink">
+          {note}
+        </p>
+      </Well>
+      <p className="mt-1 text-ui-meta text-ink-muted">
         {batchCount > 1
-          ? `Shared with every review agent for all ${batchCount} documents.`
+          ? `Sent to every reviewer, for all ${batchCount} documents.`
           : "Sent to every reviewer."}
       </p>
     </section>

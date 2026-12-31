@@ -93,7 +93,7 @@ export default memo(function CutList({
             )
           }
         />
-        <blockquote className="edit-passage">
+        <blockquote className="edit-passage ui-diff">
           {before && (
             <span className="cut-beside">
               <InlineMathText text={before} verbatim />{" "}

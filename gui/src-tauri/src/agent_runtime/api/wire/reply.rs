@@ -1,10 +1,11 @@
 //! Reading a provider's finished reply into text and tool calls.
 use super::encoded;
 use crate::agent_runtime::api::records::{arguments_as_text, new_call_id};
-use crate::agent_runtime::api::responses;
+use crate::agent_runtime::api::{failures, responses};
 use crate::connections::ApiProvider as Provider;
 use serde_json::{json, Value};
 
+const INVALID: &str = "Invalid assistant reply";
 const BLOCKED: &str = "The provider blocked this reply or ended it early";
 
 pub(crate) struct Reply {
@@ -40,8 +41,10 @@ fn parse_responses(value: Value) -> Result<Reply, String> {
         responses::Stop::OutputLimit => true,
         responses::Stop::Blocked(_) => return Err(BLOCKED.into()),
         // The provider's own words can echo research text; don't journal them.
-        responses::Stop::Failed(_) => {
-            return Err("The model server could not finish this reply. It was not retried.".into())
+        responses::Stop::Failed(error) => {
+            return Err(failures::sentence(&error)
+                .unwrap_or("The model server could not finish this reply. It was not retried.")
+                .into())
         }
     };
     let calls = reply.calls.into_iter().filter(|_| !truncated);
@@ -125,10 +128,13 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
     let mut calls = Vec::new();
     if provider == Provider::Local {
         if message["role"] != "assistant" {
-            return Err("Invalid assistant reply".into());
+            return Err(INVALID.into());
         }
         // The next request repeats the calls, so each gets its ID there too.
         for call in message["tool_calls"].as_array_mut().into_iter().flatten() {
+            if !call.is_object() || !(call["function"].is_object() || call["function"].is_null()) {
+                return Err(INVALID.into());
+            }
             if call["id"].as_str().is_none_or(str::is_empty) {
                 call["id"] = json!(new_call_id());
             }
@@ -243,7 +249,7 @@ fn validate(provider: Provider, reply: Reply) -> Result<Reply, String> {
         return Err("Duplicate tool call identifiers".into());
     }
     if reply.text.trim().is_empty() && calls.is_empty() && !reply.truncated {
-        return Err("Model returned no assistant response".into());
+        return Err(super::NO_REPLY.into());
     }
     Ok(reply)
 }

@@ -99,7 +99,7 @@ function renderPanel(
   );
 }
 
-async function chooseDesignAction(
+async function chooseWorkflowAction(
   user: ReturnType<typeof userEvent.setup>,
   name: string | RegExp,
 ) {
@@ -170,7 +170,7 @@ describe("WorkflowPanel", () => {
       .setup()
       .click(screen.getByRole("button", { name: "Workflow actions" }));
     expect(
-      screen.getByRole("button", { name: "Compare workflows" }),
+      screen.getByRole("menuitem", { name: "Compare workflows…" }),
     ).toBeVisible();
     expect(
       screen.getByRole("menuitem", { name: "Edit workflow" }),
@@ -230,21 +230,17 @@ describe("WorkflowPanel", () => {
     mockLoad(makeConfig());
     const onProfileChange = vi.fn();
     renderPanel({ onProfileChange });
-    await user.click(
-      await screen.findByRole("button", { name: "Compare workflows" }),
-    );
+    await chooseWorkflowAction(user, "Compare workflows…");
     expect(
       screen.getByRole("dialog", { name: "Compare workflows" }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Compare workflows" }),
+      screen.getByRole("button", { name: "Workflow actions" }),
     ).toHaveFocus();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Compare workflows" }),
-    );
+    await chooseWorkflowAction(user, "Compare workflows…");
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getAllByRole("radio")).toHaveLength(profiles.length);
     expect(
@@ -265,7 +261,7 @@ describe("WorkflowPanel", () => {
       .getByRole("radio", { name: /Paper Review \(Quick\)/ })
       .closest("tr")!;
     expect(chosenRow).not.toHaveAttribute("aria-selected");
-    expect(chosenRow).toHaveAttribute("data-chosen");
+    expect(chosenRow).toHaveAttribute("data-selected");
     expect(invoke).not.toHaveBeenCalledWith(
       "switch_profile",
       expect.anything(),
@@ -289,9 +285,7 @@ describe("WorkflowPanel", () => {
         : load(cmd, args),
     );
     renderPanel();
-    await user.click(
-      await screen.findByRole("button", { name: "Compare workflows" }),
-    );
+    await chooseWorkflowAction(user, "Compare workflows…");
     const dialog = within(screen.getByRole("dialog"));
     await user.click(dialog.getByRole("radio", { name: /Slide Review/ }));
     await user.click(dialog.getByRole("button", { name: "Use workflow" }));
@@ -329,9 +323,7 @@ describe("WorkflowPanel", () => {
         : load(cmd, args),
     );
     renderPanel();
-    await user.click(
-      await screen.findByRole("button", { name: "Compare workflows" }),
-    );
+    await chooseWorkflowAction(user, "Compare workflows…");
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("radio", { name: /Old template/ })).toBeDisabled();
     expect(
@@ -345,15 +337,15 @@ describe("WorkflowPanel", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("combobox"));
     expect(
-      screen
+      within(screen.getByRole("listbox"))
         .getAllByRole("group")
         .map((group) => group.getAttribute("aria-label")),
     ).toEqual(["Built-in", "Your workflows"]);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Workflow actions" }));
     expect(
-      screen.getByRole("menuitem", { name: /Duplicate to edit…/ }),
-    ).toHaveTextContent("Built-in workflows stay as shipped.");
+      screen.getByRole("menuitem", { name: "Duplicate to edit…" }),
+    ).toBeVisible();
   });
 
   it("calls onConfigure when Edit workflow is clicked", async () => {
@@ -361,7 +353,7 @@ describe("WorkflowPanel", () => {
     const onConfigure = vi.fn();
     renderPanel({ onConfigure });
 
-    await chooseDesignAction(userEvent.setup(), "Edit workflow");
+    await chooseWorkflowAction(userEvent.setup(), "Edit workflow");
     expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 

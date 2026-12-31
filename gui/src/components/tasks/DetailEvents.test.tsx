@@ -68,9 +68,9 @@ it("keeps loaded pages of the activity log when the run moves on", async () => {
     <Detail run={run(1)} onUpdated={vi.fn()} onClose={vi.fn()} />,
   );
   expect(await screen.findByText("Event 100")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Load more events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByText("Event 150")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Load more events" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 
   total = 152;
   view.rerender(<Detail run={run(2)} onUpdated={vi.fn()} onClose={vi.fn()} />);
@@ -85,11 +85,23 @@ it("reads one page per 'Load more' click", async () => {
   total = 250;
   render(<Detail run={run(1)} onUpdated={vi.fn()} onClose={vi.fn()} />);
   expect(await screen.findByText("Event 100")).toBeInTheDocument();
-  const more = screen.getByRole("button", { name: "Load more events" });
+  const more = screen.getByRole("button", { name: "Show more" });
   fireEvent.click(more);
   fireEvent.click(more);
   expect(await screen.findByText("Event 200")).toBeInTheDocument();
   await waitFor(() => expect(more).not.toBeDisabled());
   expect(screen.getAllByText("Event 101")).toHaveLength(1);
   expect(screen.queryByText("Event 201")).toBeNull();
+});
+
+it("says how many actions a run has used, once it has started", () => {
+  const used = run(1);
+  used.progress.actions = 3;
+  const props = { onUpdated: vi.fn(), onClose: vi.fn() };
+  const view = render(<Detail {...props} run={used} />);
+  expect(
+    screen.getByText(`3 of ${used.chain.limits.maxActions} actions`),
+  ).toBeInTheDocument();
+  view.rerender(<Detail {...props} run={{ ...used, state: "draft" }} />);
+  expect(screen.queryByText(/^\d+ of \d+ actions$/)).toBeNull();
 });

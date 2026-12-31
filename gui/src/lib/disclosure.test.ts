@@ -56,7 +56,7 @@ describe("wording the model wrote", () => {
     edit("M5", [say]),
   ];
 
-  it("leaves out cuts, the author's own text, and what they didn't accept", () => {
+  it("leaves out cuts, the author’s own text, and what they didn’t accept", () => {
     expect(
       modelSentences(edits, {
         P4: { status: "accept", text: "We measure effort by hours." },
@@ -72,7 +72,7 @@ describe("wording the model wrote", () => {
     expect(modelSentences(edits, {})).toBe(0);
   });
 
-  it("counts a suggestion that stayed in the author's own paragraph", () => {
+  it("counts a suggestion that stayed in the author’s own paragraph", () => {
     const paragraph = (id: string, versions: DocumentEdit["versions"]) =>
       ({
         id,
@@ -102,7 +102,7 @@ describe("wording the model wrote", () => {
     ).toBe(0);
   });
 
-  it("counts a suggestion that went into the project's LaTeX", () => {
+  it("counts a suggestion that went into the project’s LaTeX", () => {
     const original = "Attendance also reflects illness.";
     const text = `Classes shrink. ${original}`;
     const whole = {
@@ -174,7 +174,7 @@ describe("the model that wrote it", () => {
   const row = (step_id: string, model: string) =>
     ({ step_id, model }) as StepModelUsage;
 
-  it("is the writing step's, and otherwise the run's", () => {
+  it("is the writing step’s, and otherwise the run’s", () => {
     const run = [usage("claude-opus-5-6"), usage("gpt-6.3-astra")];
     expect(
       writingModel({
@@ -192,7 +192,7 @@ describe("the model that wrote it", () => {
   });
 
   it("is empty when the run recorded none", () => {
-    const unrecorded = "Codex CLI's choice (not recorded)";
+    const unrecorded = "Codex CLI’s choice (not recorded)";
     expect(
       writingModel({
         usage: [usage("claude-opus-5-6")],

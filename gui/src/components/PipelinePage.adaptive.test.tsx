@@ -127,7 +127,7 @@ const adaptiveCatalog: AutoReviewCatalog = {
 };
 
 async function useAdvancedEditor(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Advanced" }));
+  await user.click(screen.getByRole("radio", { name: "Advanced" }));
 }
 
 describe("PipelinePage", () => {
@@ -186,11 +186,14 @@ describe("PipelinePage", () => {
     await screen.findAllByText("Technical");
     await useAdvancedEditor(user);
 
-    await user.click(screen.getByRole("button", { name: "Schemas" }));
+    await user.click(screen.getByRole("combobox", { name: "Choose a stage" }));
+    await user.click(screen.getByRole("option", { name: /^Schemas/ }));
     expect(screen.getByText("Catalog-backed")).toBeInTheDocument();
     expect(await screen.findByText("Live specialist catalog")).toBeVisible();
     expect(
-      screen.getByText(/1 subject roles · 1 method roles · 10 document genres/),
+      screen.getByText(
+        /1 subject specialist · 1 method specialist · 10 document genres/,
+      ),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Browse catalog" }),
@@ -222,12 +225,12 @@ describe("PipelinePage", () => {
       target: { value: JSON.stringify(withoutContract) },
     });
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "This review must retain x-pipeline-contract",
+      "This workflow must keep x-pipeline-contract",
     );
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("restores the open built-in's own adaptive router", async () => {
+  it("restores the open built-in’s own adaptive router", async () => {
     const user = userEvent.setup();
     const config = makeConfig();
     config.orientation_schema = {
@@ -255,7 +258,7 @@ describe("PipelinePage", () => {
     );
     await user.click(
       screen.getByRole("button", {
-        name: "Restore adaptive router prompt & schema",
+        name: "Restore the specialist prompt and format",
       }),
     );
 
@@ -312,7 +315,7 @@ describe("PipelinePage", () => {
     });
     expect(
       screen.getByRole("button", {
-        name: "Adaptive agents (2–6)",
+        name: "Specialists (2–6)",
       }),
     ).toBeInTheDocument();
     expect(
@@ -324,7 +327,7 @@ describe("PipelinePage", () => {
       screen.getByRole("heading", { name: "Prepare the document" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Prepare the document overview/),
+      screen.getByText("Also chooses the subject and methods reviewers."),
     ).toBeInTheDocument();
     const promptEditor = screen.getByRole("textbox", {
       name: "Document overview prompt",
@@ -336,31 +339,23 @@ describe("PipelinePage", () => {
       "subject_physics_general",
     );
     expect(
-      screen.getByText(
-        /Pipeline fills the catalog placeholders with the current specialist list/,
-      ),
+      screen.getByText(/Catalog placeholders become the current specialists/),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("combobox", { name: "Choose a stage" }));
-    await user.click(
-      screen.getByRole("option", { name: /Adaptive agents.*2–6/ }),
-    );
+    await user.click(screen.getByRole("option", { name: /Specialists.*2–6/ }));
     expect(
-      screen.getByRole("heading", { name: "Adaptive agents" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Their reports are consolidated alongside/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/alongside Contribution & Literature/),
+      screen.getByRole("heading", { name: "Specialists" }),
     ).toBeInTheDocument();
     await chooseOption(
       user,
-      screen.getByRole("combobox", { name: "Number of agents" }),
+      screen.getByRole("combobox", { name: "Number of specialists" }),
       "4",
     );
     expect(
-      selectValue(screen.getByRole("combobox", { name: "Number of agents" })),
+      selectValue(
+        screen.getByRole("combobox", { name: "Number of specialists" }),
+      ),
     ).toBe("4");
     await user.click(
       screen.getByRole("button", { name: "Browse method catalog" }),
@@ -368,8 +363,8 @@ describe("PipelinePage", () => {
     expect(
       screen.getByRole("dialog", { name: "Specialist catalog" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Methods" })).toHaveAttribute(
-      "aria-selected",
+    expect(screen.getByRole("radio", { name: "Methods" })).toHaveAttribute(
+      "aria-checked",
       "true",
     );
     await user.click(
@@ -381,7 +376,7 @@ describe("PipelinePage", () => {
       screen.getByRole("button", { name: "Choose reviewers" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Adaptive agents (4)" }),
+      screen.getByRole("button", { name: "Specialists (4)" }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -431,12 +426,12 @@ describe("PipelinePage", () => {
     render(<PipelinePage onClose={() => {}} />);
 
     const adaptive = await screen.findByRole("button", {
-      name: "Adaptive agents (2–4)",
+      name: "Specialists (2–4)",
     });
     await user.click(adaptive);
 
     const count = screen.getByRole("combobox", {
-      name: "Number of agents",
+      name: "Number of specialists",
     });
     expect(await selectOptionLabels(user, count)).toEqual([
       "Automatic (2–4)",
@@ -445,18 +440,12 @@ describe("PipelinePage", () => {
       "4",
     ]);
     expect(screen.getAllByText("1–2 per paper")).toHaveLength(2);
-    expect(
-      screen.getByText(
-        /alongside Claims & Consistency, Exposition & Architecture/,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/Contribution & Literature/),
-    ).not.toBeInTheDocument();
 
     await chooseOption(user, count, "4");
     expect(
-      selectValue(screen.getByRole("combobox", { name: "Number of agents" })),
+      selectValue(
+        screen.getByRole("combobox", { name: "Number of specialists" }),
+      ),
     ).toBe("4");
   });
 });

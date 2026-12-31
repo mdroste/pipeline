@@ -1,7 +1,7 @@
 //! Conflict inspection and revision-preserving human decisions.
 //!
 //! Each listed question carries a title from its import's decisions, whether
-//! **Take imported** can apply (`taken`), and how the incoming copy relates to
+//! **Use theirs** can apply (`taken`), and how the incoming copy relates to
 //! the version last received from the same sender (`relation`). All three are
 //! derived from what the question already stores; nothing new is persisted.
 use super::authority::{as_sent, note_status, record_body};

@@ -148,7 +148,7 @@ impl<'a> ManuscriptIndex<'a> {
             let mut image_available = false;
             if let Some((root, image)) = self.artifact_root.zip(entry.image) {
                 if files.is_none() {
-                    files = tempfile::tempdir().ok();
+                    files = crate::private_temp::dir("pipeline-pages-").ok();
                 }
                 if let Some(path) = files
                     .as_ref()

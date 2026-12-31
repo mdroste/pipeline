@@ -1,10 +1,10 @@
-import {
-  useId,
-  type InputHTMLAttributes,
-  type ReactNode,
-  type Ref,
-  type TextareaHTMLAttributes,
+import type {
+  InputHTMLAttributes,
+  ReactNode,
+  Ref,
+  TextareaHTMLAttributes,
 } from "react";
+import Field from "./Field";
 
 interface FieldParts {
   label: ReactNode;
@@ -32,10 +32,9 @@ export type TextFieldProps =
       });
 
 /**
- * The one labeled text input or text area (`multiline`), on .ui-input with
- * .ui-field-label, .ui-field-help and .ui-field-error. It links the help and
- * the error to the control through aria-describedby and sets aria-invalid
- * while there is an error. Other props, and the ref, go to the control.
+ * The one labeled text input or text area (`multiline`): Field around an
+ * .ui-input. The help and the error describe the control, and an error marks
+ * it invalid. Other props, and the ref, go to the control.
  */
 export default function TextField(props: TextFieldProps) {
   const {
@@ -49,48 +48,37 @@ export default function TextField(props: TextFieldProps) {
     id,
     ...control
   } = props;
-  const generated = useId();
-  const controlId = id ?? generated;
-  const helpId = help ? `${controlId}-help` : undefined;
-  const errorId = error ? `${controlId}-error` : undefined;
-  const shared = {
-    id: controlId,
-    "aria-describedby":
-      [control["aria-describedby"], helpId, errorId]
-        .filter(Boolean)
-        .join(" ") || undefined,
-    "aria-invalid": error ? true : control["aria-invalid"],
-    className: `ui-input ui-field-control ${inputClassName}`,
-  };
   return (
-    <div className={`ui-field ${className}`}>
-      <label
-        htmlFor={controlId}
-        className={hideLabel ? "sr-only" : "ui-field-label"}
-      >
-        {label}
-      </label>
-      {multiline ? (
-        <textarea
-          {...(control as TextareaHTMLAttributes<HTMLTextAreaElement>)}
-          {...shared}
-        />
-      ) : (
-        <input
-          {...(control as InputHTMLAttributes<HTMLInputElement>)}
-          {...shared}
-        />
-      )}
-      {help && (
-        <p id={helpId} className="ui-field-help">
-          {help}
-        </p>
-      )}
-      {error && (
-        <p id={errorId} className="ui-field-error">
-          {error}
-        </p>
-      )}
-    </div>
+    <Field
+      label={label}
+      help={help}
+      error={error}
+      hideLabel={hideLabel}
+      id={id}
+      className={className}
+    >
+      {(field) => {
+        const shared = {
+          id: field.id,
+          "aria-describedby":
+            [control["aria-describedby"], field.describedBy]
+              .filter(Boolean)
+              .join(" ") || undefined,
+          "aria-invalid": field.invalid ?? control["aria-invalid"],
+          className: `ui-input ui-field-control ${inputClassName}`,
+        };
+        return multiline ? (
+          <textarea
+            {...(control as TextareaHTMLAttributes<HTMLTextAreaElement>)}
+            {...shared}
+          />
+        ) : (
+          <input
+            {...(control as InputHTMLAttributes<HTMLInputElement>)}
+            {...shared}
+          />
+        );
+      }}
+    </Field>
   );
 }

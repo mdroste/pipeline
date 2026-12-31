@@ -136,3 +136,24 @@ test("Workspace storage never needs an exclusive rename", () => {
   const found = [...files].filter(([file, text]) => file.startsWith("workbench/") && text.includes(".persist_noclobber(")).map(([file]) => file);
   assert.deepEqual(found, ["workbench/project/submissions.rs"]);
 });
+
+// A Claude conversation's commands can read the system temporary folder, so
+// what the app stages for itself comes from `private_temp`. App code handles a
+// folder that can't be made, so a line that unwraps one is a test's.
+test("app code stages nothing in the system temporary folder", () => {
+  const app = [...files].map(([file, text]) => [
+    file,
+    text.replaceAll(/^.*tempdir\(\)\.unwrap\(\).*$/gm, ""),
+  ]);
+  const bare = [".tempdir()", "tempfile::tempdir()", ".tempfile()", "NamedTempFile::new()"];
+  assert.deepEqual(sites(app, bare), {
+    // The probes, which developers run by hand with made-up content.
+    "pipeline/codex_server/probe.rs": 1,
+    "workbench/codex/probe.rs": 1,
+    "workbench/codex/probe/discovery.rs": 1,
+    // `scratch`.
+    "private_temp.rs": 1,
+    // The stand-in home folder of the tests.
+    "test_home.rs": 1,
+  });
+});

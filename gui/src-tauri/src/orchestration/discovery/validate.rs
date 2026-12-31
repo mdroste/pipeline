@@ -35,11 +35,11 @@ pub fn definition(d: &Definition) -> Result<()> {
         || d.paper_count > d.shortlist_count
     {
         return Err(
-            "Explore 50–100 candidates, shortlist 1–25, and select 1–9 papers with K <= N".into(),
+            "Choose 50–100 candidate ideas, 1–25 shortlisted ideas, and 1–9 papers, no more than the shortlist".into(),
         );
     }
     if d.idea_agents > MAX_IDEA_AGENTS {
-        return Err(format!("Choose 0–{MAX_IDEA_AGENTS} idea subagents."));
+        return Err(format!("Choose 0–{MAX_IDEA_AGENTS} idea assistants."));
     }
     if d.proposal_reviewers > 4
         || d.proposal_revision_passes > 2

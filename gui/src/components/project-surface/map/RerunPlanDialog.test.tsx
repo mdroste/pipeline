@@ -161,7 +161,7 @@ it("stops a two-script plan after the script that is running", async () => {
   ]);
 });
 
-it("keeps each script's result when the map is read again after the run", async () => {
+it("keeps each script’s result when the map is read again after the run", async () => {
   render(<Page first={behindMap()} reread={currentMap} />);
   const dialog = await screen.findByRole("dialog", {
     name: "Bring 3 tables and figures up to date",
@@ -262,12 +262,12 @@ function linked(refuse = false) {
 const runPlan = async () => {
   render(<Page first={behindMap()} reread={(map) => map} />);
   fireEvent.click(
-    await screen.findByRole("button", { name: "Authorize and run 2 scripts" }),
+    await screen.findByRole("button", { name: "Allow and run 2 scripts" }),
   );
   await screen.findByRole("button", { name: "Close" });
 };
 
-it("goes on when an earlier script wrote the next one's input", async () => {
+it("goes on when an earlier script wrote the next one’s input", async () => {
   const { first, second, inputs } = linked();
   await runPlan();
   expect(ran()).toEqual([`p:${first}`, `p:${second}`]);

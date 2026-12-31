@@ -1,6 +1,6 @@
 //! Reviewers sharing one loaded copy of their material, against the scripted
 //! server.
-use super::scripted_tests::{fixture, step, Behavior, Fixture, PROMPT};
+use super::scripted_tests::{fixture, step, Behavior, PROMPT};
 use crate::pipeline::context_cache::{PreparedContext, PreparedContextPool};
 use crate::pipeline::correction::{Correction, CorrectionSlot};
 use std::sync::Arc;
@@ -16,14 +16,6 @@ fn material(readers: usize) -> Arc<PreparedContext> {
         .unwrap();
     context.expect_readers(None, readers);
     context
-}
-
-impl Fixture {
-    async fn review(&self, prompt: &str, context: &Arc<PreparedContext>) -> String {
-        self.call(prompt, "high", Some(context.clone()), None)
-            .await
-            .unwrap()
-    }
 }
 
 #[tokio::test]

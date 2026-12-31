@@ -70,6 +70,8 @@ it("opens each source at the top", async () => {
     .setup()
     .click(screen.getByRole("button", { name: "Technical" }));
   expect(screen.getByText("Technical notes.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Technical" })).toBeVisible();
+  expect(screen.queryByText(/Phase|Agent/)).toBeNull();
   expect(reader(container).scrollTop).toBe(0);
 });
 

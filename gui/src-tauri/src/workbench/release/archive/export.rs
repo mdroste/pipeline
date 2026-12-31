@@ -8,7 +8,7 @@ use super::format::{
 use super::omissions::{
     archived_references, make_references_portable, missing_files, missing_files_error, FILE_COLUMNS,
 };
-use super::saved_files::{LeftOutFiles, SavedFiles};
+use super::saved_files::{files_in_use, grouped, size, LeftOutFiles, SavedFiles, OTHER_COPY};
 use super::transcripts::{stage_transcripts, StagedTranscript};
 use super::{
     about_you, conversation_files, local_state, now, project_copies, validate_absolute_file,
@@ -21,53 +21,6 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
-
-pub(super) fn collect_files(root: &Path) -> WorkbenchResult<Vec<PathBuf>> {
-    fn visit(
-        root: &Path,
-        at: &Path,
-        files: &mut Vec<PathBuf>,
-        bytes: &mut u64,
-    ) -> WorkbenchResult<()> {
-        for entry in fs::read_dir(at).map_err(|error| {
-            WorkbenchError::storage("Failed to enumerate immutable blobs", error)
-        })? {
-            let entry = entry.map_err(|error| {
-                WorkbenchError::storage("Failed to read immutable blob entry", error)
-            })?;
-            let metadata = fs::symlink_metadata(entry.path()).map_err(|error| {
-                WorkbenchError::storage("Failed to inspect immutable blob", error)
-            })?;
-            if metadata.file_type().is_symlink() {
-                return Err(WorkbenchError::invalid(
-                    "Immutable blob store contains a symbolic link",
-                ));
-            }
-            if metadata.is_dir() {
-                visit(root, &entry.path(), files, bytes)?;
-            } else if metadata.is_file() {
-                *bytes = bytes.saturating_add(metadata.len());
-                if metadata.len() > MAX_ENTRY_BYTES
-                    || *bytes > MAX_ARCHIVE_BYTES
-                    || files.len() >= MAX_ARCHIVE_ENTRIES
-                {
-                    return Err(WorkbenchError::invalid(
-                        "Research archive exceeds its entry or size limits",
-                    ));
-                }
-                files.push(entry.path());
-            }
-        }
-        let _ = root;
-        Ok(())
-    }
-    let mut files = Vec::new();
-    let mut bytes = 0;
-    if root.exists() {
-        visit(root, root, &mut files, &mut bytes)?;
-    }
-    Ok(files)
-}
 
 fn snapshot_database(source: &Connection, target: &Path) -> WorkbenchResult<()> {
     let mut destination = Connection::open(target).map_err(|error| {
@@ -239,7 +192,7 @@ pub(in crate::workbench) fn stage_archive(
             "Choose an archive destination outside Workspace private storage",
         ));
     }
-    let temporary = tempfile::tempdir().map_err(|error| {
+    let temporary = crate::private_temp::dir("backup-").map_err(|error| {
         WorkbenchError::storage("Failed to create archive staging directory", error)
     })?;
     crate::workbench::project::prepare_backup(store)?;
@@ -379,7 +332,8 @@ fn prepare_database(
         "archive Workspace roots",
     )?;
     let blob_root = store.root_path().join("blobs");
-    let blob_files = collect_files(&blob_root)?;
+    // Read from the snapshot, so the files kept are the ones its records use.
+    let blob_files = files_in_use(&snapshot, store.root_path())?;
     // Restore refuses a reference with no file in the archive, so a backup that
     // kept one quietly could never be used. Stop before any file is read.
     let missing = missing_files(
@@ -537,6 +491,43 @@ struct StagedFiles {
     left_out: Vec<LeftOut>,
 }
 
+/// Refuses a store whose required content can't fit in one backup, before any
+/// of it is staged. Everything else is optional and fits in what this leaves.
+fn require_room(
+    prepared: &Prepared,
+    files: usize,
+    copy_files: usize,
+    blob_bytes: u64,
+    copy_bytes: u64,
+) -> WorkbenchResult<()> {
+    if files > MAX_ARCHIVE_ENTRIES {
+        return Err(WorkbenchError::invalid(format!(
+            "No backup was saved. It would hold {} files and a backup can hold {}, which is {} too many. Saved files your research uses: {}. Conversation transcripts: {}. Assistant edit copies: {}. To make room, delete conversations you no longer need, or choose Delete retained copy for finished edits under Changes → Assistant edits.",
+            grouped(files),
+            grouped(MAX_ARCHIVE_ENTRIES),
+            grouped(files - MAX_ARCHIVE_ENTRIES),
+            grouped(prepared.blobs.len()),
+            grouped(prepared.session_count * 2),
+            grouped(copy_files),
+        )));
+    }
+    let bytes = blob_bytes
+        .saturating_add(copy_bytes)
+        .saturating_add(prepared.bytes);
+    if bytes > MAX_ARCHIVE_BYTES {
+        return Err(WorkbenchError::invalid(format!(
+            "No backup was saved. It would take {} and a backup can hold {}, which is {} too much: {} of saved files your research uses, {} of project and conversation records, and {} in assistant edit copies. {OTHER_COPY}",
+            size(bytes),
+            size(MAX_ARCHIVE_BYTES),
+            size(bytes - MAX_ARCHIVE_BYTES),
+            size(blob_bytes),
+            size(prepared.bytes),
+            size(copy_bytes),
+        )));
+    }
+    Ok(())
+}
+
 fn stage_files(
     store: &Store,
     staging: &Path,
@@ -559,6 +550,7 @@ fn stage_files(
         .iter()
         .map(|blob| blob.size_bytes)
         .sum::<u64>();
+    require_room(prepared, reserved, copy_entries, blob_bytes, copy_bytes)?;
     let transcript_budget = MAX_ARCHIVE_BYTES
         .saturating_sub(blob_bytes)
         .saturating_sub(copy_bytes)
@@ -588,6 +580,17 @@ fn stage_files(
             WorkbenchError::invalid(format!("Failed to encode archive manifest: {error}"))
         })?
         .len() as u64;
+    // Each file is also listed, with its name and checksum, so many files can
+    // fill the list before they reach the other limits.
+    if manifest_base > MAX_MANIFEST_BYTES {
+        return Err(WorkbenchError::invalid(format!(
+            "No backup was saved. Its list of files would take {} and can take at most {}. Saved files your research uses: {}. Assistant edit copies: {}. {OTHER_COPY}",
+            size(manifest_base),
+            size(MAX_MANIFEST_BYTES),
+            grouped(manifest.blobs.len()),
+            grouped(copy_entries),
+        )));
+    }
     // Everything optional shares what the rest of the archive leaves. About
     // you goes first, then conversation files, and last the original files of
     // the researcher's papers, which they still have.

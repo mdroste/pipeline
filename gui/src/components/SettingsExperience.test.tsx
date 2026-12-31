@@ -5,6 +5,7 @@ import SettingsPage from "./SettingsPage";
 import ConnectionStatus from "./settings/ConnectionStatus";
 import { makeSettings, catalog } from "../test/settingsFixtures";
 import { PREFERENCES_KEY, readAppPreferences } from "../lib/appPreferences";
+import { onGetStartedRequest } from "../lib/getStarted";
 import { chooseOption, selectValue } from "../test/selectHelpers";
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -113,6 +114,20 @@ it("opens General with ten categories and persists appearance, editor, startup, 
     mocks.invoke.mock.calls.some(([name]) => name === "save_settings"),
   ).toBe(false);
 });
+it("opens the setup guide and the Welcome card from Startup", async () => {
+  const user = userEvent.setup();
+  const opened = vi.fn();
+  const stop = onGetStartedRequest(opened);
+  // Links made while the Welcome card was under Advanced still reach it.
+  view({ initialSection: "advanced", targetId: "welcome-card" });
+  const again = await screen.findByRole("button", { name: "Show again" });
+  await waitFor(() => expect(again).toHaveFocus());
+  await user.click(again);
+  expect(opened).toHaveBeenCalledWith("welcome");
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  expect(opened).toHaveBeenCalledWith("setup");
+  stop();
+});
 it("finds synonyms, shows current values, and opens an advanced parser control", async () => {
   const user = userEvent.setup();
   view();
@@ -126,6 +141,23 @@ it("finds synonyms, shows current values, and opens an advanced parser control",
   });
   await waitFor(() => expect(toggle).toHaveFocus());
   expect(toggle.closest("details")).toHaveAttribute("open");
+});
+it.each([
+  ["Reports to keep", "Maximum saved reports"],
+  ["Size limit (GB)", "Review history size limit in GB"],
+])("opens %s from search and from its earlier name", async (label, target) => {
+  const user = userEvent.setup();
+  const { unmount } = view();
+  await user.type(await screen.findByRole("searchbox"), label);
+  await user.click(
+    screen.getByRole("button", { name: (name) => name.startsWith(label) }),
+  );
+  const found = await screen.findByLabelText(label);
+  await waitFor(() => expect(found).toHaveFocus());
+  unmount();
+  view({ initialSection: "storage", targetId: target });
+  const linked = await screen.findByLabelText(label);
+  await waitFor(() => expect(linked).toHaveFocus());
 });
 it("leaves partial keys private during search and asks before discarding a credential draft", async () => {
   const user = userEvent.setup();
@@ -155,7 +187,7 @@ it("does not persist an empty retention field and only commits valid input", asy
   view({ initialSection: "workflow" });
   // The section re-renders as its storage details load; edit once they have.
   await screen.findByText(/2 reports/);
-  const input = screen.getByLabelText("Review history size limit in GB");
+  const input = screen.getByLabelText("Size limit (GB)");
   await waitFor(() => expect(input).toHaveValue(5));
   await user.clear(input);
   await user.tab();
@@ -327,8 +359,8 @@ it("reports an unacknowledged API key change in the credential row and retries i
   expect(
     await screen.findByText("API key change could not be saved"),
   ).toBeVisible();
-  expect(screen.queryByText("API key saved · encrypted")).toBeNull();
+  expect(screen.queryByText("API key saved")).toBeNull();
   fail = false;
   await user.click(screen.getByRole("button", { name: "Retry key change" }));
-  expect(await screen.findByText("API key saved · encrypted")).toBeVisible();
+  expect(await screen.findByText("API key saved")).toBeVisible();
 });

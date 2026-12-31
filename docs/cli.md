@@ -103,12 +103,14 @@ Choosing a profile for one command leaves the app's selection as it is.
 | `run` | Run one workflow |
 | `batch` | Run a workflow on every document in a folder |
 | `engines` | Check, install, repair, or remove the optional PDF parser |
+| `models` | List, download, check, or remove local models, and set up the engine that runs them |
 | `project status` | Show where a project folder's paper stands and which tables and figures aren't current |
 | `project checks` | List the checks in **Overview → Checks**, each holding or needing a look |
 | `project map` | List each table and figure with the script line that writes it |
 
-`pipeline-cli help <COMMAND>` lists every option. Commands that accept
-`--json` print structured output for scripts.
+`pipeline-cli help <COMMAND>` lists every option. A value can follow its option
+after a space or an equals sign: `--out report.md` or `--out=report.md`.
+Commands that accept `--json` print structured output for scripts.
 
 ## Choose inputs
 
@@ -182,9 +184,9 @@ estimate with the review limits that apply.
 
 PDF inputs need:
 
-- `pdftotext` and a working connection for model extraction;
-- `pdftotext` for Poppler extraction; and
-- the Full Parser for PaddleOCR-VL extraction.
+- `pdftotext` and a working connection for **Your model**;
+- `pdftotext` for **Text layer**; and
+- the installed parser for **Full Parser**.
 
 TeX and DOCX files don't need PDF tools. If something required is missing, the
 run stops before extraction or any model call.
@@ -223,7 +225,7 @@ pipeline-cli run --input paper.pdf --model claude:claude-opus-5-5:max
 `PROVIDER` is `claude`, `chatgpt`, `gemini`, or `local`. Leave `MODEL` empty to
 let the provider choose. Every call that follows your default model uses the
 review model: orientation, parallel and sequential steps, combining results,
-LLM PDF extraction, and revision comparison. Stages that **Settings → Models → Review
+reading PDFs with a model, and revision comparison. Stages that **Settings → Reviews → Review
 models** assigns to another model, and steps the workflow assigns to a
 model, keep their own models. Add `--model-everywhere` to use the review model
 for those too. The usage-limit backup is unchanged.
@@ -499,7 +501,7 @@ These commands share their models with **Settings → Models → Local models**:
 pipeline-cli models
 pipeline-cli models setup
 pipeline-cli models install Qwen/Qwen3-8B-GGUF
-pipeline-cli models check pipeline::Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
+pipeline-cli models check pipeline::Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M
 ```
 
 `models` lists what is on this computer, with the name to give `--model-id`. Add
@@ -526,7 +528,7 @@ next to its download in the app.
 | `1` | A missing dependency, a failed run, a failed report write, a parser problem, a failed file in a batch, or a workflow that `workflow validate` or `workflow install` rejects |
 | `2` | Invalid command or input, found before anything ran |
 | `3` | `project checks` read the folder, and at least one check needs a look |
-| `130` | You interrupted a review or install |
+| `130` | You interrupted a review, an install, or a model check |
 
 ## Running alongside the app
 

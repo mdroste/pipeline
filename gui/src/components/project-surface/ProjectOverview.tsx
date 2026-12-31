@@ -114,7 +114,7 @@ export default function ProjectOverview(props: OverviewProps) {
     } else if (action.kind === "link")
       void Promise.resolve()
         .then(() => openExternal(action.url))
-        .catch(() => props.reportError("Couldn't open the link."));
+        .catch(() => props.reportError("Couldn’t open the link."));
     else fetchRemote();
   };
   const shared: LayoutProps = {
@@ -140,6 +140,11 @@ export default function ProjectOverview(props: OverviewProps) {
     else if (run.kind === "add-document") props.onImportPaper(false);
     else onStartConversation();
   };
+  const unavailable = Object.values(model.signals.sources ?? {}).some(
+    (source) =>
+      source.state === "error" ||
+      (source.state === "ready" && !source.complete),
+  );
   const openBrief = () => {
     setNoteId(brief?.id);
     setPanel("brief");
@@ -153,14 +158,18 @@ export default function ProjectOverview(props: OverviewProps) {
         <div className="overview-identity">
           {!inDesk && props.onAllProjects && (
             <div className="overview-eyebrow">
-              <button type="button" onClick={props.onAllProjects}>
+              <Button size="sm" variant="link" onClick={props.onAllProjects}>
                 All projects
-              </button>
+              </Button>
             </div>
           )}
           {props.showProjectName !== false && (
             <h1
-              className={inDesk ? "sr-only" : undefined}
+              className={
+                inDesk
+                  ? "sr-only"
+                  : "ui-workspace-title ui-workspace-title--large truncate"
+              }
               title={workspace?.name}
             >
               {workspace?.name ?? "Project"}
@@ -187,15 +196,16 @@ export default function ProjectOverview(props: OverviewProps) {
       </header>
       <p className="ov-brief">
         {brief && <span className="ov-brief-text">{brief.body}</span>}
-        <button
-          type="button"
-          className="ov-link"
+        <Button
+          size="sm"
+          variant="link"
+          className="-my-1"
           data-project-tour="brief"
           aria-label={brief ? "Edit project context" : undefined}
           onClick={openBrief}
         >
           {brief ? "Edit" : "Add the research question and context"}
-        </button>
+        </Button>
       </p>
       <WatchNotice
         fallen={watching.fallen}
@@ -208,7 +218,7 @@ export default function ProjectOverview(props: OverviewProps) {
         <Notice
           tone="warning"
           role="alert"
-          title="Couldn't read the project folder."
+          title="Couldn’t read the project folder."
           action={
             <Button size="sm" onClick={() => reading.reload()}>
               Retry
@@ -217,13 +227,9 @@ export default function ProjectOverview(props: OverviewProps) {
         >
           {map
             ? "Showing what Pipeline read last. "
-            : "The paper's outline, tables and figures, and checks are not shown. "}
+            : "The paper’s outline, tables and figures, and checks are not shown. "}
           {reading.error}
         </Notice>
-      ) : map && reading.loading ? (
-        <p className="overview-meta" role="status">
-          Updating project status…
-        </p>
       ) : null}
       {waiting ? (
         <div className="overview-reading">
@@ -247,32 +253,25 @@ export default function ProjectOverview(props: OverviewProps) {
           onCheck={fetchRemote}
         />
         <div className="overview-actions">
-          {!thin && (
-            <button
-              type="button"
-              className="project-home-link"
+          {(!thin || unavailable) && (
+            <Button
+              size="sm"
+              variant="quiet"
               data-project-tour="open-report"
               onClick={() => setPanel("draft")}
             >
-              Builds &amp; reviews
-            </button>
+              Builds and reviews
+              {unavailable && (
+                <span className="ov-unavailable">
+                  {" "}
+                  · some status unavailable
+                </span>
+              )}
+            </Button>
           )}
-          {Object.values(model.signals.sources ?? {}).some(
-            (source) =>
-              source.state === "error" ||
-              (source.state === "ready" && !source.complete),
-          ) && (
-            <button
-              type="button"
-              className="project-home-link"
-              onClick={() => setPanel("draft")}
-            >
-              Some status unavailable
-            </button>
-          )}
-          <button
-            type="button"
-            className="project-home-link"
+          <Button
+            size="sm"
+            variant="quiet"
             data-project-tour="status-tasks"
             onClick={() => {
               close();
@@ -281,7 +280,7 @@ export default function ProjectOverview(props: OverviewProps) {
           >
             Action items
             <Icon name="chevron-right" />
-          </button>
+          </Button>
         </div>
       </footer>
       <Panels {...shared} panel={panel} close={close} noteTarget={noteTarget} />

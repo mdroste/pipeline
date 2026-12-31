@@ -6,9 +6,9 @@ covers **Documents**, **Reviews**, and **Changes**.
 
 Choose **Explore an example project** in **Help**, or under **New to
 Pipeline?** at the bottom of **Home**, for a guided walkthrough using the
-fictional Port Harlan paper from the Reviews tutorial. Try the
+fictional Port Harlan paper from the example review. Try the
 project controls, edit sample notes, and track action items without a model
-connection. Sample changes are discarded when you close the tutorial.
+connection. Sample changes are discarded when you close the example.
 
 Right-click a row, tab, or card for its actions. The menu matches its **…**
 button and adds items to copy its name, path, or text. Right-click a project in
@@ -24,7 +24,7 @@ for open decisions, your schedule, conversations, and action items. **Recent wor
 shows local commits, usage, conversations, and automations. **Automations**
 shows what needs you, your automations, and your schedule. Saved views keep their names and sizes. A new **Today** fits its sections to their contents until you customize the layout.
 
-The page header shows today's date and holds **Customize** and **⋯**. The view
+The page header holds **Customize** and **⋯**. The view
 names sit below the header as tabs, with the project selector beside them.
 Select **All projects** to narrow the current view to a project. Choose
 **Customize** to include several projects. **Follow view** keeps a
@@ -57,15 +57,16 @@ handle and press the arrow keys.
 Choose **Save layout** to keep your changes or **Cancel** to discard them.
 Removing a section leaves its contents in the project.
 
-Use **Add to Dashboard** to save the current search and filters from
-**All projects → Conversations** or open **Action items**. In **Automations**, choose
-**⋯ → Add this list to Dashboard** on **Active** or **History**. The list
+Choose **⋯ → Add this list to Dashboard** to save the current search and filters
+from **All projects → Conversations**, or **Active** or **History** in
+**Automations**. In **Notes → Action items**, choose
+**⋯ → Add this list to Dashboard**. The list
 appears at the top of the last view you used and includes new matches as they
 arrive.
 
 ### Plan your work
 
-- **Needs attention** includes interrupted edits, suggested notes, action items
+- **Needs you** includes interrupted edits, suggested notes, action items
   pinned for today, and automations waiting for a decision. Automation rows
   show the same status words as **Automations** and when they last changed.
   Choose a shortlist to open the discovery run and choose projects to develop.
@@ -85,9 +86,9 @@ arrive.
 
 ### More sections
 
-- **Paper pipeline** lists each project's paper by stage: **Drafting**,
+- **Papers by stage** lists each project's paper as **Drafting**,
   **Submitted**, **Under review**, **Revise and resubmit**, or **Accepted**.
-  Choose a paper, or **Add a paper**, to set its stage, journal, submitted
+  Choose a paper, or **Add paper**, to set its stage, journal, submitted
   date, and revision due date. These details belong to the project. The
   revision date also appears in **Schedule** and **Deadlines**.
 - **Writing progress** shows the words added to each project's paper by day,
@@ -97,7 +98,8 @@ arrive.
   Choose **Mark read** or **Exclude**. Choose a **Zotero** library or
   collection in **Customize** to add your newest Zotero items. In Zotero, turn
   on **Allow other applications on this computer to communicate with Zotero**.
-- **Tasks** lists open Todoist tasks and Trello cards from connected sources.
+- **Todoist and Trello** lists open Todoist tasks and Trello cards from
+  connected sources.
 - **Citations** lists papers from the last 90 days that cite your work, from a
   connected OpenAlex source. **New** marks papers you haven't seen.
 - **New papers** lists arXiv papers from the last 30 days that match the
@@ -175,15 +177,15 @@ open it on GitHub.
 Connections are read-only. Pipeline fetches events and issues when you open
 Dashboard and keeps the results in memory. It refreshes every 15 minutes by
 default while Dashboard is open. Choose **⋯ → Refresh** for an immediate check.
-If a source holds more than Pipeline reads, its row under **Show sources** says
-**incomplete list**.
+If a source holds more than Pipeline reads, its row under **Sources** says
+**Incomplete list**.
 If a calendar exceeds 5 MB, try a smaller calendar.
 
-Choose **Manage** to change the refresh interval, project, privacy options,
-or link. Leave **Replace link** empty to keep the current address. If access
+Choose **Manage** to see when a source was last refreshed and what it holds, or
+to change the refresh interval, project, privacy options, or link. Leave **Replace link** empty to keep the current address. If access
 expires, choose **Reconnect GitHub** or **Reconnect Google** and sign in again.
 Choose **Save changes**. To remove a connection and its project links, choose
-**Disconnect**, then **Confirm disconnect**. Other connections using that
+**Disconnect**, then **Disconnect source**. Other connections using that
 account keep working. Revoke access at the provider to stop access for the
 entire account.
 
@@ -193,8 +195,8 @@ In the sidebar, choose **Projects → All projects**, then **New project**.
 Choose a folder and enter a name.
 Every new project needs a folder; an existing local Git repository works too.
 You can also choose an initial document and its type: **Paper**, **Slides**,
-**Appendix**, **Response letter**, or **Other**. Under **Assistant access**,
-choose **Read only** to let assistants read the folder, or **Allow edits** to
+**Appendix**, **Response letter**, or **Other**. Under **File changes
+allowed**, choose **No** to let assistants only read the folder, or **Yes** to
 let them create and change files. Before allowing edits, make sure the folder
 is backed up, for example with Git or Dropbox, so you can undo any changes an
 assistant makes. Then choose **Create project**.
@@ -206,13 +208,14 @@ Review the selected files, adjust their titles or types, then add them together.
 A matching compiled PDF appears beneath its source. Two talks in different folders
 stay separate even if both use the filename `main.tex`. Archived drafts and
 unmatched PDFs are available under **Other possible outputs**. To scan again
-after adding a new talk, open **Documents** and choose **Discover outputs**.
+after adding a new talk, open **Documents** and choose
+**More actions → Discover outputs…**.
 
-To protect a talk and its compiled PDF together, choose **File locks…** on
-its row in **Discover outputs**, or **Assistant file locks…** in its
+To protect a talk and its compiled PDF together, choose **Assistant locks…** on
+its row in **Discover outputs**, or in its
 **Documents** menu. Review the paths and choose **Lock both files**.
 For talks already imported, open the list in **Documents** (**All documents**
-while reading) and choose **Document list actions → Lock multiple outputs…**.
+while reading) and choose **More actions → Lock several documents…**.
 Choose **Archived only**
 to narrow the list to archived documents. When connecting a folder, the same
 bulk action is available in **Discover outputs**.
@@ -226,14 +229,14 @@ and choose **Lock for assistants**. The row’s **…** menu offers the same act
 Use Ctrl-click (Command-click on Mac) to add or remove individual files and
 folders, or Shift-click to select a range. Right-click any selected row and choose
 **Lock selected for assistants** or **Unlock selected for assistants**.
-Unlock removes direct locks on the selected entries. Unselected parent folders
-keep protecting their contents, and files with their own locks stay protected
+Unlocking affects only the entries you selected. A locked parent folder you did
+not select keeps protecting its contents, and files with their own locks stay protected
 when you unlock only their folder.
 
 A padlock beside the name in the tree or search results shows the file is protected.
 Hover over it to see which folder supplies an inherited lock. Locking a folder
 protects its current and future contents. You can still edit the files. To lift a lock, use the same menu or
-open **Assistant file locks** in the project's folder settings. While locks
+open **Assistant locks** in the project's folder settings. While locks
 are active, assistants use their file tools to edit unlocked paths. Their shell
 commands have read-only project access, and you can launch processing jobs yourself.
 
@@ -247,11 +250,12 @@ stops after the project is created, choose
 In the sidebar, click **Projects**, **Reviews**, or **Automations** to show
 or hide its choices while staying on the current page. Under **Projects**,
 **Recent** lists your three most recently active projects. Choose **Projects →
-All projects** to see **Pinned** and **Recently active** projects. Search
-by project name, research brief, or folder. Choose a project to open its
+All projects** to see them all, the most recently active first. Search
+by project name, project context, or folder. Choose a project to open its
 **Overview**. To open another section, right-click the project and choose
-**Go to…**. **Pin** keeps it at the top on this computer. **Unpin** returns it
-to the recent list. An interrupted edit that needs recovery also appears on
+**Go to**. Choose the pin at the end of a project's row to keep the project at
+the top, under **Pinned**, on this computer. Choose it again to return the
+project to **Recently active**. An interrupted edit that needs recovery also appears on
 the row.
 
 ### Use several folders
@@ -267,7 +271,7 @@ action items, the Journal, and automations use it, so make it the paper's
 folder. In the others you can browse and edit files, run scripts, review the
 assistant's edits, and commit, push, and pull. Choose the folder at the top of
 **Files** or **Changes**. **Settings** beside a folder's name in **Project
-settings** holds its file locks, the paths to leave out, and its version
+settings** holds its assistant locks, the paths to leave out, and its version
 control connection.
 
 Each conversation changes files in one folder and reads the others. Choose the
@@ -281,7 +285,7 @@ Dropbox sync brought the project here, the selector shows a warning and messages
 aren't sent. Choose **Go to Project settings** there to say where the folder is,
 or work in another folder.
 
-Pipeline reads all the folders together. **Tables & figures** ties a table beside
+Pipeline reads all the folders together. **Tables and figures** ties a table beside
 the paper to the script in the code folder that writes it, and **Reviews** lists
 reviews of files in any of them. The main folder's paper is the project's paper.
 If the main folder has none, Pipeline looks in the others.
@@ -291,20 +295,20 @@ they are, and its edit history returns if you add it again under the same name.
 With [Dropbox sync](settings.md#dropbox-sync), it is taken out on your other
 computers too.
 
-### Rename or delete a project
+### Rename or remove a project
 
-In **Projects → All projects**, right-click a project and choose **Rename project…**.
+In **Projects → All projects**, right-click a project and choose **Rename…**.
 Enter the new name and choose **Rename**. You can also choose **Rename project…**
 in **Project settings**. The folder on disk keeps its name.
 
-To remove a project, right-click it in **All projects**, choose **Delete project…**,
-then confirm with **Delete project**. Pipeline keeps the project and its conversations
-in **Deleted projects** and leaves the files on disk untouched. Stop any running
-response or local job in the project first. The project's scheduled automations
+To remove a project, right-click it in **All projects**, choose **Move to Trash…**,
+then confirm with **Move to Trash**. Pipeline keeps the project and its conversations
+in **Trash** and leaves the files on disk untouched. Stop any running
+answer or local job in the project first. The project's scheduled automations
 are paused; resume them on the Automations page after you restore the project.
-To bring it back, expand **Deleted projects** in **All projects** and choose
-**Restore**. If you open a deleted project another way, for example with Back,
-Pipeline shows that it is deleted and offers **Restore**. You can't send messages
+To bring it back, expand **Trash** in **All projects** and choose
+**Restore**. If you open the project another way, for example with Back,
+Pipeline shows that it is in Trash and offers **Restore**. You can't send messages
 there until you restore it.
 
 ### Navigate a project
@@ -318,7 +322,7 @@ The sidebar follows the window: it folds to icons when the window is narrow
 and shows labels when it's wide. Choose the button at the top left, or press
 Control+Command+S on a Mac or Ctrl+Alt+S on Windows and Linux, to fold or
 unfold it until the window next crosses that width. To keep one layout, choose
-**Expanded** or **Icons** under **Settings → General → Appearance & reading →
+**Expanded** or **Icons** under **Settings → General → Appearance →
 Sidebar**. Folded to icons, the sidebar keeps the open project's sections one
 click away, in the same order and with the same names as the expanded sidebar,
 and **Projects** opens the full project navigation.
@@ -348,21 +352,21 @@ The project has seven areas:
 
 Choose an area in the sidebar. The desk toolbar shows the area's views as tabs. **Overview** has **Summary**,
 **Checks**, and **Journal**. **Documents** has **Documents**, **Editor**, and
-**Tables & figures**. **Reviews** has **Reviews & findings**, **Responses**,
-and **Send for review**. **Changes** has **Assistant edits**, **Your
+**Tables and figures**. **Reviews** has **Reviews and findings**, **Responses**,
+and **New review**. **Changes** has **Assistant edits**, **Your
 changes**, and **History**. **Notes** has **Notes** and **Action items**.
 **Files** and **Conversations** have one view each. In **Files**, the
 **Conversation** and **View** controls sit in the window title bar.
 **Project settings** has
 **General**, **Commands**, and **Sharing**. A view's main action, such
-as **Start a review**, sits at the top right of its page.
+as **New review**, sits at the top right of its page.
 
 Choose the project's name in the sidebar to switch projects, rename the project,
 or open **Project settings**. If the sidebar is collapsed or the name has
 scrolled out of view, open the project menu in the desk toolbar. In **Files**,
 use the folder button next to **Conversation** in the title bar. Pinned
 projects come first, followed by recent projects. With more than eight projects,
-type a name or folder in **Search projects…**. **New project…** starts another
+type a name or folder in **Search projects…**. **New project** starts another
 project.
 
 Press Command/Ctrl+K, or choose **Search** in the sidebar, to find any project,
@@ -390,12 +394,13 @@ to that message and marks it for a moment. **All projects** includes
 conversations with no project.
 
 Coverage reports missing captured text, unavailable folders, skipped files,
-and search limits. **Load more matching passages** expands document results;
+and search limits. **Search details** beside the search field says what was
+searched. **Show more passages** expands document results;
 narrow the phrase when a document or folder reaches its limit. Findings
-initially cover the newest 50 reviews, and **Search older findings** includes
-more. Messages are searched in the newest conversations first, and **Search
-older messages** reads further back.
-**Search older automations** includes additional saved step automations.
+initially cover the newest 50 reviews, and **Show more findings** includes
+more. Messages are searched in the newest conversations first, and **Show
+more messages** reads further back.
+**Show more automations** includes additional saved step automations.
 Step automations retain their project context when opened from search.
 Archived records, older document versions, binary
 files, and ignored folders are excluded. **Actions** opens pages or review
@@ -417,8 +422,9 @@ New conversation** starts one with no project. Once you have one, **Projects →
 Unfiled conversations** lists them. Choose **All projects → Conversations** to see conversations across projects.
 Use **New conversation** there to start a conversation without a project. Search conversations or use
 the **Unfiled** and **Archived** filters. Choose a chat to resume it, or its project name to open the project.
-**Move to project…** adds a standalone chat to a project; **Change project…**
-lets you move it elsewhere or choose **Unfiled** to remove its project.
+In a row's **⋯** menu, **Move to project…** adds a standalone chat to a project;
+**Change project…** lets you move it elsewhere or choose **Unfiled** to remove
+its project.
 The transcript stays with the conversation. Choose **All conversations** under a project's
 conversations in the sidebar to search its conversations, open **Archived**,
 or **Show older conversations**. A conversation joins these lists once you send
@@ -431,7 +437,7 @@ Each conversation you open gets a tab above its messages. Choose a tab to
 switch conversations, drag tabs to reorder them, or close a tab to put the
 conversation away. Command+W on a Mac, or Ctrl+W on Windows and Linux, closes
 the open tab. Closing a tab deletes nothing; reopen the conversation with
-**Find conversation** or from the conversation list. A reply keeps running when you
+**Find conversation** or from the conversation list. An answer keeps running when you
 switch to another tab. Each project remembers its open tabs.
 
 While the assistant works, a line under your message says what it is doing:
@@ -439,18 +445,19 @@ While the assistant works, a line under your message says what it is doing:
 "Running a command", or "Searching the web". When the answer arrives, a folded
 line above it sums up the work, for example **Worked for 1m 12s · read 3 files
 · ran 1 command · edited 2 files**. Open it to see each file read, command run,
-and file changed. An answer that used no tools has no such line. A response
-stopped before it answered keeps the line under your message.
+and file changed. An answer that used no tools has no such line. If you stop
+the assistant before it answers, the line stays under your message.
 
 Right-click a conversation in a list, in the sidebar, or on its tab to rename,
-move, archive, or delete it, or to copy its title. A tab's menu also closes
-it, the other tabs, or the tabs to its right.
+move, export, archive, or delete it, or to copy its title. The open
+conversation's menu has the same actions. A tab's menu also closes it, the
+other tabs, or the tabs to its right.
 
 Each message has small buttons below it, always in the same order. **Copy**
 and **Quote in reply** come first, then **Second opinion** or the second
-model's own actions, and **Remember this decision** under answers. **More**
-copies the message as Markdown or as plain text. They show when you point at or tab to a
-message, and stay in view under the latest answer. **Edit and send again**,
+model's own actions. **More** copies the message as plain text and, under an
+answer in a project, has **Remember this decision**. They show when you point
+at or tab to a message, and stay in view under the latest answer. **Edit and send again**,
 under your last message, puts it back in the message box; with the message
 box empty, the Up arrow key does the same. Right-click a message for the same
 actions. A table, equation, code block, or link inside a message has its own
@@ -467,9 +474,9 @@ again as you scroll back down. While you read earlier messages, **Jump to
 latest**, the round button above the message box, returns to the newest
 message. A dot on it means new text arrived since you scrolled up.
 
-If a response fails, a line under it says why. **Retry** sends your last
-message again, and only when you choose it. **Copy details** copies the
-reason. When you've reached a usage limit, **Change model** opens the model
+If an answer fails, a line under it says why. **Retry** sends your last
+message again, and only when you choose it. **Copy error details**
+copies the reason. When you've reached a usage limit, **Change model** opens the model
 selector; when you're signed out, **Open model settings** opens **Settings →
 Models**.
 
@@ -480,8 +487,8 @@ can also take up to 100 calls to the model on an API or local connection, and up
 what remains. Send another message to continue. An automation stops for you when a
 step reaches the limit of 100 or 400, so a partial answer isn't passed on.
 
-A new conversation shows its project, its sources and its access, with a few
-starting points such as **Summarize the main paper**. Choosing one puts it in
+A new conversation offers a few starting points, such as
+**Summarize the main paper**. Choosing one puts it in
 the message box; nothing is sent until you send it.
 
 The conversation’s **Outline** searches the messages loaded so far. In a long
@@ -503,14 +510,14 @@ Your Mac transcribes speech on the device. After a short pause, Pipeline
 sends the text to the conversation’s primary model with the usual tools,
 approvals, and charges. Pipeline saves the exchange as text and keeps no
 audio recording. The microphone stays off while the assistant answers.
-Pipeline reads the completed reply aloud, then listens for your next question.
+Pipeline reads the completed answer aloud, then listens for your next question.
 
 - **Mute mic** discards the question in progress. Choose **Resume** to speak again.
-- **Skip reply** stops playback and opens the microphone for your next question.
+- **Skip answer** stops playback and opens the microphone for your next question.
 - **End voice chat** or Escape turns off voice chat. Switching conversations
-  also ends it. Use **Stop response** to stop a reply still in progress.
+  also ends it. Use **Stop** to stop an answer still in progress.
 
-Keep each question under 55 seconds. For long replies, Pipeline reads the
+Keep each question under 55 seconds. For long answers, Pipeline reads the
 opening aloud and shows the full text in the conversation. Voice chat
 requires on-device speech recognition for your Mac’s language.
 
@@ -519,11 +526,11 @@ requires on-device speech recognition for your Mac’s language.
 A conversation with no project folder has its own private working folder. The
 assistant can create and change scripts, data, and other files there, and they
 stay available in later messages. This works under **Read only** too, because
-the folder holds only what the conversation made. Commands can't reach your
-other folders.
+the folder holds only what the conversation made. Commands can't read the rest
+of your home folder or the drives you connect.
 
-API and **Local / custom** models need general commands for this, which run on
-macOS, or Linux with `bubblewrap` and `socat`. A local model also has to be one that
+API and local models need general commands for this, which run on
+macOS, Windows 11, or Linux with `bubblewrap`. A local model also has to be one that
 can use tools. See [API conversations](connections.md#api-conversations).
 
 **Artifacts** lists the files in the conversation's working folder. Deleting
@@ -539,7 +546,7 @@ Use **Source** to read Markdown with syntax highlighting, or **Preview** to read
 the rendered document. Scripts open in the source viewer. Choose **Edit**
 to change a supported text file up to 2 MB, then choose **Save**. When the
 conversation uses a review copy, saves go to that copy. For files in the
-project folder, **More file actions → Open in Files** opens the full editor.
+project folder, **More actions → Open in Files** opens the full editor.
 
 For a Python script or Stata do-file, choose **Run** and review the working
 folder before starting. Save any edits first. The script runs with your local
@@ -547,16 +554,17 @@ file access, and its output appears in the pane. Choose **Stop** to cancel.
 Runs time out after 10 minutes. Recent output stays available while Pipeline
 is open.
 
-Choose **More file actions → Open a copy with…** to pick an editor or runner on
+Choose **More actions → Open a copy with…** to pick an editor or runner on
 your computer. The app receives a temporary copy with the original filename.
 Use **Save As** in that app to keep changes.
 
 ### Choose a model
 
 Below the message box, the model selector shows the model and its thinking
-level, for example **GPT-5.5 · Medium**. Open it to choose **ChatGPT**,
-**Claude Code**, **Claude Code (API)**, **OpenAI API**, **Anthropic API**,
-**Gemini API**, or **Local / custom** under **Connection**, then a model.
+level, for example **GPT-5.5 · Medium**. Open it to choose **ChatGPT plan**,
+**Claude plan**, **Claude Code with Console billing**, **OpenAI API key**,
+**Anthropic API key**, **Gemini API key**, or **Local or custom server** under
+**Connection**, then a model.
 **Automatic** uses the connection’s default. API and local connections also
 accept a name under **Model ID**. **Thinking**, in the same menu, shows the
 levels available for the selected model.
@@ -589,7 +597,7 @@ goes, which [File changes](connections.md#conversation-access) sets:
   does each new file and each file saved from the web. The request shows the
   file and the lines that would change, or a new file's text. Nothing is
   written until you choose **Allow once**. If the file changes before you
-  answer, the edit is refused. Stopping the response, changing **Access**, or
+  answer, the edit is refused. Stopping the answer, changing **Access**, or
   quitting Pipeline withdraws the request.
 
 Two things don't ask. Commands you have
@@ -607,7 +615,7 @@ Pipeline asks you about it. That choice covers the one command, so **Always
 allow in this conversation** isn't offered.
 
 To keep the provider, model, thinking, and access in one menu, turn on
-**Settings → Conversations → Combine model settings in one menu**.
+**Settings → Conversations → Use one menu for model settings**.
 
 ### Ask a second model
 
@@ -659,8 +667,8 @@ A document reaches the assistant only when you add it as a source or an
 enabled tool reads it. Select an item and choose **Add to conversation**.
 Adding a source sends nothing until your next message.
 
-From the message box, choose **+** → **Add a source from this project**.
-**Add as source** attaches that version of a document. **Send with every
+From the message box, choose **+** → **A document in this project…**.
+**Add** attaches that version of a document. **Send with every
 message** sends a document's latest version with each message, in place of the
 project's main document.
 
@@ -685,8 +693,8 @@ decisions you want every conversation to follow as [notes](#notes).
 
 ### Set assistant instructions
 
-Open **Assistant settings** from the conversation menu. Choose an agent
-profile for the kind of work the conversation is for:
+Open **Assistant settings** from the conversation menu. On **Profile**, choose
+an **Assistant profile** for the kind of work the conversation is for:
 
 - **Default** adds nothing to the assistant's usual behavior.
 - **Research** helps sharpen questions, design analyses, interpret results,
@@ -694,12 +702,14 @@ profile for the kind of work the conversation is for:
 - **Writing** drafts, edits, and revises the manuscript and referee
   responses. It follows your style notes and examples from
   [About you](settings.md#how-assistants-use-your-writing) once you add some.
-- **Data & code** writes and checks analysis and replication code. With
-  **Allow edits**, it can also run commands you have tested, by the path of their
+- **Data & code** writes and checks analysis and replication code. Where it can
+  change files, it can also run commands you have tested, by the path of their
   script. After a script changes, approve its command again before it can run.
 
 For a structured check, such as an empirical results audit, a theory audit, or
 a literature review, choose a guided task on the **Guided tasks** tab instead.
+The literature review also needs a source to check: use **Add document** to add
+at least one besides the paper itself.
 If the guided task suggests different access, Pipeline asks before switching
 the conversation to it, and **Turn off guided task** puts back the access you
 had before.
@@ -708,7 +718,6 @@ sources, and a paper you attach is sent with your messages.
 
 **Access** below the message box sets this conversation's access: **Read
 only**, **Ask before changes**, **Automatic review**, or **Work freely**.
-**Assistant settings** shows the current access.
 To change it for every conversation in the project, open **Project settings**
 and choose under **Assistants**. Conversations pick up the project's choice
 with their next message, unless they set their own **Access**.
@@ -747,24 +756,25 @@ checks.
   own copy.
 - On **System prompt**, keep the provider's base prompt or choose
   **Replace base prompt**. **Additional instructions** are added either way.
-- On **Tools & context**, choose which Pipeline tools the profile can use.
-- On **Access & inheritance**, set file changes, web search, and
-  command internet access.
+- On **Tools and context**, choose which Pipeline tools the profile can use.
+- On **Access**, set file changes, web search, and command internet access.
+- **What the assistant receives** shows the tools and instructions that go with
+  your next message.
 
 Editing a custom profile changes every conversation that uses it, starting
 with the next message. These settings apply to every connection.
 [Conversation access](connections.md#conversation-access) explains file access,
 web search and commands.
 
-Replies stream as the assistant works. Choose **Stop**, or press Escape in the
-message box, to interrupt the response and its tools. API billing after an interruption is explained under
+Answers stream as the assistant works. Choose **Stop**, or press Escape in the
+message box, to interrupt the answer and its tools. API billing after an interruption is explained under
 [API conversations](connections.md#api-conversations).
 
-Each conversation runs one response at a time, and conversations run side by
+Each conversation runs one answer at a time, and conversations run side by
 side. You can send in one conversation while others are responding, and an
 automation working in another conversation never holds yours. Each tab and the
 conversation list mark the conversations that are responding, **Activity**
-lists every response that's running, and **Stop** stops only the conversation
+lists every answer that's running, and **Stop** stops only the conversation
 you're in.
 
 If an automation is still running in the conversation, a message you send
@@ -773,48 +783,55 @@ isn't sent: it stays in the message box, and a notice says what's running.
 When the assistant needs your approval, the request appears in the
 conversation under the message that asked. If you've scrolled away,
 **1 approval waiting · Review** above the message box brings you back to it.
-A response in another conversation that needs your approval shows a notice
+An answer in another conversation that needs your approval shows a notice
 wherever you are in the app, one for each conversation that's waiting.
 
 ### Queue your next message
 
 While the assistant works, type a follow-up and choose **Queue** or press
-your send shortcut. **Stop** remains available for the current response.
+your send shortcut. **Stop** remains available for the current answer.
 The follow-up waits above the message box,
-marked **Queued, sends when … finishes**, and goes out once when the response
+marked **Queued, sends when … finishes**, and goes out once when the answer
 completes, even if you've opened another conversation or page. Several messages
 go out one at a time, in order. Each uses the model you queued it with and the
 conversation's current access, and leaves what you're typing alone.
 
-If the response fails or you stop it, the messages stay queued: choose
+If the answer fails or you stop it, the messages stay queued: choose
 **Send now** when you're ready, and the others follow. Messages also stay queued
 when you quit Pipeline, and wait for **Send now** the next time. A message that
 couldn't be sent says why. **Edit** puts it back in the message box, and
 **Remove** takes it out of the queue. If you move the conversation to another
 project or connection, choose **Edit** to send its queued messages there. A
-message for the second model can't be queued; send it once the response finishes.
+message for the second model can't be queued; send it once the answer finishes.
+
+To keep a message for later while no answer is running, choose **+**, then
+**Queue without sending**. The message leaves the message box and waits until you
+choose **Send now**.
 
 To correct or add to work already under way, choose **Send now** while the
-response runs. The message joins that response, and the assistant reads it at
-its next step, such as when a command finishes. If you stop the response first,
+answer runs. The message joins that answer, and the assistant reads it at
+its next step, such as when a command finishes. If you stop the answer first,
 the message stays in the conversation and the assistant reads it with your
 next one.
 
-**Activity and queued messages** in the conversation menu lists the same queue under
-**Follow-up messages**. You can also write a message there and choose
-**Queue next message**. A message queued there is sent only when you choose
-**Run next**. You can queue up to 20 messages, reorder them, or cancel them.
-If your sources or settings change, **Review current context** shows the
-difference. If Pipeline can't tell whether a message was sent, it's marked
-**Not confirmed**. **Check message status** looks again, and **Dismiss** ends
-it without resending.
+You can queue up to 20 messages. The **⋯** menu beside each one has **Move up**
+and **Move down**, copies its text, and opens its **Details…**. If your sources
+or settings change while a message waits, choose
+**Review sources before sending…** once the answer finishes. It shows what
+changed, and **Update message** saves the current sources and settings with the
+message without sending it. If Pipeline can't tell whether a message was sent,
+it's marked **Not confirmed**. **Check message status** in its **⋯** menu looks
+again, and **Dismiss** ends it without resending.
+
+**Queue history** in the conversation menu lists the messages that have left the
+queue, with whether each was sent and whether its answer finished.
 
 ### Start fresh with selected sources
 
-Under **New conversation from selected context**, choose
-**Preview selected context**, tick the sources to keep, and choose
-**Start a new conversation with these sources**. The new conversation starts
-without the chat history or edit permission.
+In a project conversation, choose **New conversation with these sources…** in the
+conversation menu, clear the sources you don't need, and choose
+**Start conversation**. The new conversation starts without the chat history or
+edit permission.
 
 ## Overview
 
@@ -825,49 +842,46 @@ beside the question opens the project's context. **Add** adds a
 **Project folder…** when none is attached. **Ask** starts a conversation, and
 the settings button opens **Project settings**.
 
-**Next step** names the one thing to do next, with a button to do it.
+The page starts with the one thing to do next, with a button to do it.
 Anything blocking your work comes first, then items you pinned, edits to
 review, the latest **Next step** note you saved, and your action items. After
 those come tables and figures that are out of date and the conversation or
 file you left off. When nothing is waiting, it is what the project still
 lacks, such as a folder or a document. Notes the assistant suggests wait under
-**Needs attention**. When you finish a saved next step, choose **Open note**,
+**Needs you**. When you finish a saved next step, choose **Open note**,
 then **Mark no longer current**. The sections below appear
 as the project grows. Each shows a few rows. Choose **Show more** to expand a list in place or a named link such as **All responses** to open that view. For a LaTeX, Quarto, R Markdown or Word paper,
 Pipeline reads the status from the attached folder.
 
 | Section | What it shows |
 | --- | --- |
-| Status line | The paper's main file, when it was last built, its pages and words, and a count of anything that needs a look. Each count opens its list. A Quarto or R Markdown paper was last rendered; a Word paper was last saved, by whom, as its document properties say. Without a paper, the main document and when it was saved. The menu beside it reads, edits, or compares the document |
-| **Needs attention** | Blockers, proposed decisions, and open tasks after the next step. **Show more** lists every item with a search, including items set aside for later |
+| Status line | The paper's main file, when it was last built, its pages and words, and how many references are undefined and how many numbers need checking. Each count opens **Checks**. A Quarto or R Markdown paper was last rendered; a Word paper was last saved, by whom, as its document properties say. Without a paper, the main document and when it was saved. The menu beside it reads, edits, or compares the document |
+| **Needs you** | Blockers, proposed decisions, and open action items after the next step. **Show more** lists every item with a search, including items set aside for later |
 | **Pick up** | Return to a conversation, a saved version, your last place in the code or paper, or another saved document. **Show more** expands a mixed list in place. **All conversations** opens the project’s conversations |
 | **Paper** | The paper's sections, those with open items first. Open a section at its first line, or at the start of the document for Word. Each lists its changes and open items, such as a table behind its code |
-| **Tables & figures** | The tables and figures that need a look first, each with its state and the script line that writes it |
-| **Checks** | The checks that need a look, then those that hold |
-| **Responses** | For a revision: referee comments with no reply first, then the rest |
+| **Tables and figures** | Shown while one needs a look. Those come first, each with its state and the script line that writes it |
+| **Checks** | Shown while a check needs a look. Those come first, then the checks that hold |
+| **Responses** | Shown while a referee comment has no reply. Those come first, then the rest |
 | **Theory** | For a paper with theorems, lemmas, propositions, or assumptions: results, with proofs to reread first. **Open theory** opens the full theory view, with **Trace dependencies** and **Ask which steps depend on it** |
 | **Since your last visit** | Changes by coauthor, section, table or figure, including commits waiting to merge. **Show more** lists each change, who made it, and **Summarize in a paragraph**. For Word papers, Pipeline uses the authors recorded for tracked changes and comments |
-| Footer | Version control in plain words, such as **All changes saved to version history** or **3 changes not yet saved**, and whether the shared copy has new commits. Choose it to open **Changes → Your changes**. **Check GitHub for updates** checks the remote. **Builds & reviews** and **Action items** sit beside it |
+| Footer | Version control in plain words, such as **All changes saved to version history** or **3 changes not yet saved**, and whether the shared copy has new commits. Choose it to open **Changes → Your changes**. **Check GitHub for updates** checks the remote. **Builds and reviews** and **Action items** sit beside it |
 
 Use an attention item's menu to **Pin for today** or choose **Later · 24 hours**.
 A deferred item returns after 24 hours or when its source revision changes.
 Blockers cannot be deferred. Ordinary uncommitted work stays in the footer.
-If action items span multiple pages, the full list says so; **Action items**
-opens all of them.
 
 A project saved with an Overview layout from an earlier version opens this
 page too.
 
-The project's context combines the brief and notes, in the same list as the
-Notes view.
-**In brief** shows saved, pinned notes together; the other filters keep other
-notes within reach without losing unsaved edits. **Pin in project brief**
-chooses its contents.
-**Hide from the assistant** keeps a note out of conversations. A transcript's
-**Remember this decision** action lets you edit a proposed note before saving
-it. The note ends with the name of the conversation it came from.
+**Project context** holds the notes that describe the project, in the same list
+as the Notes view. **In context** shows them together. The other filters keep
+other notes within reach without losing unsaved edits. **Add to project
+context** in a note's menu chooses what it holds.
+**Hide from the assistant** keeps a note out of conversations. **Remember this
+decision**, in an answer's **More** menu, lets you edit a proposed note before
+saving it. The note ends with the name of the conversation it came from.
 
-**Builds & reviews → Sources and freshness** explains scope, last load time,
+**Builds and reviews → Sources and freshness** explains scope, last load time,
 partial results, and unavailable sources, with independent refresh buttons.
 Build results belong to the document recorded in their receipt. Review coverage
 uses matching content identity, not import dates. Local Git checks never fetch
@@ -906,7 +920,7 @@ from another computer are listed as yours.
 
 Files and the Editor share unsaved source text for the same file and working copy.
 Saved snapshots and isolated edit copies stay separate. In the Editor, choose
-**Review findings beside source** to keep feedback visible; select source text
+**Show review findings** to keep feedback visible; select source text
 and choose **Ask about selected source** to carry that passage to a conversation.
 
 ### What Pipeline reads from the folder
@@ -989,13 +1003,13 @@ because Git keeps no record of a run that gave the same result. So are files
 from a downloaded archive that all have one time.
 
 Pipeline does not follow notebooks or paths a script builds while it runs.
-The line under each list says what was read.
+**Map coverage**, under each list, says what was read.
 
 **Numbers in the text.** Pipeline remembers the last few versions of each
 generated table. A number in the paper's text that equals a table cell is tied
 to that cell, whether it is typed as text or as mathematics, as in `$-0.062$`.
 If the cell later changes and the text does not, the number appears under
-**Numbers the text takes from it** for that table, with the cell's new value.
+**Numbers that match a cell** for that table, with the cell's new value.
 When panels repeat a row's name, the row is named with its panel. Choose **Dismiss** when the match was a coincidence. These
 table versions are kept with Pipeline's own data, not in your folder.
 
@@ -1051,8 +1065,9 @@ comments; writing it again replaces only that block. **Copy instead** copies
 it.
 
 **Research checks** compares the citation keys in your LaTeX, Quarto, or
-Markdown files with your bibliographies. **Configure and view history** chooses the files, checks them,
-and lists past results.
+Markdown files with your bibliographies. The row shows the last result.
+**Check saved files now** checks again, and **Check settings** opens
+**Project settings**, where you choose the files and see past results.
 
 ### Journal
 
@@ -1081,7 +1096,7 @@ such as the script line that writes a table and the sentences that quote it,
 and attaches its files as sources. A data file is attached as its dictionary,
 without rows. **Suggested** offers questions drawn from where the project
 stands, such as a number in the text whose table changed. **Jump to** opens a section, table, or file, and
-**Recipes** starts a recipe's instructions. A question opens as a draft in a
+**Guided tasks** starts a guided task's instructions. A question opens as a draft in a
 new conversation; nothing is sent until you send it.
 
 ### Project settings
@@ -1090,7 +1105,7 @@ Open **Project settings** from the settings button on **Overview**, or from
 the project's name in the sidebar or desk toolbar. It is one page with three
 tabs. **General** holds the project's settings in this order:
 
-- **Assistants** sets the access mode, field and conventions, and use of About
+- **Assistants** sets whether assistants may change files, field and conventions, and use of About
   you for every conversation in the project. See
   [Set assistant instructions](#set-assistant-instructions).
 - **Documents** has **Add document** and **Import LaTeX folder**, also under
@@ -1098,7 +1113,7 @@ tabs. **General** holds the project's settings in this order:
   version. Each document has its own current version and history in
   **Documents**. A reference version that is no longer listed with its
   document is named by the date it was saved.
-- **Folder & exclusions** has **Attach folder**, **Refresh file list**,
+- **Folder and exclusions** has **Attach folder**, **Refresh file list**,
   **Check for changes every 30 seconds**, and
   **Folders and files to leave out**. **Refresh file list** reads every file.
   The 30-second check, and the check when you return to Pipeline, compare each
@@ -1106,34 +1121,36 @@ tabs. **General** holds the project's settings in this order:
   OneDrive are listed but not downloaded.
 - **Version control** connects the folder to a remote and shows its status.
   See [Version control status](#version-control-status).
-- **Milestones & checks** holds research checks, milestones and packages, and
-  **Earlier research records** in a project that has some. See
-  [Earlier research records](#earlier-research-records).
+- **Snapshots** saves named versions of the project, and **Citation check**
+  sets up the check of your citation keys. See
+  [Snapshots and the citation check](#snapshots-and-the-citation-check).
+- **Earlier records** appears in a project that has some. See
+  [Earlier records](#earlier-records).
 
 **Commands** and **Sharing** are covered under
 [Command settings](analysis-and-writing.md#command-settings) and
-[Project package](#project-package).
+[Share project](#share-project).
 
-An older project with no folder and no paper has a shorter Overview: the brief,
-conversations, anything that needs you, and **Add** to import a document or
+An older project with no folder and no paper has a shorter Overview: the
+project context, conversations, anything that needs you, and **Add** to import a document or
 attach a folder. Narrow windows, enlarged text, and long notes can scroll so
 content stays readable.
 
-### Earlier research records
+### Earlier records
 
 Earlier versions of Pipeline had separate views for theory notes, experiments,
 literature notes, claims and evidence, decisions, symbols, datasets, tables
 and figures, and other structured records. Those views are gone, but their
 records stay in Pipeline, in backups, and in project packages.
 
-**Earlier research records** in **Project settings** lists what the project
-holds. Choose **Export as Markdown…** and pick a folder, such as the project
-folder. Pipeline writes a new **Earlier research records** folder there, with
+**Earlier records** in **Project settings** lists what the project holds.
+Choose **Export as Markdown…** and pick a folder, such as the project folder.
+Pipeline writes a new **Earlier research records** folder there, with
 a `README.md` and one Markdown file per kind of record. Exporting again writes
 a second folder and never replaces files.
 
 Abandoned theory approaches, with the reason you gave, become accepted
-decision notes pinned to the brief, so the assistant still knows what didn't
+decision notes in the project context, so the assistant still knows what didn't
 work. This happens by itself when Pipeline starts. Decisions were already
 saved as notes.
 
@@ -1178,24 +1195,27 @@ usual file list layout.
 The conversation starts narrower, and you can resize it or choose **Project
 only** from the layout menu when you need the full editor width.
 
-The **+** button offers **New file**, **New folder**, and **Add files**, which
+The **+** button offers **New file…**, **New folder…**, and **Add files…**, which
 act on the folder you selected. You can also drop files from your desktop onto
 the list. Right-click an item, or use the **…** button on its row, to open it
-to the side or in another program, **Ask about this**, or **Add to
+to the side or in another program, **Ask** about it, or **Add to
 Documents**. The same menu copies its path and offers **Rename…**, **Move…**,
-and **Move to Trash** (**Move to Recycle Bin** on Windows). Right-click a folder or an empty part of the list to create
+and **Move to Trash…** (**Move to Recycle Bin…** on Windows). Right-click a folder or an empty part of the list to create
 or add files there. Right-click a tab to close it, the other tabs, or the tabs
-to its right. A rename or move offers **Undo**, and open tabs and unsaved
+to its right, or to go to the **Previous file** or **Next file** you visited.
+Control+Command+Left and Control+Command+Right on a Mac, or Alt+Left and
+Alt+Right on Windows and Linux, do the same from anywhere in **Files** except a
+text field. A rename or move offers **Undo**, and open tabs and unsaved
 drafts follow the file. Items go to your computer's Trash and are never
 deleted permanently. On Windows, a network or removable drive has no Recycle
 Bin, so Pipeline says so and leaves the item in place. **Add to Documents** copies a file into [Saved versions](analysis-and-writing.md#documents-and-versions), where you can keep notes on it. File
-changes wait while a response is running.
+changes wait while an answer is running.
 
-For a file larger than 64 KiB, **Ask about this** adds its path, size, and
+For a file larger than 64 KiB, **Ask** adds its path, size, and
 modification time without reading the whole file. Select a passage to include
 its contents in the conversation.
 
-For a Stata or Parquet file, **Ask about this** adds the file's dictionary
+For a Stata or Parquet file, **Ask** adds the file's dictionary
 instead: its variables, their labels and types, and the number of rows. When an
 assistant reads such a file with its project file tool, it gets the same
 dictionary. Neither includes any rows, so a file of any size works.
@@ -1205,11 +1225,11 @@ Files opens these types:
 | Type | What you see |
 | --- | --- |
 | PDF | The PDF reader |
-| PNG, JPEG, GIF, WebP, BMP, AVIF, SVG | The image with zoom, rotation, and its size. Rotation changes only the view |
+| PNG, JPEG, GIF, WebP, BMP, AVIF, SVG | The image with zoom and its size. **More actions** has **Rotate clockwise**, which changes only the view |
 | TIFF | The first page, reduced if it is very large |
 | Excel (.xlsx, .xlsm) | A table, 200 rows at a time, with a sheet menu |
-| CSV and TSV | A table of the first 100 rows, exactly as written in the file. A CSV file may separate its columns with commas, semicolons, or tabs. **Load more** adds the next 100. Large files open at once, and the row total appears once you reach the end |
-| Stata (.dta) | The number of observations and variables, the dataset's label, and when it was saved. **Variables** lists each variable's name, label, type, display format, and value labels. **Rows** shows the first 100 rows, with **Load more**. Cells show their value labels, dates show as dates, such as `01jan2020`, and missing values show their code, such as `.a`. A long string (`strL`) shows as **Clipped**. Large files open at once |
+| CSV and TSV | A table of the first 100 rows, exactly as written in the file. A CSV file may separate its columns with commas, semicolons, or tabs. **Show more** adds the next 100. Large files open at once, and the row total appears once you reach the end |
+| Stata (.dta) | The number of observations and variables, the dataset's label, and when it was saved. **Variables** lists each variable's name, label, type, display format, and value labels. **Rows** shows the first 100 rows, with **Show more**. Cells show their value labels, dates show as dates, such as `01jan2020`, and missing values show their code, such as `.a`. A long string (`strL`) shows as **Clipped**. Large files open at once |
 | Parquet | The number of rows, the program that wrote the file, and each column's name and type. Rows are not shown |
 | Jupyter notebooks | Cells and saved outputs. Nothing runs |
 | HTML | The rendered page, with scripts and online content off |
@@ -1227,7 +1247,7 @@ data rows.
 Choose **Explore loaded rows** in a table to filter and sort a column. The
 row numbers still identify the original observations. The summary and chart
 use the matching rows on the current worksheet page or in the rows loaded so
-far. **Load more** extends that sample. **Reset** restores the file order.
+far. **Show more** extends that sample. **Reset** restores the file order.
 Choose a second numeric column under **Scatter against…** to plot the matching
 pairs. The summary counts blanks and Stata missing codes as missing. It uses stored
 numbers for the mean, sample standard deviation, range, and histogram. It
@@ -1244,8 +1264,8 @@ again when it couldn't be read, and plays an audio or video file again when it
 fails.
 
 Every open file has these in its **…** menu, along with **Reload**. Pipeline
-will not open a program or script with **Open externally** or **Open external
-editor**. On a Mac, that includes Python files. On an exFAT drive or a network
+will not open a program or script with **Open externally**.
+On a Mac, that includes Python files. On an exFAT drive or a network
 share, which can't mark a file as a program, Pipeline reads the start of the
 file instead, and also won't open a file with no extension. A file in an edit
 conversation's copy opens externally as a read-only snapshot, because the
@@ -1253,15 +1273,18 @@ conversation can still change the copy. Edit it in Pipeline instead, or use
 **Show in folder**.
 
 The editor handles LaTeX, BibTeX, Markdown, Stata, Python, R, Julia, MATLAB,
-and other common languages. Markdown has **Source** and **Preview** views, and
+and other common languages. To color a file as another language, choose it under
+**Language** in the **…** menu, which also has **Wrap lines**. Markdown has **Source** and **Preview** views, and
 notebooks and HTML have their own view beside **Source**. LaTeX completion
 suggests labels and citation keys.
 
-In **Files** or **Editor**, place the caret on a LaTeX reference, citation
-key, included filename, or Quarto identifier. **Preview reference** (Alt+F12)
+In **Files** or **Editor**, right-click a LaTeX reference, citation key,
+included filename, or Quarto identifier. **Preview reference** (Alt+F12)
 shows the source in place. **Go to definition** (F12) opens the target.
-**Find uses** (Shift+F12) lists the passages that refer to it. Choose a path
-to open that passage. **Back** (Alt+Left) returns to your selection.
+**Find uses** (Shift+F12) lists the passages that refer to it. The **…** menu
+has the same three for the reference at the caret. Choose a path to open that
+passage. Control+Command+Left on a Mac, or Alt+Left on Windows and Linux,
+returns to your selection.
 
 Check **Manuscript** in the preview if the project contains several papers.
 Pipeline reads the selected file, its includes and bibliographies, and the
@@ -1271,26 +1294,29 @@ unresolved commands, or reading limits. Navigation reads literal references
 without running TeX, a model, or code in the document. The PDF beside the
 source shows which build produced it.
 
-**Save** and **Discard draft** appear once you change a file. You can also press
-Command/Ctrl+S to save. **Discard draft** asks first. Unsaved drafts survive
+**Save** and **Discard draft…** appear once you change a file. You can also press
+Command/Ctrl+S to save. **Changes** lists the lines your draft removes and adds,
+marked **−** and **+**, with the lines around them. Unsaved drafts survive
 closing a tab. Pipeline watches open files while **Files** is showing. A file
 with no unsaved changes updates by itself. If you have a draft, Pipeline tells
 you, and you can choose **Compare with current file** or **Reload**. If the file
 was moved or deleted, choose **Save as a new file…** to keep your draft under
-its old name or another one, or **Discard draft**. Select text and choose
-**Ask about selection** to ask the assistant.
+its old name or another one, or **Discard draft…**. Select text and choose
+**Ask** to ask the assistant.
 
 You can read PDF, image, audio, and video files of any practical size, and edit
-text files up to 2 MB. Larger text files open read-only, with **Load more**.
-Files that aren't UTF-8 also open read-only. Files added with **Add files** can
+text files up to 2 MB. Larger text files open read-only, with **Show more**.
+Files that aren't UTF-8 also open read-only. Files added with **Add files…** can
 be up to 32 MB.
 
 ### PDFs
 
-The PDF reader has search, an outline, thumbnails, zoom, and rotation. It reads
-pages as you reach them, so large PDFs open quickly. In imported papers, you can
-save quotations and page regions, tied to the version you read. In **Files**,
-select text in a PDF and choose **Ask about selection**. When a manuscript build has SyncTeX data, double-click its PDF to
+The PDF reader has search, an outline, thumbnails, and zoom. **Rotate
+clockwise** and **Select region** are under **More actions**, as is **Show pages
+as images** for an imported paper. The reader loads pages as you reach them, so
+large PDFs open quickly. In imported papers, you can save quotations and page
+regions, tied to the version you read. In **Files**,
+select text in a PDF and choose **Ask**. When a manuscript build has SyncTeX data, double-click its PDF to
 jump to the matching source line.
 
 When you compare two PDFs, they can scroll together or separately.
@@ -1304,14 +1330,14 @@ pages.
 handoffs. The Notes view and the project's context, opened with **Edit**
 beside the research question on the Overview, show the same list with the
 same controls. Search the notes, or choose **Current**, **Suggested**,
-**All**, or **No longer current**; the project's context also has
-**In brief**. A note you add with **Add note** is saved at once. A note the
+**All**, or **No longer current**. The project's context also has
+**In context**. A note you add with **Add note** is saved at once. A note the
 assistant suggests waits for **Accept** or **Decline**. Choose **Edit** to
 change a saved note. If a filter hides your edit, use **Clear filters** to
 find it again.
 
-Open **Note actions** or right-click a saved note. **Pin in project brief**
-puts it in the brief. **Hide from the assistant** keeps it out of future
+Open **Note actions** or right-click a saved note. **Add to project
+context** makes it part of the project's context. **Hide from the assistant** keeps it out of future
 conversations. If a note no longer holds, choose **Mark no longer current**.
 **Make current again** brings it back. Keep
 anything you would once have recorded as a theory note, a decision, or
@@ -1328,18 +1354,18 @@ draft, including any intended outputs and checks. **Start an edit** opens
 
 For ongoing use across your own computers, configure
 [Dropbox sync](settings.md#dropbox-sync). It shares project records, saved
-documents, notes, conversations, and workspace layouts while each computer
+documents, notes, conversations, and window layouts while each computer
 keeps its own live database. Editable source folders and datasets use normal
 Dropbox file sync; attach the local project copy on each computer. Competing
-record edits are retained for review in **Settings → Data & Storage**.
+record edits are retained for review in **Settings → Data and storage**.
 
 Pipeline has two export formats. Each shows a preview before you save.
 Exports are copies, so export again to pass on later changes.
 
-| | Research backup (`.pwrx`) | Project package (`.pwex`) |
+| | Research backup (`.pwrx`) | Shared project (`.pwex`) |
 | --- | --- | --- |
 | Use it to | Restore all your projects and conversations | Send selected research to a coauthor |
-| Find it in | **Settings → Data & Storage** | **Project settings → Sharing** |
+| Find it in | **Settings → Data and storage** | **Project settings → Sharing** |
 | Includes | Every project and conversation, notes, documents, imported data, assistant profiles, and [About you](settings.md#about-you) | The records you select and everything they refer to |
 | Leaves out | Project folders, reviews, automations, Trash, and sign-ins | Conversations, sign-ins, command settings, assistant profiles, About you, and raw data |
 | Largest size | 2 GB | 2 GB |
@@ -1349,8 +1375,7 @@ backups of your project folders and datasets.
 
 ### Research backup
 
-Open **Settings → Data & Storage**, then **Manage research data**, and choose
-**Export research backup**.
+Open **Settings → Data and storage** and choose **Back up research data…**.
 
 A backup includes conversation working files and private project edit copies,
 including changes that have not yet been captured. For conversations without a
@@ -1363,7 +1388,7 @@ file only by letter case. When the backup finishes, Pipeline lists what it left
 out and why:
 
 - **Files in a conversation:** ask the assistant in that conversation to rename
-  them, then export again.
+  them, then back up again.
 - **Files in a document you added as a folder:** the rest of the document still
   opens after a restore. A document that loses every file shows as unavailable.
   Keep your own copies. If nothing in the folder has changed since, adding it
@@ -1378,8 +1403,8 @@ out and why:
 An unfinished edit whose copy holds such a file stops the backup, because a
 missing file would look like one the edit deleted. The message names the
 project, the edit, and the file. Rename the file in your project folder, accept
-or discard the edit under **Changes → Assistant edits**, then export again. If
-the project is in **Deleted projects**, restore it first. An
+or discard the edit under **Changes → Assistant edits**, then back up again. If
+the project is in **Trash**, restore it first. An
 unreadable, changing, or oversized edit copy also stops the backup, so its work
 is not lost silently.
 Private Git edit worktrees restore as ordinary edit copies; keep a separate
@@ -1403,7 +1428,7 @@ Trash under **Disk use**:
 
 1. Choose an empty folder under
    [Research data folder](settings.md#research-data-folder) and restart.
-2. Open **Manage research data** and choose **Restore research backup**.
+2. In **Settings → Data and storage**, choose **Restore research backup…**.
 3. Under **Choose project folders**, point each project to its folder.
 4. Sign in again, and approve and test your commands.
 
@@ -1413,11 +1438,13 @@ files, then choose **Confirm and verify folder**. Pipeline checks the files
 without changing them. If they match the saved edit, you can use **Undo** or
 recover the interrupted edit.
 
-### Project package
+### Share project
 
 To export, open **Project settings → Sharing** and tick what to
-include, such as **Research notes**, **Sources**, **All papers**, and
-**All completed runs**. Pipeline adds anything those items refer to.
+include: **Notes and sources**, **Papers and reviews**, **Results**, and
+**Edits**. To pick single kinds, such as **Research notes** or
+**All completed runs**, open **Choose individual items**. Completed runs are
+left out until you tick them. Pipeline adds anything those items refer to.
 **Paper files** sends each paper's own file, so your coauthor can open its
 pages and start a Review. Files over 64 MB stop the export; turn off
 **Paper files** to send extracted text only. Choose **Preview package**, then
@@ -1458,20 +1485,20 @@ yet, as with the first package back from a coauthor, and always for papers,
 sources, command runs, claims, and evidence. Each question says which case
 applies, and an incoming copy older than the one you last received from that
 sender is marked as older. **Compare** shows the fields that differ, side by
-side. Choose **Keep local** or **Take imported**; taking an older copy asks
+side. Choose **Keep mine** or **Use theirs**; using an older copy asks
 you to confirm first. Papers, sources, command runs, claims, and evidence
-can't be replaced, so they offer only **Keep local**. Earlier decisions are
+can't be replaced, so they offer only **Keep mine**. Earlier decisions are
 folded away under **Earlier import decisions**. A later package closes the
 question if both sides now agree. If it changes the choice, review the new
 comparison before deciding.
 
 **Create a workflow from saved research steps**, on the same page, turns
-completed action items into a draft review. Choose **Draft review**, then
+completed action items into a draft workflow. Choose **Draft workflow**, then
 **Save draft…**, and open the file in the workflow designer.
 
 ### Research workflow tools
 
-**Project options → Documents** separates the primary manuscript from its
+**Project settings → Documents** separates the primary manuscript from its
 historical reference version. New captures update the primary document without
 advancing the reference. Builds, reviews, working edits, and submissions retain
 their own version identities.
@@ -1479,14 +1506,14 @@ their own version identities.
 In **Editor**, select source text and choose **Ask about selected source** to add
 that exact selection to an unsent conversation. Source chips can be inspected,
 reclassified, or removed. Unsaved selections are labeled as drafts. In
-**Responses**, create a linked task, inspect proposed edits and check receipts,
+**Responses**, create a linked action item, inspect proposed edits and check receipts,
 and draft a reply from an accepted change. Accepting an edit does not resolve
 the original objection automatically.
 
 In **Files**, open a supported script and choose **Run options → Run settings…**
 to review the program, arguments, inputs, and expected outputs. **New command**
-starts another profile. **Run** uses the saved profile and keeps its command
-review and test requirements. When several profiles run the same script,
+adds another one. **Run** uses the saved command and keeps its
+review and test requirements. When several commands run the same script,
 **Run** uses the one you tested last. **Save and run** saves your changes first
 and stops if the save fails. Press Command-Shift-Enter on a Mac or Ctrl-Shift-Enter on Windows or
 Linux to run the script. Choose **Detect installed tools** to pick a program.
@@ -1496,7 +1523,7 @@ Add paths constructed from variables yourself.
 
 Starting a run, or choosing its status beside the file tabs, opens **Output**
 below the editor. Drag the divider to resize it, switch between standard output
-and errors, or inspect earlier runs of the same profile. **Stop run** requests
+and errors, or inspect earlier runs of the same command. **Stop run** requests
 cancellation; collapsing or closing output leaves the run running. **Refresh**
 and **Retry** reload unavailable output. Command details show the working folder,
 exit status, input comparisons, and saved outputs. Input comparisons cover
@@ -1528,28 +1555,28 @@ commands under **Run options** use the text in the editor, including unsaved cha
 - **Run clean** runs the whole editor in a fresh interpreter and closes it.
 
 Review the code and interpreter before starting. These commands run with your
-access to files and the network. Only run code you trust. Once you start a
-session, further selections and cells in the same language share its variables
-and run immediately. **Restart and rerun…** lets you review the selected
-command and run it again in a new session.
+access to files and the network. Only run code you trust. Once Python or Stata
+has started, further selections and cells in the same language share its
+variables and run immediately. **More → Restart and rerun…** lets you review the
+selected command and run it again from a fresh start.
 
 The results bar below the editor appears once a command has run. While a
 command runs it says **Running…**. In Python, **Stop** ends the command and
-keeps the session's variables; if Python doesn't respond within five seconds, the
-session ends. Stata can't keep its data when a command is stopped, so its button
-is **Stop session**. Between commands the bar says
-**Variables kept from the last run**, and **Start fresh** ends the session and
-discards its variables, so the next command starts a new one. **Clear results**
-empties the list of earlier commands. While the session waits between
-commands, saved profiles, builds, conversations, and assistant edits in the
+keeps the variables. If Python doesn't respond within five seconds, it stops too.
+Stata can't keep its data when a command is stopped, so **Stop** also stops Stata.
+Between commands the bar says **Variables kept from the last run**. **More →
+Start fresh** discards the variables, so the next command starts anew. **More →
+Earlier commands** opens the result of an earlier command, and **Clear results**
+empties that list. While Python or Stata waits for its next
+command, saved commands, builds, conversations, and assistant edits in the
 project can run as usual; only a command that is still running holds them back.
-A session lasts up to two hours and a command can run for ten minutes.
-Pipeline ends the session if its log exceeds 64 MiB.
+Python and Stata stay open for up to two hours, and a command can run for ten
+minutes. Pipeline stops them if the log exceeds 64 MiB.
 
 **Automatic Python 3** uses the first `python3` on your `PATH`, as a terminal
 does. Choose a Python installation with Matplotlib to see plots from `plt.show()`
 and open figures. In Stata, leave the graphs in memory. Pipeline previews up to
-six figures per command within a 12 MiB limit. Use the command history to
+six figures per command within a 12 MiB limit. Use **Earlier commands** to
 compare figures or inspect the code. Interactive results stay in the current
 view. Use **Run** with declared inputs and outputs when you need a saved record.
 
@@ -1559,18 +1586,18 @@ project path. **Complete** suggests variable and local names. Choose the issue
 count to move between warnings and errors. **Format** adjusts spacing in
 simple assignments and adds a final newline. You can undo it before saving.
 
-**Project options → Git** connects an existing source folder through one active
+**Project settings → Version control** connects an existing source folder through one active
 transport. Version control can clone into an empty attached folder, add a remote
-without replacing another, select its destination branch, fetch, compare, pull,
-and publish. A destination, both the remote and its branch, applies only to the
-branch you selected it on, and each branch keeps its own. Other branches use the
+without replacing another, choose the branch on the remote, fetch, compare, pull,
+and publish. The remote and its branch apply only to the branch you chose them
+on, and each branch keeps its own. Other branches use the
 remote they already follow and publish under their own names. A new branch
 follows no remote. If the repository has only one, the branch publishes there.
-If it has several, the page shows **No destination chosen**, and Pipeline
-publishes nothing until you select one under **Remote destinations**. Pipeline
-won't publish a branch to a remote branch with another name unless you select
-that branch as its destination. If you change the destination of the branch you
-connected, or the connected remote's address, reconnect before you pull or
+If it has several, the page shows **No remote chosen**, and Pipeline publishes
+nothing until you choose one with **Choose remote**, or later with **Remotes…**
+in the **…** menu. Pipeline won't publish a branch
+to a remote branch with another name unless you choose that branch there. If you
+change the remote or remote branch of the branch you connected, or the connected remote's address, reconnect before you pull or
 publish.
 
 - **Overleaf:** use an eligible Overleaf plan and native Git credentials with
@@ -1580,32 +1607,36 @@ publish.
   files available offline. Pipeline observes local bytes; it cannot establish
   cloud upload completion. New task copies live in private app storage.
   Legacy `.pipeline-tasks` folders must be cleared or moved before connecting.
-- **GitHub:** the collaboration panel uses an installed, signed-in `gh` CLI.
-  Check pull requests and CI for the selected commit, import conversation
-  comments or issues as local tasks, and prepare a draft pull request. Creating
+- **GitHub:** **Pull requests and checks…** in the **…** menu uses an
+  installed, signed-in `gh` CLI. It lists pull requests and check results for
+  the selected commit, adds conversation comments or issues as action items, and
+  prepares a draft pull request. Creating
   the draft is a separate publication action and requires the exact branch
   commit to exist on GitHub. CI artifacts remain on GitHub until opened there.
 
-**Editor → Citations** indexes selected BibTeX or CSL JSON files, searches by
-author, title, or key, inserts a citation at the editor selection, and checks
-LaTeX citation commands, and in Quarto and Markdown files citations such as
-`[@key]`, for missing keys. An entry that can't be read is left out and listed
-with its line. Bibliography files remain
-the source of your references. **Import references from Zotero** reads a
+The **Citations** tab beside the Editor's source indexes selected BibTeX or CSL
+JSON files, searches by author, title, or key, inserts a citation at the editor
+selection, and checks LaTeX citation commands, and in Quarto and Markdown files
+citations such as `[@key]`, for missing keys. An entry that can't be read is left
+out and listed with its line. Bibliography files remain the source of your
+references. **Import references from Zotero** reads a
 collection from the Zotero app on this computer. Choose the references, then
 choose **Add selected to** your `.bib` file. They go at the end of the file.
 References that are already there are skipped, and nothing else in the file
 changes. Attachments aren't downloaded.
 
-**Project options → Milestones & checks** provides named submission snapshots
-and optional local citation checks. Choose saved files, document versions, and
-evidence, then edit the handoff note. Review the retained file manifest before
-exporting an ordinary ZIP containing documents, evidence, a README, and hashes.
+### Snapshots and the citation check
+
+**Snapshots** in **Project settings** saves a named version of the project, such
+as a journal submission. Under **New snapshot**, choose saved files, document
+versions, and evidence, then edit the handoff note. **Show saved snapshots**
+lists the ones you have. Read a snapshot's file list before exporting it as an
+ordinary ZIP containing documents, evidence, a README, and hashes.
 Later edits do not change a snapshot. Source-tree document references require
 selecting their source files separately; unsaved buffers are excluded.
 
-Citation checks are off by default. Enable them for a selected TeX file and
-bibliographies to check after saving those files in Pipeline. Changes settle
+**Citation check** is off by default. Choose a TeX file and its bibliographies,
+and turn on **Check after saving one of these files in Pipeline**. Changes settle
 for 500 ms and matching inputs reuse their receipt. Failures appear in
 Attention; routine success stays in history. Opening a project launches
 nothing. Builds, analyses, and model reviews keep their existing manual launch
@@ -1613,7 +1644,7 @@ and cancellation controls.
 
 ### Trash
 
-To free space, open **Settings → Data & Storage**, then
+To free space, open **Settings → Data and storage**, then
 **Disk use**, and choose **Show disk use**. Select categories, choose
 **Preview deletion**, then **Move to Trash**. Reviews have their own
 cleanup, described in [Settings](settings.md#storage-and-cleanup). Cleanup offers only files

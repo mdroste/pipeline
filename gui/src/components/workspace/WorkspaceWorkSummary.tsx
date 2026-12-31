@@ -1,12 +1,12 @@
 import { memo, useState } from "react";
-import { Icon } from "../../ui/icons";
+import Fold from "../../ui/Fold";
 import {
   workSummary,
   type TurnWork,
   type WorkStep,
 } from "../../lib/workspaceActivity";
 import "./WorkspaceActivity.css";
-import { formatDuration } from "../../lib/format";
+import { formatDuration, plural } from "../../lib/format";
 
 const STATE_NOTES: Partial<Record<WorkStep["state"], string>> = {
   failed: "failed",
@@ -25,15 +25,13 @@ const WorkspaceWorkSummary = memo(function WorkspaceWorkSummary({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <details
+    <Fold
+      variant="quiet"
       className="workspace-work"
       data-after={work.after || undefined}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      title={workSummary(work)}
+      onToggle={setOpen}
     >
-      <summary>
-        <Icon name="chevron-right" className="workspace-work-chevron" />
-        <span>{workSummary(work)}</span>
-      </summary>
       {open && (
         <ol className="workspace-work-steps">
           {work.steps.map((step) => (
@@ -61,12 +59,12 @@ const WorkspaceWorkSummary = memo(function WorkspaceWorkSummary({
           ))}
           {work.hidden > 0 && (
             <li className="workspace-work-more">
-              {work.hidden === 1 ? "1 more step" : `${work.hidden} more steps`}
+              {plural(work.hidden, "more step")}
             </li>
           )}
         </ol>
       )}
-    </details>
+    </Fold>
   );
 });
 export default WorkspaceWorkSummary;

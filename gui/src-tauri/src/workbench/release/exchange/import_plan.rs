@@ -1,6 +1,7 @@
 //! Import identity mapping, content comparison, and decision previews.
 use super::authority::as_sent;
 use super::conflicts::taken;
+use super::import_records::KINDS;
 use super::package::{extract, Extracted};
 use super::selection::{index, load_object, Index, Package};
 use super::types::{BlobEntry, ExchangeTarget, ImportPreview, ObjectDecision};
@@ -329,6 +330,11 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
     let mut states: Vec<(String, Option<String>, bool)> = Vec::new();
     for o in &x.manifest.objects {
         let value = x.object(&o.kind, &o.id)?;
+        if !KINDS.contains(&o.kind.as_str()) {
+            states.push(("skipped".into(), None, false));
+            values.push(value);
+            continue;
+        }
         let in_target = |owner: &Option<String>| owner.is_some() && owner.as_deref() == target_ws;
         let local = owner(&locals.conn, &o.kind, &o.id)?;
         let (outcome, new_id, level_ns): (String, Option<String>, Option<String>) = if local

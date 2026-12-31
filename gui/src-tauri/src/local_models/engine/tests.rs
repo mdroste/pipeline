@@ -54,7 +54,7 @@ impl Drop for Bench {
     }
 }
 
-fn free(gb: u64) -> Memory {
+pub(crate) fn free(gb: u64) -> Memory {
     Memory {
         total: 48 * GB,
         available: gb * GB,
@@ -66,7 +66,7 @@ fn set_memory(memory: Memory) {
     SETUP.lock().unwrap().memory = Some(memory);
 }
 
-fn model(folder: &std::path::Path, name: &str) -> Stored {
+pub(crate) fn model(folder: &std::path::Path, name: &str) -> Stored {
     let file = folder.join(format!("{name}.gguf"));
     std::fs::write(&file, name).unwrap();
     Stored {
@@ -85,7 +85,7 @@ fn model(folder: &std::path::Path, name: &str) -> Stored {
 /// Programs that behave like llama.cpp's: one prints how much memory a window
 /// needs (4 GB, and 1 GB for each 8K), the other answers when it is ready.
 #[cfg(unix)]
-fn stand_in(root: &std::path::Path, server: &str) {
+pub(crate) fn stand_in(root: &std::path::Path, server: &str) {
     use std::os::unix::fs::PermissionsExt as _;
     let folder = root.join(install::VERSION).join("bin");
     std::fs::create_dir_all(&folder).unwrap();
@@ -104,7 +104,7 @@ echo "common_memory_breakdown_print: |   - GPU | 9 = 9 + ($((3815 + c)) = 3815 +
 }
 
 #[cfg(unix)]
-const ANSWERS: &str = r#"#!/usr/bin/env python3
+pub(crate) const ANSWERS: &str = r#"#!/usr/bin/env python3
 import http.server, os, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -128,7 +128,7 @@ fn process() -> Option<u32> {
 }
 
 #[cfg(unix)]
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     // SAFETY: signal 0 only asks whether the process exists.
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }

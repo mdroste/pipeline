@@ -5,7 +5,8 @@ use tokio::process::Command;
 
 /// Other providers' credentials and endpoints. Workspace removes them from
 /// every provider CLI it starts, Codex App Server and Claude Code alike, so
-/// neither the CLI nor a command it runs can read a key it was not given.
+/// neither the CLI nor a command it runs can read a key it was not given. The
+/// project's own commands lose them too (`workbench/research/execution/process.rs`).
 pub(crate) const SECRET_ENVIRONMENT_KEYS: &[&str] = &[
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",

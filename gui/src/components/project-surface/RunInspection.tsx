@@ -7,7 +7,7 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { appEvents } from "../../lib/appEvents";
 import { diagnostics, ScriptContext, type Issue } from "./scriptContext";
 import Figures, { figures, outputs } from "./Figures";
-import { Button, Notice } from "../../ui";
+import { Button, Fold, Notice } from "../../ui";
 
 export function IssueLinks({
   workspaceId,
@@ -22,8 +22,9 @@ export function IssueLinks({
     <ul className="space-y-1">
       {items.map((issue) => (
         <li key={issue.line}>
-          <button
-            className="underline"
+          <Button
+            size="sm"
+            variant="link"
             onClick={() =>
               appEvents.emit("open-file", {
                 workspaceId,
@@ -32,7 +33,7 @@ export function IssueLinks({
             }
           >
             Open {path} at line {issue.line}
-          </button>
+          </Button>
           {" · "}
           <span
             className={
@@ -131,7 +132,7 @@ export default function RunInspection({
         <Notice
           tone="error"
           role="alert"
-          title="Couldn't check the output for errors."
+          title="Couldn’t check the output for errors."
           action={
             <Button
               size="sm"
@@ -148,14 +149,15 @@ export default function RunInspection({
         </Notice>
       )}
       {batch && (
-        <details open={run.outcome === "failed"}>
-          <summary className="cursor-pointer">
-            Stata batch log · {batch.path} (last 256k characters)
-          </summary>
+        <Fold
+          title={`Stata batch log · ${batch.path}`}
+          detail="last 256k characters"
+          open={run.outcome === "failed"}
+        >
           <pre className="max-h-48 overflow-auto select-text whitespace-pre-wrap">
             {log}
           </pre>
-        </details>
+        </Fold>
       )}
       {stata && !batch && (
         <p>

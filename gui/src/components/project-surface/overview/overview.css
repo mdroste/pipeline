@@ -56,15 +56,6 @@
 .overview-eyebrow button:hover {
   text-decoration: underline;
 }
-.overview-heading h1 {
-  font-size: var(--ui-text-page);
-  line-height: var(--ui-leading-tight);
-  font-weight: 600;
-  letter-spacing: var(--ui-tracking-page);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .overview-identity > .overview-meta {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -76,14 +67,6 @@
 }
 
 /* Rows from OverviewRows inside the page. */
-.command-center .project-home-link {
-  font-size: var(--ui-text-label);
-  text-decoration: none;
-  color: var(--ui-running);
-}
-.command-center .project-home-link:hover {
-  text-decoration: underline;
-}
 .command-center .project-overview-row {
   grid-template-columns: minmax(0, 1fr) minmax(5rem, auto);
   gap: var(--ui-space-2);
@@ -106,9 +89,6 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
-.command-center .project-overview-row > .project-home-link {
-  max-width: 11rem;
-}
 .overview-rows {
   min-width: 0;
 }
@@ -124,25 +104,14 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
-.overview-pagination .ui-button {
-  min-height: var(--ui-control-height-sm);
-  padding-block: var(--ui-space-1);
-}
+/* The links drop to a second line before the sentence beside them is cut. */
 .overview-footer {
+  flex-wrap: wrap;
   padding-top: var(--ui-space-2);
   border-top: 1px solid var(--ui-border);
 }
-.overview-repository {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.overview-repository > span {
-  color: var(--ui-muted);
-}
 .overview-footer > .overview-actions {
-  flex-shrink: 0;
+  margin-left: auto;
 }
 .overview-brief-content {
   display: flex;
@@ -170,12 +139,6 @@
   .overview-heading > .overview-actions {
     flex-shrink: 1;
   }
-  .overview-footer {
-    flex-wrap: wrap;
-  }
-  .overview-footer > .overview-actions {
-    flex-shrink: 1;
-  }
 }
 @media (pointer: coarse) {
   .command-center button {
@@ -183,7 +146,7 @@
   }
 }
 
-/* The paper's status line and its pills. */
+/* The paper's status line. */
 .map-status {
   display: flex;
   flex-wrap: wrap;
@@ -195,26 +158,11 @@
 }
 .map-status > p {
   min-width: 0;
-  margin-right: var(--ui-space-1);
 }
-.map-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-1-5);
-  min-height: 1.375rem;
-  padding: 0 var(--ui-space-2);
-  border-radius: 999px;
-  background: var(--ui-warning-soft);
+.map-warning {
   color: var(--ui-warning);
-  font-size: var(--ui-text-meta);
-  font-weight: 500;
-  white-space: nowrap;
 }
-.map-pill[data-tone="error"] {
-  background: var(--ui-danger-soft);
-  color: var(--ui-danger);
-}
-.map-pill:hover {
+.map-warning:hover {
   text-decoration: underline;
 }
 
@@ -246,12 +194,12 @@
   justify-content: center;
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 999px;
+  border-radius: var(--ui-radius-full);
   background: var(--ui-sunken);
   color: var(--ui-text);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: var(--ui-tracking-label);
 }
 .map-since-avatar svg {
   width: 0.875rem;
@@ -284,7 +232,7 @@
   min-width: 0;
 }
 .map-since-who strong {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   overflow-wrap: anywhere;
 }
 .map-since-who span,
@@ -295,10 +243,6 @@
 .map-since-text {
   margin-top: var(--ui-space-0-5);
 }
-.map-since-groups > li > .ui-button,
-.map-since-items > li > .ui-button {
-  align-self: center;
-}
 .map-catchup {
   display: grid;
   gap: var(--ui-space-4);
@@ -306,7 +250,7 @@
 .map-catchup h3 {
   margin-bottom: var(--ui-space-1);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-muted);
 }
 .map-catchup-incoming {
@@ -322,9 +266,6 @@
 }
 .map-catchup-incoming .map-since-items {
   justify-self: stretch;
-}
-.map-catchup-actions {
-  justify-content: flex-start;
 }
 
 /* Sections, rows and the next step. */
@@ -367,23 +308,6 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.ov-brief .ov-link {
-  flex-shrink: 0;
-}
-.ov-link,
-.ov-see-all {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  text-decoration: none;
-}
-.ov-link:hover,
-.ov-see-all:hover:not(:disabled) {
-  color: var(--ui-text);
-  text-decoration: underline;
-}
-.ov-see-all:disabled {
-  opacity: 0.5;
-}
 
 /* The one next step. */
 .ov-next {
@@ -403,13 +327,8 @@
 }
 .ov-next-text strong {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   overflow-wrap: anywhere;
-}
-.ov-eyebrow {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  font-weight: 500;
 }
 
 /* Sections: two columns when the pane is wide, each a short quiet list. */
@@ -428,17 +347,17 @@
   display: flex;
   align-items: baseline;
   gap: var(--ui-space-2);
-  min-height: 1.75rem;
+  min-height: var(--ui-control-height-sm);
 }
 .ov-section-head h2 {
   flex-shrink: 0;
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .ov-count {
   margin-left: var(--ui-space-1);
   color: var(--ui-muted);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   font-variant-numeric: tabular-nums;
 }
 .ov-section-meta {
@@ -453,17 +372,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--ui-space-3);
   margin-left: auto;
-}
-.ov-see-all {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-0-5);
-}
-.ov-see-all svg {
-  width: 0.875rem;
-  height: 0.875rem;
 }
 .ov-section-rows {
   display: flex;
@@ -509,7 +418,7 @@ button.ov-line:hover {
   text-overflow: ellipsis;
 }
 .ov-line-text strong {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .ov-line-source {
   color: var(--ui-muted);
@@ -533,9 +442,6 @@ button.ov-line:hover {
 }
 .ov-line-meta[data-tone="attention"] {
   color: var(--ui-warning);
-}
-.ov-empty-line {
-  padding: var(--ui-space-1);
 }
 
 /* Needs attention keeps the attention list's own rows and menus. */
@@ -575,41 +481,18 @@ button.ov-line:hover {
   > svg {
   color: var(--ui-warning);
 }
-.ov-action {
-  flex: none;
-  min-height: var(--ui-control-height-sm);
-  padding-inline: var(--ui-space-1);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-.ov-action:hover {
-  color: var(--ui-text);
-  text-decoration: underline;
-}
 
 /* Footer: version control in plain words, then a few quiet links. */
 .ov-version {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-3);
-  min-width: 0;
-}
-.research-dashboard .overview-footer .project-home-link {
-  display: inline-flex;
-  align-items: center;
   gap: var(--ui-space-1);
-  min-height: var(--ui-control-height-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  text-decoration: none;
+  min-width: 0;
+  margin-left: calc(-1 * var(--ui-space-3));
+  white-space: nowrap;
 }
-.research-dashboard .overview-footer .project-home-link:hover:not(:disabled) {
-  color: var(--ui-text);
-  text-decoration: underline;
-}
-.research-dashboard .overview-footer .project-home-link svg {
-  width: 0.875rem;
-  height: 0.875rem;
+.ov-unavailable {
+  color: var(--ui-warning);
 }
 .overview-reading {
   padding-block: var(--ui-space-6);
@@ -617,9 +500,6 @@ button.ov-line:hover {
 
 @container overview-host (max-width: 38rem) {
   .ov-next {
-    flex-wrap: wrap;
-  }
-  .overview-footer {
     flex-wrap: wrap;
   }
   .ov-line-meta {

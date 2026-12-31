@@ -155,7 +155,7 @@ describe("App launch", () => {
   beforeEach(reset);
 
   it.each(["Choose test paper", "Choose two papers"])(
-    "shows Tools ready with ChatGPT alone but checks the review's providers for %s",
+    "shows Tools ready with ChatGPT alone but checks the review’s providers for %s",
     async (selection) => {
       const defaultInvoke = invoke.getMockImplementation()!;
       invoke.mockImplementation(async (command: string, args: unknown) => {
@@ -204,10 +204,13 @@ describe("App launch", () => {
         name: "Setup check",
       });
       expect(
-        within(systemCheck).getByText(
+        within(systemCheck).getByRole("region", { name: "Model access" }),
+      ).toBeVisible();
+      expect(
+        within(systemCheck).queryByText(
           "One connected provider is enough to get started.",
         ),
-      ).toBeVisible();
+      ).not.toBeInTheDocument();
       expect(
         within(systemCheck).queryByText("This review uses Claude."),
       ).not.toBeInTheDocument();
@@ -375,7 +378,7 @@ describe("App launch", () => {
     });
     expect(within(preview).getByText("guide.pdf")).toBeVisible();
     await user.click(within(preview).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog", { name: "Report options" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Review options" })).toBeNull();
     expect(screen.getByRole("textbox", { name: /Rubric/ })).toHaveValue(
       "guide.pdf",
     );
@@ -417,7 +420,7 @@ describe("App launch", () => {
     );
   });
 
-  it("matches the author's writing when the workflow's editors can, unless turned off", async () => {
+  it("matches the author’s writing when the workflow’s editors can, unless turned off", async () => {
     const defaultInvoke = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (command: string, args: unknown) => {
       const result = await defaultInvoke(command, args);
@@ -805,7 +808,7 @@ describe("App launch", () => {
 
     await user.click(
       await screen.findByRole("link", {
-        name: "Settings → Reviews → PDF extraction",
+        name: "Settings → Reviews → PDF reading",
       }),
     );
 
@@ -1034,7 +1037,7 @@ describe("App launch", () => {
     );
     await user.click(screen.getByRole("button", { name: "Start review" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "Report options",
+      name: "Review options",
     });
     await user.type(
       within(dialog).getByRole("textbox", { name: "Code" }),
@@ -1043,7 +1046,7 @@ describe("App launch", () => {
     await user.click(within(dialog).getByRole("button", { name: "Continue" }));
 
     const reopened = await screen.findByRole("dialog", {
-      name: "Report options",
+      name: "Review options",
     });
     expect(within(reopened).getByRole("alert")).toHaveTextContent(
       "Code does not match the required format.",
@@ -1101,7 +1104,7 @@ describe("App launch", () => {
     );
     await user.click(screen.getByRole("button", { name: "Start review" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "Report options",
+      name: "Review options",
     });
     await user.type(
       within(dialog).getByRole("textbox", { name: "Code" }),
@@ -1110,10 +1113,10 @@ describe("App launch", () => {
     await user.click(within(dialog).getByRole("button", { name: "Continue" }));
 
     const reopened = await screen.findByRole("dialog", {
-      name: "Report options",
+      name: "Review options",
     });
     expect(within(reopened).getByRole("alert")).toHaveTextContent(
-      "The review changed while you were entering run options.",
+      "The workflow changed while you were entering the review options.",
     );
     expect(within(reopened).getByRole("alert")).not.toHaveTextContent(
       "Reload the run setup",

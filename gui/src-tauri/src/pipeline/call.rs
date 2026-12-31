@@ -456,7 +456,18 @@ fn timeout_outcome(
         && request.settings.model_transport(provider) != "api"
         && request.settings.codex_backend == "app_server";
     if native_submission {
-        Err(format!("[codex-outcome-unknown] {label} exceeded its {seconds}s deadline; review the native attempt before retrying. {}", cleanup.and_then(|r| r.err()).unwrap_or_default()))
+        let mut error = format!(
+            "[codex-outcome-unknown] {label} timed out after {seconds}s. ChatGPT may have finished it anyway. If this call is listed in Settings → Models → OpenAI, check its saved result there before running it again."
+        );
+        // Whatever else the call said as it ended, without a second marker.
+        if let Some(detail) = cleanup
+            .and_then(std::result::Result::err)
+            .filter(|detail| detail != super::codex_server::TIMED_OUT)
+        {
+            let detail = detail.trim_start_matches("[codex-outcome-unknown]").trim();
+            error.push_str(&format!(" Detail: {detail}"));
+        }
+        Err(error)
     } else {
         // The deadline killed the call, so whatever the dying provider reported
         // is a symptom. Only a cancellation that raced the deadline outranks it.

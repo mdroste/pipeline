@@ -82,7 +82,7 @@ export default function ProjectChanges({
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={active && mode !== "assistant"}>
         <div className="min-h-0 flex-1">
-          <Suspense fallback={<Spinner label="Loading your changes…" />}>
+          <Suspense fallback={<Spinner label="Loading changes…" />}>
             <VersionControl
               workspaceId={api.workspaceId}
               data={api.data}

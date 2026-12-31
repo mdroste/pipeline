@@ -313,7 +313,9 @@ describe("state of the draft", () => {
       }),
     );
     const findings = row(block, "findings");
-    expect(findings?.text).toBe("3 review findings outstanding, 1 regressed");
+    expect(findings?.text).toBe(
+      "3 review findings outstanding, 1 reported again",
+    );
     expect(findings?.detail).toContain("1 addressed");
     expect(findings?.detail).toContain("most pressing: Issue b");
     expect(findings?.attention).toBe(true);
@@ -585,6 +587,18 @@ describe("visits", () => {
             sessionId: "s",
             scheduleId: null,
           },
+          {
+            id: "waiting",
+            revision: 1,
+            name: "Weekly check",
+            state: "attention",
+            reason: null,
+            createdAt: 0,
+            updatedAt: Date.parse("2026-09-02T00:30:00Z") / 1000,
+            dueAt: null,
+            sessionId: "s",
+            scheduleId: null,
+          },
         ],
       }),
       {
@@ -597,7 +611,11 @@ describe("visits", () => {
       "version-rev",
       "review-after",
       "automation-task",
+      "automation-waiting",
     ]);
+    expect(row(block, "automation-waiting")?.text).toBe(
+      "Automation needs you: Weekly check",
+    );
     expect(row(block, "file-analysis/main.do")?.action).toMatchObject({
       kind: "file",
       location: { path: "analysis/main.do" },
@@ -1004,7 +1022,7 @@ it("does not treat slide decks as the main paper", () => {
   expect(currentManuscript(data).paper).toBeNull();
 });
 
-it("follows a primary document's latest capture without changing its reference version", () => {
+it("follows a primary document’s latest capture without changing its reference version", () => {
   const first = paper("new", "2026-11-23T12:00:00Z");
   const other = paper("other", "2026-11-23T13:00:00Z");
   const data = home({ papers: [other, first] });

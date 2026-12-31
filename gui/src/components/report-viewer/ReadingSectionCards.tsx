@@ -8,6 +8,7 @@ import {
   type ReadingSection,
 } from "../../lib/reading";
 import Button from "../../ui/Button";
+import { Fact, Facts } from "../../ui/Facts";
 import { Icon } from "../../ui/icons";
 import type { Annotations } from "../report-workspace/findingNotes";
 import { InlineMathText } from "./CompactMarkdown";
@@ -16,7 +17,7 @@ import type { OpenPassage } from "./EditsReader";
 const placeOf = ({ number, paragraph }: ReadingCard) =>
   paragraph.page ? `p. ${paragraph.page}` : `Edit ${number}`;
 
-function Facts({
+function KeepFacts({
   section,
   onOpen,
 }: {
@@ -32,43 +33,41 @@ function Facts({
     );
   return (
     <>
-      <table className="reading-facts" aria-label="Keep">
-        <tbody>
-          {rows.map((card) => (
-            <tr key={card.number}>
-              <th scope="row">
-                {onOpen ? (
-                  <button
-                    type="button"
-                    className="edit-place"
-                    onClick={() =>
-                      onOpen(
-                        {
-                          page: card.paragraph.page,
-                          quote: card.paragraph.text,
-                        },
-                        card.number,
-                      )
-                    }
-                  >
-                    {placeOf(card)}
-                  </button>
-                ) : (
-                  placeOf(card)
-                )}
-              </th>
-              <td>
-                {card.whole!.keep!.map((item, index) => (
-                  <Fragment key={item}>
-                    {index > 0 && " · "}
-                    <InlineMathText text={item} verbatim />
-                  </Fragment>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Facts aria-label="Keep" className="mb-3">
+        {rows.map((card) => (
+          <Fact
+            key={card.number}
+            label={
+              onOpen ? (
+                <button
+                  type="button"
+                  className="edit-place"
+                  onClick={() =>
+                    onOpen(
+                      {
+                        page: card.paragraph.page,
+                        quote: card.paragraph.text,
+                      },
+                      card.number,
+                    )
+                  }
+                >
+                  {placeOf(card)}
+                </button>
+              ) : (
+                placeOf(card)
+              )
+            }
+          >
+            {card.whole!.keep!.map((item, index) => (
+              <Fragment key={item}>
+                {index > 0 && " · "}
+                <InlineMathText text={item} verbatim />
+              </Fragment>
+            ))}
+          </Fact>
+        ))}
+      </Facts>
       <Button
         size="sm"
         variant="quiet"
@@ -137,7 +136,11 @@ export default function ReadingSectionCards({
         )}
       </div>
       {open &&
-        (rewriting ? <Facts section={section} onOpen={onOpen} /> : children)}
+        (rewriting ? (
+          <KeepFacts section={section} onOpen={onOpen} />
+        ) : (
+          children
+        ))}
     </section>
   );
 }

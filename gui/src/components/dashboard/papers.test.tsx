@@ -47,7 +47,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("asks again on Refresh only for a search a service didn't answer", async () => {
+it("asks again on Refresh only for a search a service didn’t answer", async () => {
   invoke
     .mockResolvedValueOnce(found("1", ["arXiv: timed out"]))
     .mockResolvedValue(found("2"));
@@ -56,6 +56,7 @@ it("asks again on Refresh only for a search a service didn't answer", async () =
       {...props("papers", revision)}
       tile={{ ...tile("papers"), id: "t", query: "border effects" }}
       setup={vi.fn()}
+      customize={vi.fn()}
     />
   );
   const view = render(papers(0));
@@ -76,6 +77,7 @@ it("reuses successful paper searches for one hour and refreshes expired results"
       {...props("papers", revision)}
       tile={{ ...tile("papers"), query: "trade policy" }}
       setup={vi.fn()}
+      customize={vi.fn()}
     />
   );
   const view = render(papers(0));
@@ -104,7 +106,7 @@ it("searches for finished terms, not for every letter", async () => {
   expect(change).toHaveBeenLastCalledWith({ query: "minimum wage jobs" });
 });
 
-it("doesn't call a paper search's own terms a filter", () => {
+it("doesn’t call a paper search’s own terms a filter", () => {
   expect(isFiltered({ ...tile("papers"), query: "wages" })).toBe(false);
   expect(isFiltered({ ...tile("chats"), query: "wages" })).toBe(true);
 });
@@ -128,6 +130,7 @@ it("shows how old a ranking is and searches again once it stops coming", async (
       {...props("papers")}
       tile={{ ...tile("papers"), query: schedule, automation: schedule }}
       setup={vi.fn()}
+      customize={vi.fn()}
     />
   );
   const view = render(papers("fresh"));
@@ -154,7 +157,13 @@ it("remembers as seen only the citations that were on screen", async () => {
       },
     ],
   } as unknown as Connections;
-  render(<Citations {...props("citations")} connections={connections} />);
+  render(
+    <Citations
+      {...props("citations")}
+      connections={connections}
+      showSources={vi.fn()}
+    />,
+  );
   await act(async () => void vi.advanceTimersByTime(4500));
   expect(
     JSON.parse(localStorage.getItem("pipeline.dashboard.citations.seen")!),
@@ -176,7 +185,7 @@ it("keeps captured text until it is added, wherever the section goes", async () 
   );
 });
 
-it("shows and opens work done in a project's other folders", async () => {
+it("shows and opens work done in a project’s other folders", async () => {
   const run = { adapter: "stata", command: ["clean.do"], outcome: "completed" };
   const commit = (sha: string, date: string) => ({
     sha,

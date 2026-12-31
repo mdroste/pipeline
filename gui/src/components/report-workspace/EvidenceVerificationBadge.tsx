@@ -30,7 +30,7 @@ function verificationText(status: EvidenceVerificationStatus): {
 } {
   const check = quoteCheck(status);
   return {
-    label: check ? QUOTE_CHECK_LABELS[check] : "Not checkable",
+    label: QUOTE_CHECK_LABELS[check ?? "not_checkable"],
     detail: `${DETAILS[status]} This checks the quote, not whether the finding is correct.`,
   };
 }
@@ -48,7 +48,7 @@ export function EvidenceVerificationBadge({
       <span
         tabIndex={0}
         aria-label={`${label}. ${detail}`}
-        className={`rounded-sm text-ui-meta font-medium ${check ? TONES[check] : "text-ink-muted"}`}
+        className={`rounded-ui-xs text-ui-meta font-medium ${check ? TONES[check] : "text-ink-muted"}`}
       >
         {label}
       </span>

@@ -28,8 +28,11 @@ import { studioClient } from "../../../lib/studioClient";
 import type { ResponseRecord } from "../../../lib/studioTypes";
 import { recipeClient } from "../../../lib/workbench/recipeClient";
 import type { ResearchRecipe } from "../../../lib/workbench/releaseTypes";
+import EmptyState from "../../../ui/EmptyState";
 import { Icon } from "../../../ui/icons";
 import IconButton from "../../../ui/IconButton";
+import Spinner from "../../../ui/Spinner";
+import TextField from "../../../ui/TextField";
 import "./ProjectTools.css";
 
 /** Files given to a conversation as sources, at most. */
@@ -256,9 +259,7 @@ function AskPalette({
           </IconButton>
         </div>
         {output && (
-          <p className="text-ui-meta text-ink-muted">
-            Working source · {output}
-          </p>
+          <p className="text-ui-meta text-ink-muted">Source file · {output}</p>
         )}
         {chosen.length > 0 && (
           <ul className="project-ask-mentions" aria-label="Mentioned">
@@ -280,18 +281,19 @@ function AskPalette({
             ))}
           </ul>
         )}
-        <input
-          className="ui-input"
+        <TextField
+          label="Question"
+          hideLabel
+          className="mx-4 my-3"
           data-autofocus
           role="combobox"
           aria-expanded="true"
           aria-autocomplete="list"
-          aria-label="Question"
           aria-controls={`${title}-results`}
           aria-activedescendant={
             selected >= 0 ? `${title}-row-${selected}` : undefined
           }
-          placeholder="Ask a question; type @ to mention a table, section or file"
+          placeholder="Ask a question, or type @ to mention a table, section or file"
           value={text}
           disabled={busy}
           onChange={(event) => {
@@ -350,20 +352,20 @@ function AskPalette({
               </button>
             </Fragment>
           ))}
-          {!entries.length && (
-            <p>
-              {text.includes("@")
-                ? "Nothing in this project matches that name."
-                : map
-                  ? "Type a question to ask it in a new conversation."
-                  : "Reading the project…"}
-            </p>
-          )}
+          {!entries.length &&
+            (text.includes("@") || map ? (
+              <EmptyState
+                compact
+                title={
+                  text.includes("@")
+                    ? "No matches."
+                    : "Type a question to ask it in a new conversation."
+                }
+              />
+            ) : (
+              <Spinner label="Reading the project…" />
+            ))}
         </div>
-        <p className="project-ask-note">
-          A question opens as a draft in a new conversation, with the files it
-          names attached. Mentions add what Pipeline knows about them.
-        </p>
       </div>
     </div>,
     document.body,

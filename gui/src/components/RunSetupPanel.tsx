@@ -15,19 +15,22 @@ import {
   pangramSummary,
 } from "./review-setup/PangramCheckRows";
 import { usePangramCheck } from "./review-setup/usePangramCheck";
+import { usePdfMethod } from "./review-setup/usePdfMethod";
 import { openExternal } from "../lib/externalLinks";
 import PaperSelector from "./PaperSelector";
 import WorkflowPanel from "./WorkflowPanel";
 import RunModelChoice from "./RunModelChoice";
 import ReviewSummaryBar from "./review-setup/ReviewSummaryBar";
-import type { ColumnAliases } from "./review-setup/modelColumns";
 import ReviewDetailsSheet from "./review-setup/ReviewDetailsSheet";
 import { useSetupReads } from "./reviewSetupReads";
 import type { ReviewLaunchSummary } from "../hooks/app/useReviewLaunch";
 import PageHeader from "../ui/PageHeader";
 import Notice from "../ui/Notice";
 import Button from "../ui/Button";
+import Card from "../ui/Card";
 import Checkbox from "../ui/Checkbox";
+import Fold from "../ui/Fold";
+import SectionHeading from "../ui/SectionHeading";
 import type { DepsReport } from "../lib/settingsTypes";
 import type {
   PipelineConfig,
@@ -40,7 +43,7 @@ import "./RunSetupPanel.css";
 /** How long the draft must stay unchanged before New review estimates it. */
 const ESTIMATE_DELAY = 600;
 
-const NO_DESIGN = {
+const NO_WORKFLOW = {
   name: null,
   needsOptions: false,
   readsNote: true,
@@ -53,10 +56,10 @@ interface Props {
   authorNote: string;
   onAuthorNoteChange: (note: string) => void;
   authorNoteFocusKey?: number;
-  /** Offered when the workflow's editors use style examples and About you
-   *  has some to send. */
   /** The workflow edits prose, so LaTeX serves it better than a PDF. */
   prefersLatex?: boolean;
+  /** Offered when the workflow's editors use style examples and About you
+   *  has some to send. */
   matchWritingAvailable?: boolean;
   matchWriting?: boolean;
   onMatchWritingChange?: (value: boolean) => void;
@@ -160,9 +163,8 @@ export default function RunSetupPanel({
     inputMode === "none"
       ? []
       : (inputSelection?.paths ?? (paperPath ? [paperPath] : []));
-  const pdfPaths = [...primaryPaths, ...attachments].filter((path) =>
-    path.toLowerCase().endsWith(".pdf"),
-  );
+  const isPdf = (path: string) => path.toLowerCase().endsWith(".pdf");
+  const pdfPaths = [...primaryPaths, ...attachments].filter(isPdf);
   const required = inputSlots.filter((slot) => slot.required);
   const optional = inputSlots.filter((slot) => !slot.required);
   const missingSlot = required.find((slot) => !extraInputs[slot.key]?.trim());
@@ -177,24 +179,24 @@ export default function RunSetupPanel({
         : noteTooLong
           ? "review-note"
           : undefined;
-  // The workflow's name, whether it asks for run options, and whether a model
+  // The workflow's name, whether it asks for review options, and whether a model
   // reads the instructions.
   const reads = useSetupReads(configVersion);
-  const [design, setDesign] = useState<{
+  const [workflow, setWorkflow] = useState<{
     name: string | null;
     needsOptions: boolean;
     readsNote: boolean;
     readsAttachments: boolean | null;
     pangram: boolean;
     localPdf: boolean;
-  }>(NO_DESIGN);
+  }>(NO_WORKFLOW);
   useEffect(() => {
     let live = true;
     reads
       .workflow()
       .then(([config, profiles, active]) => {
         if (live)
-          setDesign({
+          setWorkflow({
             name:
               profiles.find((profile) => profile.id === active)?.name ?? null,
             needsOptions: (config.variables ?? []).length > 0,
@@ -207,19 +209,27 @@ export default function RunSetupPanel({
           });
       })
       .catch(() => {
-        if (live) setDesign(NO_DESIGN);
+        if (live) setWorkflow(NO_WORKFLOW);
       });
     return () => {
       live = false;
     };
   }, [reads]);
   const pangram = usePangramCheck({
-    active: design.pangram,
+    active: workflow.pangram,
     path: paperPath,
     batch: inputSelection?.interpretation === "batch",
     value: parallelOverrides,
     onChange: onParallelOverridesChange,
   });
+  const pdf = usePdfMethod({
+    path: pdfPaths[0],
+    value: parallelOverrides,
+    onChange: onParallelOverridesChange,
+    refreshKey: configVersion,
+  });
+  // The file row names a method of this review's own.
+  const pdfNamed = primaryPaths.some(isPdf);
   const [connecting, setConnecting] = useState(false);
   const pangramFix = {
     connect: () => setConnecting(true),
@@ -254,7 +264,6 @@ export default function RunSetupPanel({
   }, [estimateKey, estimated]);
   // Models opens in place; its row takes focus once the choices load.
   const [modelsFocusKey, setModelsFocusKey] = useState(0);
-  const [columnAliases, setColumnAliases] = useState<ColumnAliases>(null);
   useEffect(() => {
     if (focusSection) {
       document
@@ -287,6 +296,7 @@ export default function RunSetupPanel({
         : inputSelection.paths.length
       : 0;
   const busy = preparingRun;
+  const locked = configLoading || preparingRun;
   const slotsFull =
     !!runActivity &&
     runActivity.running + runActivity.queued >= runActivity.limit;
@@ -296,10 +306,10 @@ export default function RunSetupPanel({
         <div className="ui-page ui-layout-workspace review-setup">
           <PageHeader variant="compact" title="New review" />
           <div className="review-setup-cards">
-            <div className="review-setup-card">
-              <div id="review-workflow" className="review-design-section">
+            <Card>
+              <div id="review-workflow" className="review-workflow-section">
                 <WorkflowPanel
-                  disabled={configLoading || preparingRun}
+                  disabled={locked}
                   onConfigure={() => onConfigureWorkflow()}
                   onProfileChange={onProfileChange}
                   refreshKey={configVersion}
@@ -308,12 +318,15 @@ export default function RunSetupPanel({
               <section
                 id="review-input"
                 tabIndex={-1}
-                className="review-input-section"
                 aria-label="Review document"
               >
-                <h2>{inputMode === "none" ? "Inputs" : "Document"}</h2>
+                <SectionHeading level={2} className="mb-2">
+                  {inputMode === "none" ? "Inputs" : "Document"}
+                </SectionHeading>
                 {inputMode === "none" ? (
-                  <p>This workflow runs without a source document.</p>
+                  <p className="text-ui-meta text-ink-muted">
+                    This workflow runs without a source document.
+                  </p>
                 ) : (
                   <PaperSelector
                     key={selectionKey}
@@ -321,84 +334,71 @@ export default function RunSetupPanel({
                     selection={inputSelection}
                     onPathChange={onPaperPathChange}
                     onSelectionChange={onInputSelectionChange}
-                    disabled={configLoading || preparingRun}
+                    pdfMethod={pdfNamed ? pdf.own : null}
+                    disabled={locked}
                   />
                 )}
                 {prefersLatex &&
-                  paperPath?.toLowerCase().endsWith(".pdf") &&
+                  paperPath &&
+                  isPdf(paperPath) &&
                   inputSelection?.paths.length === 1 &&
                   inputSelection.selectionKind === "file" && (
                     <LatexBeside
                       path={paperPath}
-                      disabled={configLoading || preparingRun}
+                      disabled={locked}
                       onUse={(selection) => {
                         onPaperPathChange(selection.paths[0]);
                         onInputSelectionChange(selection);
                       }}
                     />
                   )}
-                {pdfPaths.length > 0 && (
-                  <ReviewPdfOptions
-                    path={pdfPaths[0]}
-                    multiple={pdfPaths.length > 1}
-                    value={parallelOverrides}
-                    onChange={onParallelOverridesChange}
-                    disabled={configLoading || preparingRun}
-                    refreshKey={configVersion}
-                    localOnly={design.localPdf}
-                  />
-                )}
                 {required.length > 0 && onExtraInput && (
                   <div className="mt-4" id="review-required-inputs">
                     <ReviewInputs
                       inputSlots={required}
                       inputs={extraInputs}
                       setInput={onExtraInput}
-                      disabled={configLoading || preparingRun}
+                      disabled={locked}
                     />
                   </div>
                 )}
                 {optional.length > 0 && onExtraInput && (
-                  <details
-                    className="review-optional-inputs"
-                    open={optional.some((s) => extraInputs[s.key]) || undefined}
+                  <Fold
+                    className="mt-3"
+                    title={`Optional files and folders (${optional.length})`}
+                    open={optional.some((slot) => !!extraInputs[slot.key])}
                   >
-                    <summary>
-                      Optional files and folders ({optional.length})
-                    </summary>
                     <ReviewInputs
                       inputSlots={optional}
                       inputs={extraInputs}
                       setInput={onExtraInput}
-                      disabled={configLoading || preparingRun}
+                      disabled={locked}
                     />
-                  </details>
+                  </Fold>
                 )}
-                {design.pangram && (
-                  <PangramTextRow
-                    check={pangram}
-                    disabled={configLoading || preparingRun}
-                  />
+                {workflow.pangram && (
+                  <PangramTextRow check={pangram} disabled={locked} />
                 )}
                 {onAttachmentsChange &&
-                  (design.readsAttachments || attachments.length > 0 ? (
+                  (workflow.readsAttachments || attachments.length > 0 ? (
                     <OptionalDocuments
                       key={`attachments-${selectionKey}`}
                       paths={attachments}
                       primary={primaryPaths}
                       batch={inputSelection?.interpretation === "batch"}
-                      available={design.readsAttachments !== false}
-                      disabled={configLoading || preparingRun}
+                      available={workflow.readsAttachments !== false}
+                      disabled={locked}
                       onChange={onAttachmentsChange}
                     />
-                  ) : design.readsNote && design.readsAttachments === false ? (
-                    <p className="mt-3">
+                  ) : workflow.readsNote &&
+                    workflow.readsAttachments === false ? (
+                    <p className="mt-3 text-ui-meta text-ink-muted">
                       To share optional documents, enable them for a step in the{" "}
                       <Button
                         size="sm"
                         variant="link"
                         onClick={() => onConfigureWorkflow()}
-                        disabled={configLoading || preparingRun}
+                        disabled={locked}
                       >
                         Workflow designer
                       </Button>
@@ -406,14 +406,14 @@ export default function RunSetupPanel({
                     </p>
                   ) : null)}
                 {/* Text already typed stays in view, since the review saves it. */}
-                {(design.readsNote || authorNote) && (
-                  <div id="review-note" className="review-setup-note">
+                {(workflow.readsNote || authorNote) && (
+                  <div id="review-note" className="mt-3">
                     <AuthorNoteField
                       key={selectionKey}
                       value={authorNote}
                       onChange={onAuthorNoteChange}
                       focusKey={authorNoteFocusKey}
-                      disabled={configLoading || preparingRun}
+                      disabled={locked}
                     />
                     {matchWritingAvailable && onMatchWritingChange && (
                       <Checkbox
@@ -421,18 +421,26 @@ export default function RunSetupPanel({
                         label="Match my writing"
                         description="Use your style notes and writing samples from About you for suggested edits."
                         checked={matchWriting}
-                        disabled={configLoading || preparingRun}
+                        disabled={locked}
                         onChange={(checked) => onMatchWritingChange(checked)}
                       />
                     )}
                   </div>
                 )}
+                {pdfPaths.length > 0 && (
+                  <ReviewPdfOptions
+                    pdf={pdf}
+                    named={pdfNamed}
+                    multiple={pdfPaths.length > 1}
+                    disabled={locked}
+                    localOnly={workflow.localPdf}
+                  />
+                )}
               </section>
-            </div>
+            </Card>
             <RunModelChoice
-              onLimits={onLimits}
               value={parallelOverrides}
-              disabled={configLoading || preparingRun}
+              disabled={locked}
               dependencies={dependencies}
               localLlmActive={localLlmActive}
               refreshKey={configVersion}
@@ -441,7 +449,6 @@ export default function RunSetupPanel({
               onSeed={onParallelOverridesSeed}
               onConnectModel={onConnectModel}
               focusModelsKey={modelsFocusKey}
-              onColumnAliases={setColumnAliases}
             />
           </div>
           {(configError || launchError || dependenciesError) && (
@@ -456,15 +463,14 @@ export default function RunSetupPanel({
                       </Button>
                     }
                   >
-                    Couldn't load the workflow. {configError}
+                    Couldn’t load the workflow. {configError}
                   </Notice>
                 ) : (
                   <Notice tone="error">
                     {configError.message}
-                    <details>
-                      <summary>Error details</summary>
+                    <Fold variant="quiet" title="Error details">
                       <p>{configError.details}</p>
-                    </details>
+                    </Fold>
                   </Notice>
                 ))}
               {launchError && <Notice tone="error">{launchError}</Notice>}
@@ -477,7 +483,7 @@ export default function RunSetupPanel({
                     </Button>
                   }
                 >
-                  Couldn't check connections and tools. {dependenciesError}
+                  Couldn’t check connections and tools. {dependenciesError}
                 </Notice>
               )}
             </div>
@@ -485,8 +491,7 @@ export default function RunSetupPanel({
         </div>
       </div>
       <ReviewSummaryBar
-        columnAliases={columnAliases}
-        designName={design.name}
+        workflowName={workflow.name}
         summary={summary}
         reason={reason}
         onReason={
@@ -496,15 +501,16 @@ export default function RunSetupPanel({
               ? focusTarget
               : undefined
         }
-        service={design.pangram ? pangramSummary(pangram) : undefined}
-        notice={design.pangram ? <PangramEarlier check={pangram} /> : undefined}
+        service={workflow.pangram ? pangramSummary(pangram) : undefined}
+        notice={
+          workflow.pangram ? <PangramEarlier check={pangram} /> : undefined
+        }
         batchCount={batchCount}
-        needsOptions={design.needsOptions}
+        needsOptions={workflow.needsOptions}
         runActivity={runActivity}
         busy={busy}
         onStart={onStart}
         onDetails={summary?.onDetails ?? onDetails ?? (() => undefined)}
-        onPrivacy={onPrivacyDetails}
       />
       {connecting && (
         <PangramConnectDialog
@@ -518,14 +524,14 @@ export default function RunSetupPanel({
       {summary && (
         <ReviewDetailsSheet
           summary={summary}
-          designName={design.name}
+          workflowName={workflow.name}
           reason={reason}
           queued={slotsFull}
           busy={busy}
           refreshKey={configVersion}
-          inputMode={inputMode}
-          hasInput={!!paperPath}
           onConfigure={onConfigureWorkflow}
+          onLimits={onLimits}
+          onPrivacy={onPrivacyDetails}
         />
       )}
     </div>

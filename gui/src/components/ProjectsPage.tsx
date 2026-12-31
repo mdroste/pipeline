@@ -1,4 +1,3 @@
-import "../ui/page.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { reviewCollectionClient } from "../lib/reviewCollectionClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
@@ -7,9 +6,9 @@ import type { RunSummary } from "../lib/reviewTypes";
 import { runStatusLabel } from "../lib/reportPresentation";
 import { router } from "../lib/router";
 import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
-import { confirmDialog, notify } from "./DialogService";
+import { notify } from "./DialogService";
+import { confirmDiscard } from "./confirmDiscard";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
-import ReportIssueLink from "./ReportIssueLink";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { MenuItem } from "../ui/Menu";
 import useTabList from "../hooks/useTabList";
@@ -24,14 +23,18 @@ import {
   Spinner,
   TextField,
 } from "../ui";
+import { Icon } from "../ui/icons";
 import PageHeader from "../ui/PageHeader";
+import Tabs from "../ui/Tabs";
 import {
   useProjectDetailsAutosave,
   type PageError,
 } from "./useProjectDetailsAutosave";
 import { useProjectTrash } from "./useProjectTrash";
-import { dateLabel, relativeTime } from "../lib/time";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { appEvents } from "../lib/appEvents";
+import { plural } from "../lib/format";
+import { dateLabel, dateTimeLabel, relativeTime } from "../lib/time";
+import { couldnt, workbenchErrorMessage } from "../lib/workbenchError";
 
 interface Props {
   onDirtyChange?: (dirty: boolean) => void;
@@ -39,7 +42,19 @@ interface Props {
   onOpenRun: (runId: string, source?: ArtifactSelectionTarget) => void;
 }
 
-const reports = (count: number) => `${count} report${count === 1 ? "" : "s"}`;
+/** A project's Revision list is kept with the project, not here. */
+const listed = (projects: Project[]) =>
+  projects.filter((project) => !project.revision_list);
+
+/** The toast outlives the page, so an open page hears of the return. */
+async function undoTrash(id: string) {
+  try {
+    await reviewCollectionClient.restore({ id });
+    appEvents.emit("review-collection-restored", { id });
+  } catch (caught) {
+    notify(couldnt("restore the collection", caught), "error");
+  }
+}
 
 function runLabel(run: RunSummary): string {
   return run.title || run.input_name || "Untitled report";
@@ -72,8 +87,11 @@ export default function ProjectsPage({
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<PageError | null>(null);
-  const fail = (lead: string, caught: unknown, retry?: () => void) =>
-    setError({ lead, detail: workbenchErrorMessage(caught), retry });
+  const fail = useCallback(
+    (lead: string, caught: unknown, retry?: () => void) =>
+      setError({ lead, detail: workbenchErrorMessage(caught), retry }),
+    [],
+  );
   const reportMenu = useContextMenu<{
     runId: string;
     run: RunSummary | null;
@@ -100,7 +118,7 @@ export default function ProjectsPage({
     setAdding(false);
   });
   const [addRunId, setAddRunId] = useState("");
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -108,10 +126,7 @@ export default function ProjectsPage({
         reviewCollectionClient.list(),
         reviewHistoryClient.list(),
       ]);
-      // A project's Revision list is kept with the project, not here.
-      const collections = projectResponse.projects.filter(
-        (project) => !project.revision_list,
-      );
+      const collections = listed(projectResponse.projects);
       setProjects(collections);
       setWarnings(projectResponse.warnings);
       setRuns(runResponse);
@@ -121,15 +136,15 @@ export default function ProjectsPage({
           : (collections[0]?.id ?? null),
       );
     } catch (caught) {
-      fail("Couldn't load review collections.", caught, () => void refresh());
+      fail("Couldn’t load review collections.", caught, () => void refresh());
     } finally {
       setLoading(false);
     }
-  };
+  }, [fail]);
 
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
     if (details.current) details.current.scrollTop = 0;
@@ -160,21 +175,13 @@ export default function ProjectsPage({
     if (!(await saveDetails())) return false;
     if (notesRef.current === "saving") {
       setError({
-        lead: "Couldn't leave this collection yet.",
+        lead: "Couldn’t leave this collection yet.",
         detail: "Wait for the finding notes to finish saving.",
       });
       return false;
     }
     if (notesRef.current === "clean") return true;
-    return confirmDialog(
-      "Your notes on findings in this collection haven't been saved.",
-      {
-        title: "Discard unsaved notes?",
-        confirmLabel: "Discard and leave",
-        cancelLabel: "Keep editing",
-        destructive: true,
-      },
-    );
+    return confirmDiscard("your notes on findings in this collection");
   }, [saveDetails]);
 
   useEffect(() => {
@@ -215,6 +222,27 @@ export default function ProjectsPage({
     fail,
   });
 
+  useEffect(
+    () =>
+      appEvents.on("review-collection-restored", ({ id }) => {
+        if (trashOpen) void refreshTrash();
+        void reviewCollectionClient.list().then(
+          (response) => {
+            setProjects(listed(response.projects));
+            // Never take the researcher away from what they are writing.
+            if (!editing && notesRef.current === "clean") setSelectedId(id);
+          },
+          (caught) =>
+            fail(
+              "Couldn’t load review collections.",
+              caught,
+              () => void refresh(),
+            ),
+        );
+      }),
+    [editing, trashOpen],
+  );
+
   const runsById = useMemo(
     () => new Map(runs.map((run) => [run.run_id, run])),
     [runs],
@@ -253,7 +281,7 @@ export default function ProjectsPage({
       setCreateDescription("");
       setCreating(false);
     } catch (caught) {
-      fail("Couldn't create the collection.", caught);
+      fail("Couldn’t create the collection.", caught);
     } finally {
       setPending(false);
     }
@@ -291,7 +319,7 @@ export default function ProjectsPage({
       if (included) setAdding(false);
     } catch (caught) {
       fail(
-        included ? "Couldn't add the report." : "Couldn't remove the report.",
+        included ? "Couldn’t add the report." : "Couldn’t remove the report.",
         caught,
       );
     } finally {
@@ -319,7 +347,7 @@ export default function ProjectsPage({
         });
       }
     } catch (caught) {
-      fail("Couldn't add every report for the same input.", caught);
+      fail("Couldn’t add every report for the same input.", caught);
     } finally {
       // Reports added before a failure are saved, so the page shows them.
       if (updated !== selected) replaceProject(updated);
@@ -327,19 +355,9 @@ export default function ProjectsPage({
     }
   };
 
-  const deleteSelected = async () => {
+  /** One collection goes to Trash at once, and its toast can bring it back. */
+  const trashSelected = async () => {
     if (!selected || pending) return;
-    if (
-      !(await confirmDialog(
-        "Its reports are kept, and you can restore the collection from Trash.",
-        {
-          title: `Move “${selected.name}” to Trash?`,
-          confirmLabel: "Move to Trash",
-          destructive: true,
-        },
-      ))
-    )
-      return;
     if (!(await saveProject())) return;
     setPending(true);
     setError(null);
@@ -350,10 +368,13 @@ export default function ProjectsPage({
       );
       setProjects(remaining);
       setSelectedId(remaining[0]?.id ?? null);
-      notify("Review collection moved to Trash.", "success");
+      notify(`Moved “${selected.name}” to Trash.`, "info", {
+        label: "Undo",
+        run: () => void undoTrash(selected.id),
+      });
       if (trashOpen) void refreshTrash();
     } catch (caught) {
-      fail("Couldn't move the collection to Trash.", caught);
+      fail("Couldn’t move the collection to Trash.", caught);
     } finally {
       setPending(false);
     }
@@ -367,31 +388,21 @@ export default function ProjectsPage({
 
   return (
     <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface">
-      <div className="shrink-0 border-b border-line px-5 pt-3">
-        <PageHeader
-          variant="compact"
-          title="Review collections"
-          context={
-            <Button
-              size="sm"
-              variant="link"
-              onClick={() => void router.navigate({ page: "history" })}
-            >
-              Back to Review history
-            </Button>
-          }
-          action={
-            <Button
-              size="sm"
-              aria-expanded={creating}
-              aria-controls="new-collection"
-              onClick={() => setCreating((value) => !value)}
-            >
-              New collection
-            </Button>
-          }
-        />
-      </div>
+      <PageHeader
+        variant="workspace"
+        title="Review collections"
+        action={
+          <Button
+            variant="primary"
+            aria-expanded={creating}
+            aria-controls="new-collection"
+            onClick={() => setCreating((value) => !value)}
+          >
+            <Icon name="plus" />
+            New collection
+          </Button>
+        }
+      />
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-[clamp(12rem,30%,18rem)] shrink-0 flex-col overflow-y-auto border-r border-line bg-sunken">
           {creating && (
@@ -449,18 +460,20 @@ export default function ProjectsPage({
                 disabled={pending}
                 aria-current={project.id === selectedId ? "page" : undefined}
                 onClick={() => void selectProject(project.id)}
-                className={`mb-1 w-full rounded-lg px-3 py-2.5 text-left ${
+                className={`mb-1 w-full rounded-ui-md px-3 py-2.5 text-left ${
                   project.id === selectedId
                     ? "bg-raised shadow-ui-1 ring-1 ring-line"
                     : "hover:bg-surface"
                 }`}
               >
-                <span className="block truncate text-sm font-medium text-ink">
+                <span className="block truncate text-ui-body font-medium text-ink">
                   {project.name}
                 </span>
                 <span className="mt-0.5 block text-ui-meta text-ink-muted">
-                  {reports(project.run_ids.length)} ·{" "}
-                  {relativeTime(project.updated)}
+                  {plural(project.run_ids.length, "report")} ·{" "}
+                  <time title={dateTimeLabel(project.updated)}>
+                    {relativeTime(project.updated)}
+                  </time>
                 </span>
               </button>
             ))}
@@ -498,15 +511,18 @@ export default function ProjectsPage({
                   trashedProjects.map((entry) => (
                     <div
                       key={entry.project.id}
-                      className="rounded-lg border border-line bg-surface p-2"
+                      className="rounded-ui-md border border-line bg-surface p-2"
                     >
                       <p
                         id={`trash-${entry.project.id}`}
-                        className="truncate text-xs font-medium text-ink"
+                        className="truncate text-ui-meta font-medium text-ink"
                       >
                         {entry.project.name}
                       </p>
-                      <p className="mt-0.5 text-ui-meta text-ink-muted">
+                      <p
+                        className="mt-0.5 text-ui-meta text-ink-muted"
+                        title={dateTimeLabel(entry.deleted_at)}
+                      >
                         Moved {relativeTime(entry.deleted_at)}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -525,7 +541,7 @@ export default function ProjectsPage({
                           aria-describedby={`trash-${entry.project.id}`}
                           onClick={() => void permanentlyDeleteProject(entry)}
                         >
-                          Delete permanently
+                          Delete permanently…
                         </Button>
                       </div>
                     </div>
@@ -552,14 +568,13 @@ export default function ProjectsPage({
               }
             >
               {error.detail}
-              <ReportIssueLink />
             </Notice>
           )}
           {warnings.length > 0 && (
             <Notice tone="warning" role="status" className="mx-6 mt-6">
               {warnings.length === 1
-                ? "1 collection file couldn't be read and was skipped."
-                : `${warnings.length} collection files couldn't be read and were skipped.`}
+                ? "1 collection file couldn’t be read and was skipped."
+                : `${warnings.length} collection files couldn’t be read and were skipped.`}
             </Notice>
           )}
           {loading ? (
@@ -579,7 +594,6 @@ export default function ProjectsPage({
                 </div>
                 <Button
                   size="sm"
-                  variant="primary"
                   disabled={pending}
                   aria-expanded={adding}
                   onClick={() => {
@@ -590,12 +604,6 @@ export default function ProjectsPage({
                   Add report
                 </Button>
                 <WorkspaceMenu label="Collection actions">
-                  <MenuItem
-                    onSelect={() => setEditing(true)}
-                    disabled={pending}
-                  >
-                    Edit details
-                  </MenuItem>
                   {relatedAvailable && (
                     <MenuItem
                       disabled={pending}
@@ -605,9 +613,15 @@ export default function ProjectsPage({
                     </MenuItem>
                   )}
                   <MenuItem
+                    onSelect={() => setEditing(true)}
+                    disabled={pending}
+                  >
+                    Details…
+                  </MenuItem>
+                  <MenuItem
                     danger
                     disabled={pending}
-                    onSelect={() => void deleteSelected()}
+                    onSelect={() => void trashSelected()}
                   >
                     Move to Trash
                   </MenuItem>
@@ -617,19 +631,12 @@ export default function ProjectsPage({
                 <div className="mt-4">
                   <div className="flex flex-wrap items-start gap-4">
                     <div className="min-w-0 flex-[1_1_19rem]">
-                      <label
-                        className="text-ui-label font-medium text-ink-muted"
-                        htmlFor="project-name"
-                      >
-                        Collection name
-                      </label>
-                      <input
-                        id="project-name"
+                      <TextField
+                        label="Collection name"
                         autoFocus
                         disabled={pending}
                         value={editName}
                         onChange={(event) => setEditName(event.target.value)}
-                        className="mt-1 w-full border-0 border-b border-transparent bg-transparent px-0 py-1 text-ui-body font-medium text-ink outline-none focus:border-line-strong"
                       />
                       <TextField
                         multiline
@@ -653,7 +660,7 @@ export default function ProjectsPage({
                         {detailsStatus === "saving"
                           ? "Saving…"
                           : detailsStatus === "failed"
-                            ? "Couldn't save · changes kept"
+                            ? "Couldn’t save · changes kept"
                             : detailsDirty
                               ? "Unsaved changes"
                               : "Saved"}
@@ -687,14 +694,17 @@ export default function ProjectsPage({
                   </div>
                 </div>
               )}
-              <div
-                className="ui-tabs my-4"
-                role="tablist"
-                aria-label="Collection contents"
-              >
-                <button {...tabs.tabProps("Reports")}>Reports</button>
-                <button {...tabs.tabProps("Findings")}>Findings</button>
-              </div>
+              {/* Both panels stay mounted, so the page places them itself. */}
+              <Tabs
+                label="Collection contents"
+                className="my-4"
+                value={panel}
+                list={tabs}
+                tabs={[
+                  { value: "Reports", label: "Reports" },
+                  { value: "Findings", label: "Findings" },
+                ]}
+              />
               <div
                 {...tabs.panelProps("Findings")}
                 hidden={panel !== "Findings"}
@@ -742,9 +752,10 @@ export default function ProjectsPage({
                       </div>
                     </div>
                   ) : (
-                    <p className="mb-3 text-ui-label text-ink-muted">
-                      No other reports are available in Review history.
-                    </p>
+                    <EmptyState
+                      compact
+                      title="No other reports are available in Review history."
+                    />
                   ))}
                 <div className="border-t border-line">
                   {projectRuns.map(({ runId, run }, index) => (
@@ -765,10 +776,18 @@ export default function ProjectsPage({
                         ) : (
                           <p>Missing report</p>
                         )}
-                        <p className="mt-0.5 truncate text-xs text-ink-muted">
-                          {run
-                            ? `${run.profile_name} · ${dateLabel(run.created)} · ${runStatusLabel(run.status)}`
-                            : "This report is no longer in your history."}
+                        <p className="mt-0.5 truncate text-ui-meta text-ink-muted">
+                          {run ? (
+                            <>
+                              {run.profile_name} ·{" "}
+                              <time title={dateTimeLabel(run.created)}>
+                                {relativeTime(run.created)}
+                              </time>{" "}
+                              · {runStatusLabel(run.status)}
+                            </>
+                          ) : (
+                            "This review is no longer in Review history."
+                          )}
                         </p>
                       </div>
                       <Button
@@ -783,14 +802,7 @@ export default function ProjectsPage({
                     </div>
                   ))}
                   {projectRuns.length === 0 && (
-                    <EmptyState
-                      title="No reports yet."
-                      description={
-                        adding
-                          ? undefined
-                          : "Choose Add report to select a saved review."
-                      }
-                    />
+                    <EmptyState title="No reports yet." />
                   )}
                   <ContextMenu
                     menu={reportMenu}

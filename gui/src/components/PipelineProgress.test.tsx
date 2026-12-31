@@ -167,7 +167,7 @@ describe("PipelineProgress", () => {
       expect(
         screen.queryByText(/Contribution & Literature/),
       ).not.toBeInTheDocument();
-      expect(screen.queryByText(/Adaptive agents/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Specialists/)).not.toBeInTheDocument();
       expect(screen.queryByText(/Formal Proofs/)).not.toBeInTheDocument();
     };
     expectHidden();
@@ -186,7 +186,7 @@ describe("PipelineProgress", () => {
         state={{
           kind: "error",
           failedAt: "orienting",
-          message: "Could not read document",
+          message: "Couldn’t read document",
         }}
         plan={autoReviewPlan}
         reviewRouting={autoReviewRouting}
@@ -206,7 +206,7 @@ describe("PipelineProgress", () => {
     let parallelWave = screen
       .getByText("Independent reviewers")
       .closest("[data-status]");
-    expect(parallelWave).not.toHaveTextContent("Adaptive agents");
+    expect(parallelWave).not.toHaveTextContent("Specialists");
     expect(parallelWave).toHaveTextContent("Contribution & Literature");
     expect(parallelWave).toHaveTextContent("Mathematics — Algebraic Geometry");
     expect(parallelWave).toHaveTextContent("Method — Formal Proofs");
@@ -560,7 +560,7 @@ describe("PipelineProgress", () => {
       <PipelineProgress
         state={{
           kind: "error",
-          message: "Review cancelled.",
+          message: "Review stopped.",
           failedAt: "dispatching",
           cancelled: true,
         }}
@@ -574,7 +574,7 @@ describe("PipelineProgress", () => {
       <PipelineProgress
         state={{
           kind: "error",
-          message: "Review cancelled.",
+          message: "Review stopped.",
           failedAt: "dispatching",
           cancelled: true,
         }}

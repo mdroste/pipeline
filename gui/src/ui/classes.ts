@@ -7,5 +7,4 @@ export const dangerButton = "ui-button ui-button--danger";
 export const linkButton = "ui-button ui-button--link";
 export const quietButton = "ui-button ui-button--quiet";
 export const input = "ui-input w-full";
-export const fieldError = "ui-field-error";
 export const muted = "text-ui-meta text-ink-muted";

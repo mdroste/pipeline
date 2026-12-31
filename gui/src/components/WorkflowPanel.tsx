@@ -1,17 +1,18 @@
 import { workflowDescription } from "../lib/workflowDescriptions";
 import { useSetupReads } from "./reviewSetupReads";
-import { useState, useEffect, useId, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import Select from "../ui/Select";
 import Button from "../ui/Button";
 import Notice from "../ui/Notice";
+import SettingRow from "../ui/SettingRow";
 import Skeleton from "../ui/Skeleton";
+import Spinner from "../ui/Spinner";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem } from "../ui/Menu";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
 import type { PipelineConfig, ProfileSummary } from "../lib/workflowTypes";
-import ReportIssueLink from "./ReportIssueLink";
 import ReviewWorkflowComparison from "./review-setup/ReviewWorkflowComparison";
 
 interface Props {
@@ -27,7 +28,6 @@ export default function WorkflowPanel({
   onProfileChange,
   refreshKey,
 }: Props) {
-  const selectId = useId();
   const [comparing, setComparing] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLButtonElement>(null);
@@ -79,7 +79,7 @@ export default function WorkflowPanel({
       onProfileChange(newConfig);
       setComparing(false);
     } catch (e) {
-      console.error("Unable to switch profile:", e);
+      console.error("Couldn’t switch the workflow:", e);
       setSwitchError(workbenchErrorMessage(e));
     } finally {
       setSwitching(false);
@@ -103,8 +103,7 @@ export default function WorkflowPanel({
           </Button>
         }
       >
-        Couldn't load the workflow{error ? `. ${error}` : "."}
-        <ReportIssueLink />
+        Couldn’t load the workflow{error ? `. ${error}` : "."}
       </Notice>
     );
   }
@@ -125,58 +124,48 @@ export default function WorkflowPanel({
         ]
       : profiles.map((p) => option(p));
   return (
-    <div className="review-workflow-picker">
-      <div className="review-design-row">
-        <div className="review-design-copy">
-          <label id={selectId}>Workflow</label>
-          {active && <p>{workflowDescription(active).outcome}</p>}
-        </div>
-        <Select
-          labelledBy={selectId}
-          value={activeId}
-          options={options}
-          onChange={(id) => void handleSwitch(id)}
-          disabled={disabled || switching}
-          className="review-design-select"
-        />
-        <Button
-          size="sm"
-          variant="quiet"
-          aria-label="Compare workflows"
-          disabled={disabled || switching}
-          onClick={() => setComparing(true)}
+    <div>
+      <div>
+        <SettingRow
+          label="Workflow"
+          description={active && workflowDescription(active).outcome}
         >
-          Compare
-        </Button>
-        <IconButton
-          ref={actionsRef}
-          label="Workflow actions"
-          aria-haspopup="menu"
-          aria-expanded={actionsOpen}
-          disabled={disabled || switching}
-          onClick={() => setActionsOpen(!actionsOpen)}
-        >
-          <Icon name="more" className="h-4 w-4" />
-        </IconButton>
-        <Menu
-          open={actionsOpen && !disabled && !switching}
-          onClose={() => setActionsOpen(false)}
-          anchorRef={actionsRef}
-          label="Workflow actions"
-          align="end"
-        >
-          <MenuItem
-            description={
-              active?.builtin
-                ? "Built-in workflows stay as shipped."
-                : undefined
-            }
-            onSelect={onConfigure}
-          >
-            {active?.builtin ? "Duplicate to edit…" : "Edit workflow"}
-          </MenuItem>
-        </Menu>
+          <div className="review-row-control">
+            <Select
+              label="Workflow"
+              value={activeId}
+              options={options}
+              onChange={(id) => void handleSwitch(id)}
+              disabled={disabled || switching}
+              className="min-w-0 flex-1"
+            />
+            <IconButton
+              ref={actionsRef}
+              label="Workflow actions"
+              aria-haspopup="menu"
+              aria-expanded={actionsOpen}
+              disabled={disabled || switching}
+              onClick={() => setActionsOpen(!actionsOpen)}
+            >
+              <Icon name="more" />
+            </IconButton>
+          </div>
+        </SettingRow>
       </div>
+      <Menu
+        open={actionsOpen && !disabled && !switching}
+        onClose={() => setActionsOpen(false)}
+        anchorRef={actionsRef}
+        label="Workflow actions"
+        align="end"
+      >
+        <MenuItem onSelect={() => setComparing(true)}>
+          Compare workflows…
+        </MenuItem>
+        <MenuItem onSelect={onConfigure}>
+          {active?.builtin ? "Duplicate to edit…" : "Edit workflow"}
+        </MenuItem>
+      </Menu>
       {comparing && (
         <ReviewWorkflowComparison
           profiles={profiles}
@@ -191,22 +180,19 @@ export default function WorkflowPanel({
           }}
         />
       )}
-      {profiles.find((p) => p.id === activeId)?.invalid && (
-        <p role="alert" className="mt-1 text-ui-meta text-warning">
-          {profiles.find((p) => p.id === activeId)?.invalid}
-        </p>
+      {active?.invalid && (
+        <Notice variant="inline" tone="warning" role="alert">
+          {active.invalid}
+        </Notice>
       )}
       {/* While the comparison is open it reports the switch itself. */}
       {switchError && !comparing && (
-        <p role="alert" className="mt-1 text-ui-meta text-danger">
+        <Notice variant="inline" tone="error" role="alert">
           Couldn’t switch the workflow. {switchError}
-          <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {switching && !comparing && (
-        <p role="status" className="mt-1 text-ui-meta text-ink-muted">
-          Switching workflow…
-        </p>
+        <Spinner inline label="Switching workflow…" />
       )}
     </div>
   );

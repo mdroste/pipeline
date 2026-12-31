@@ -12,7 +12,7 @@
   margin-left: var(--ui-space-2);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
 }
 
 .map-path {
@@ -24,7 +24,7 @@
 .map-path--title {
   font-family: inherit;
   font-size: inherit;
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   color: var(--ui-text);
 }
 .map-path:hover {
@@ -41,9 +41,11 @@
   height: 0.875rem;
   flex-shrink: 0;
 }
-.map-check-mark[data-hollow] .ui-status-dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px currentColor;
+.map-check-ring {
+  width: 0.375rem;
+  height: 0.375rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
 }
 /* Tables & figures tab: the list, and the chosen exhibit beside it. */
 .exhibits-host,
@@ -54,6 +56,7 @@
   min-height: 0;
 }
 .exhibits-host {
+  flex-direction: column;
   container: exhibits-page / inline-size;
 }
 .exhibits-main {
@@ -64,57 +67,18 @@
     var(--ui-space-8);
   font-size: var(--ui-text-label);
 }
-.exhibits-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  margin-bottom: var(--ui-space-2);
-}
-.exhibits-toolbar > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-2);
-}
 .exhibits-hint {
   margin-bottom: var(--ui-space-3);
   color: var(--ui-muted);
   line-height: var(--ui-leading-normal);
-}
-.exhibits-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.exhibits-table th,
-.exhibits-table td {
-  padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-2) 0;
-  border-top: 1px solid var(--ui-border);
-  text-align: left;
-  vertical-align: top;
-  font-weight: 400;
 }
 .exhibits-table .map-mono,
 .exhibits-table small,
 .exhibits-hint {
   overflow-wrap: anywhere;
 }
-.exhibits-table thead th {
-  padding-block: var(--ui-space-1);
-  border-top: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
 .exhibits-table tbody tr {
   cursor: pointer;
-}
-.exhibits-table tbody tr:hover,
-.exhibits-table tbody tr[aria-selected="true"] {
-  background: var(--ui-sunken);
-}
-.exhibits-table tbody tr[aria-selected="true"] > :first-child {
-  box-shadow: inset 2px 0 0 var(--ui-selection-indicator);
 }
 .exhibits-table td > small,
 .exhibits-table th > small {
@@ -123,19 +87,18 @@
   font-size: var(--ui-text-meta);
 }
 .exhibits-name {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   text-align: left;
 }
-.exhibits-group th {
-  padding-top: var(--ui-space-3) !important;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
+/* The script above its tables and figures is a heading, not a row to open. */
+.exhibits-table .exhibits-group {
+  background: none;
+  cursor: default;
 }
-.exhibits-note {
-  margin-top: var(--ui-space-3);
+.exhibits-group > th {
+  padding-top: var(--ui-space-4);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  line-height: var(--ui-leading-normal);
 }
 .exhibit-inspector {
   display: flex;
@@ -157,13 +120,13 @@
 }
 .exhibit-inspector h2 {
   font-size: var(--ui-text-title);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: var(--ui-tracking-title);
 }
 .exhibit-inspector h3 {
   margin-bottom: var(--ui-space-1);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .exhibit-state {
   display: flex;
@@ -223,7 +186,7 @@
   line-height: var(--ui-leading-normal);
 }
 .exhibit-numbers strong {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 .exhibit-actions {
@@ -237,12 +200,6 @@
   .exhibits-page[data-detail] .exhibits-table :is(th, td):nth-child(2),
   .exhibits-page[data-detail] .exhibits-table :is(th, td):nth-child(3) {
     display: none;
-  }
-}
-@container exhibits-page (max-width: 53rem) {
-  .exhibits-toolbar .exhibits-filters {
-    order: 1;
-    flex-basis: 100%;
   }
 }
 @container exhibits-page (max-width: 31rem) {
@@ -280,23 +237,8 @@
   gap: var(--ui-space-2);
 }
 .journal-search {
-  position: relative;
-  display: flex;
-  align-items: center;
   flex: 0 1 16rem;
   min-width: 10rem;
-}
-.journal-search > svg {
-  position: absolute;
-  left: 0.5rem;
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--ui-muted);
-  pointer-events: none;
-}
-.journal-search > input {
-  width: 100%;
-  padding-left: 1.75rem;
 }
 .journal-columns {
   display: grid;
@@ -315,13 +257,10 @@
   justify-items: stretch;
   min-width: 0;
 }
-.journal-days > .ui-button {
-  justify-self: start;
-}
 .journal-day {
   margin-bottom: var(--ui-space-1);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .journal-entries {
   margin: 0;
@@ -357,23 +296,11 @@
   overflow-wrap: anywhere;
 }
 .journal-body strong {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .journal-detail {
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-}
-.journal-entries > li > .project-home-link {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.journal-entries > li:is(:hover, :focus-within) > .project-home-link {
-  color: var(--ui-action);
-}
-.journal-entries > li > .project-home-link:hover {
-  text-decoration: underline;
 }
 .journal-aside {
   display: grid;
@@ -385,7 +312,7 @@
 .journal-aside h2 {
   margin-bottom: var(--ui-space-1);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .journal-notes {
   margin: 0;

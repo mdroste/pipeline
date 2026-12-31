@@ -16,6 +16,7 @@ import {
   reportFindingOrder,
 } from "../../lib/reportPresentation";
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { ReportFindingActions } from "../report-workspace/ReportRevisions";
 import { FindingEvidence } from "./FindingEvidence";
@@ -86,7 +87,6 @@ export function buildReaderIndex(
 
 export const ReviewContext = createContext<{
   index: Map<string, ReaderFinding>;
-  total: number;
   selected?: ReaderFinding;
   show: (item: ReaderFinding, trigger: HTMLButtonElement) => void;
 } | null>(null);
@@ -105,7 +105,7 @@ function RevisionPriorities({ index }: { index: Map<string, ReaderFinding> }) {
           <span>
             <InlineMathText text={item.shortTitle || item.issue.title} />
           </span>
-          <Icon name="chevron-right" className="h-3.5 w-3.5" />
+          <Icon size="sm" name="chevron-right" />
         </a>
       ))}
     </nav>
@@ -149,7 +149,7 @@ export function FindingHeading({
       <FindingHeader
         {...props}
         id={id}
-        position={`Finding ${number} of ${reader.total}`}
+        position={`Finding ${number}`}
         severity={item.issue.severity}
         topic={item.topic}
         title={children}
@@ -157,26 +157,29 @@ export function FindingHeading({
           <>
             <ReportFindingActions compact id={item.issue.id} />
             {(count > 0 || !!item.issue.sources?.length) && (
-              <button
-                type="button"
+              <Button
+                size="sm"
                 aria-expanded={reader.selected === item}
+                className={
+                  reader.selected === item ? "ui-button--pressed" : undefined
+                }
                 onClick={(e) => reader.show(item, e.currentTarget)}
               >
-                <Icon name="notes" className="h-3.5 w-3.5" />
+                <Icon name="notes" />
                 {count ? `Evidence ${count}` : "Reviewers"}
-              </button>
+              </Button>
             )}
             {item.previous && (
               <Tooltip label="Previous finding">
                 <a href={"#" + item.previous} aria-label="Previous finding">
-                  <Icon name="chevron-left" className="h-4 w-4" />
+                  <Icon size="md" name="chevron-left" />
                 </a>
               </Tooltip>
             )}
             {item.next && (
               <Tooltip label="Next finding">
                 <a href={"#" + item.next} aria-label="Next finding">
-                  <Icon name="chevron-right" className="h-4 w-4" />
+                  <Icon size="md" name="chevron-right" />
                 </a>
               </Tooltip>
             )}
@@ -215,11 +218,9 @@ export function EvidencePanel({
       }}
     >
       <div className="reader-evidence-bar">
-        <h3>
-          {issue.evidence?.length ? "Evidence" : "Reviewers"} · #{entry.number}
-        </h3>
+        <h3>Finding {entry.number}</h3>
         <IconButton label="Close evidence" onClick={close}>
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="close" />
         </IconButton>
       </div>
       <div key={issue.id} className="overflow-auto px-5 pb-6">
@@ -234,8 +235,8 @@ export function EvidencePanel({
         />
         {!!issue.sources?.length && (
           <div className="mt-6">
-            <h4 className="mb-2 font-semibold">Contributing reviewers</h4>
-            <ul className="space-y-1 text-ui-label">
+            <h4 className="text-ui-label font-semibold text-ink">Reviewers</h4>
+            <ul className="mt-2 space-y-1 text-ui-label">
               {issue.sources.map((source, i) => (
                 <li key={i}>{source}</li>
               ))}

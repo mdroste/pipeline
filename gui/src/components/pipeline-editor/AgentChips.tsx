@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { PROVIDER_LABELS, PROVIDERS } from "../../lib/providers";
-import Button from "../../ui/Button";
+import Tag from "../../ui/Tag";
 
 function AgentChips({
   agents,
@@ -16,25 +16,25 @@ function AgentChips({
 }) {
   return (
     <div>
-      <label className="block text-ui-label font-medium text-ink-muted mb-1.5">
-        LLM Agents
-        <span className="font-normal text-ink-muted ml-1">
-          (empty = {inherited ?? "Settings"}
-          {multi ? "; select multiple to run in parallel" : ""})
-        </span>
-      </label>
+      <p className="ui-field-label mb-1.5">
+        {multi ? "Models" : "Model"}
+        {!agents.length && (
+          <span className="ml-1.5 font-normal text-ink-muted">
+            Uses {inherited ?? "Settings"}
+          </span>
+        )}
+      </p>
       <div
         role="group"
-        aria-label={multi ? "LLM agents (multiple allowed)" : "LLM agent"}
-        className="flex gap-2"
+        aria-label={multi ? "Models" : "Model"}
+        className="flex flex-wrap gap-2"
       >
         {PROVIDERS.map((provider) => {
           const active = agents.includes(provider);
           return (
-            <Button
+            <Tag
               key={provider}
-              size="sm"
-              aria-pressed={active}
+              pressed={active}
               onClick={() => {
                 if (multi) {
                   onChange(
@@ -46,21 +46,14 @@ function AgentChips({
                   onChange(active ? [] : [provider]);
                 }
               }}
-              className={`rounded-full transition-colors ${
-                active
-                  ? "border-selection-indicator bg-selection-soft text-ink"
-                  : "bg-raised text-ink-muted hover:border-ink-muted"
-              }`}
             >
               {PROVIDER_LABELS[provider]}
-            </Button>
+            </Tag>
           );
         })}
       </div>
     </div>
   );
 }
-
-// --- Prompt dialog ---
 
 export default memo(AgentChips);

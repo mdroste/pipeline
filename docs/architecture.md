@@ -217,6 +217,7 @@ Each module's header comment has the details.
 | `settings/`, `storage.rs` | Device settings and research folder choice; the header of `settings.rs` says which loader to call |
 | `device_key.rs` | This computer's key, which seals API keys and sign-ins |
 | `env/`, `env/command.rs`, `silent_command.rs` | The PATH, finding a program, and starting one without a console window |
+| `private_temp.rs` | Temporary folders: private ones for what the app stages, and ones a conversation's commands may use |
 | `safety.rs`, `safety/persist.rs`, `read_root.rs` | Bounded reads, one safe way to replace a file, and reads that stay in one folder |
 | `cli.rs`, `cli/` | The `pipeline-cli` commands |
 | `researcher.rs`, `researcher/` | About you: the researcher's background note, style notes, and past writing, kept as plain files beside the stores. The conversation harness reads them at the start of each turn, and `conversation_tools` reads examples for the Your writing tools; no store owns them |
@@ -284,14 +285,13 @@ Each module's header comment has the details.
 | `gui/src/components/harness-editor/` | The parts of the assistant preset editor. Entry: `WorkspaceHarnessEditor.tsx`, beside the folder |
 | `gui/src/components/help/` | The Help topics and how they are drawn. Entry: `HelpPage.tsx`, beside the folder; the text is in `topics.tsx` |
 | `gui/src/components/history-page/` | Review history: its table, filters, comparison and Trash. Entry: `HistoryPage.tsx`, beside the folder |
-| `gui/src/components/issue-ledger/` | One finding's card, filters and wording in a review collection. Entry: `ProjectIssueLedgerPanel.tsx`, beside the folder |
+| `gui/src/components/issue-ledger/` | One finding's row, filters and wording in a review collection. Entry: `ProjectIssueLedgerPanel.tsx`, beside the folder |
 | `gui/src/components/local-models/` | Local models in Settings: downloads and the installed list. Entry: `LocalModelList.tsx` |
 | `gui/src/components/report-viewer/` | The readers that draw a report's text, findings and marked paper. Entry: `ReportViewer.tsx`, beside the folder |
 | `gui/src/components/report-workspace/` | The page around a report: header, findings with their source, notes and checks. Entry: `ReportWorkspace.tsx`, beside the folder |
 | `gui/src/components/research-desk/` | Opens one saved research record, with the notices its data source requires. Entry: `ObjectPane.tsx` |
 | `gui/src/components/research-missions/` | The investigation automation: its builder and detail pane. Entry: `Builder.tsx` and `Detail.tsx` |
 | `gui/src/components/research-panel/` | The research panel beside a conversation: setup, results and handoff. Entry: `WorkspaceResearchPanel.tsx`, beside the folder |
-| `gui/src/components/research-programs/` | Follow-ups suggested after a conversation. Entry: `Followups.tsx` |
 | `gui/src/components/research-studio/` | The manuscript editor with its builds, and responses to reviewers. Entry: `WorkspaceResearchStudio.tsx`, beside the folder |
 | `gui/src/components/review-run/` | A review while it runs: current step, activity and recovery. Entry: `ReviewRunWorkspace.tsx` |
 | `gui/src/components/review-setup/` | The parts of New review: inputs, models, settings and the workflow's steps. Entry: `RunSetupPanel.tsx`, beside the folder |
@@ -361,7 +361,7 @@ Direct API submissions reserve estimated list-price spend and settle it when
 the provider reports usage. Report publication checks explicitly declared
 products and attributes a missing result to its producer.
 
-PDF extraction methods are `llm`, `paddleocr-vl-full` (the managed PaddleOCR-VL
+PDF reading methods are `llm`, `paddleocr-vl-full` (the managed PaddleOCR-VL
 Full Parser), and `pdftotext`. The `auto` setting picks the Full Parser when it
 was installed, even if it is damaged now, and `llm` otherwise. LaTeX projects
 resolve `\input` and `\include` and use a compiled PDF as a visual companion.
@@ -759,9 +759,9 @@ proposals until the researcher accepts them.
 
 Plain chat must not load research stores or heavy editors. The app sends the
 pieces of a reply to the window in groups of up to 33 ms, and the page draws them
-in batches of 50 to 300 ms, longer as an answer grows. A transcript mounts 50
-messages, grows by 50 as the reader scrolls toward either end, and trims the far
-end past 150.
+in batches of 50 to 300 ms, longer as an answer grows. A transcript mounts 12
+messages, grows by 24 as the reader scrolls toward either end, and trims the far
+end past 72.
 
 ## Crash and recovery
 
@@ -883,6 +883,7 @@ The coordinator journals that result before developing the proposals.
   providers/workflows/     review Codex home and receipts
   workbench/codex/         conversation Codex home
   native/, cache/          managed engines and caches
+  cache/tmp/               files staged for running reviews and turns
 
 <research folder>/         ~/.pipeline/ unless storage.json names another
   workbench/               conversation store and blobs
@@ -924,8 +925,8 @@ prints the schema. See the [CLI guide](cli.md).
 
 **`.pwrx` research backup** is a zip, format version 4; readers also accept
 versions 1 to 3. It holds an online SQLite backup of the conversation store,
-blobs, conversation working files, private project edit copies, transcripts,
-and About you, which is kept beside the store. About you's notes, records, and
+the blobs its records use, conversation working files, private project edit
+copies, transcripts, and About you, which is kept beside the store. About you's notes, records, and
 extracted text are staged before conversation files and its original files
 last, so a full backup leaves out originals first. Restoring About you adds
 what is missing and replaces nothing. The restore journal tracks these files

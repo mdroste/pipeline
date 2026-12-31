@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Select, { type SelectOption } from "../../ui/Select";
 import ModelIdField from "../ModelIdField";
+import { ThinkingRow } from "../ThinkingSelect";
 import { describeSelection } from "../../lib/modelSelection";
 import { secondModelChoices, type SecondChoice } from "../../lib/secondModel";
 import {
@@ -89,7 +90,8 @@ export default function SecondModelSettings({
         <span className="text-ui-label font-medium">Second model</span>
         <Select
           label="Second model"
-          className="workspace-model-effort"
+          size="sm"
+          className="max-w-3/4"
           value={second?.runtime ?? ""}
           disabled={disabled}
           options={[
@@ -122,8 +124,9 @@ export default function SecondModelSettings({
             <div className="workspace-model-thinking">
               <span className="text-ui-label text-ink-muted">Model</span>
               <Select
-                label="Second model's model"
-                className="workspace-model-effort"
+                label="Second model’s model"
+                size="sm"
+                className="max-w-3/4"
                 value={second.model}
                 disabled={disabled}
                 options={modelOptions}
@@ -131,34 +134,32 @@ export default function SecondModelSettings({
               />
             </div>
           )}
-          <div className="workspace-model-thinking">
-            <span className="text-ui-label text-ink-muted">Thinking</span>
-            <Select
-              label="Second model's thinking"
-              className="workspace-model-effort"
-              value={second.effort}
-              disabled={
-                disabled ||
-                (!selection.supported.length && !selection.unknownEffort)
-              }
-              options={selection.effortOptions}
-              onChange={(value) => set(second.model, value)}
-            />
-          </div>
+          <ThinkingRow
+            muted
+            label="Second model’s thinking"
+            value={second.effort}
+            levels={selection.levels}
+            unset={selection.unsetThinking}
+            disabled={
+              disabled ||
+              (!selection.supported.length && !selection.unknownEffort)
+            }
+            onChange={(value) => set(second.model, value)}
+          />
           {(failed || (models && selection.thinkingHint)) && (
             <p className="text-ui-meta text-ink-muted">
               {failed
-                ? "Couldn't list this connection's models. Automatic still works."
+                ? "Couldn’t list this connection’s models. Automatic still works."
                 : selection.thinkingHint}
             </p>
           )}
         </div>
       )}
-      <p className="mt-2 text-ui-meta text-ink-muted">
-        {second
-          ? "Gives a second opinion when you ask, and answers messages you start with @. It reads the conversation and project files and cannot change them."
-          : "Another model that can check an answer or take a message you start with @."}
-      </p>
+      {second && (
+        <p className="mt-2 text-ui-meta text-ink-muted">
+          Reads the conversation and project files. Cannot change them.
+        </p>
+      )}
     </div>
   );
 }

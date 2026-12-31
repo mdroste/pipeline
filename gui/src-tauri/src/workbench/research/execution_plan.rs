@@ -97,7 +97,7 @@ pub(super) fn stage(
     let state = status(store, ws, id)?;
     if !state.authorized || (!test_only && state.test_status.as_deref() != Some("passed")) {
         return Err(WorkbenchError::invalid(
-            "Review, authorize and successfully test this exact captured plan before running it",
+            "Review, approve and test this plan before running it",
         ));
     }
     let (_, p) = plan(store, ws, id)?;

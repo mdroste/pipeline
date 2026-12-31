@@ -1,9 +1,11 @@
 //! Operation-scoped receipts, retry journals and attempt history.
 use super::{err, now, Event, Result, Store, TaskRun};
+use crate::orchestration::definition;
 use crate::orchestration::state::Receipt;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 impl Store {
     pub(crate) fn completion_pending(&self, id: &str, operation: &str) -> Result<bool> {
@@ -189,7 +191,25 @@ impl TaskRun {
     }
 
     pub(crate) fn actions_spent(&self) -> bool {
-        self.progress.actions >= self.action_limit()
+        let waits = self.waiting_steps();
+        let waited = self
+            .progress
+            .receipts
+            .values()
+            .filter(|r| waits.contains(r.step_id.as_str()))
+            .count();
+        (self.progress.actions as usize).saturating_sub(waited) >= self.action_limit() as usize
+    }
+
+    /// The IDs of the steps no limit counts, because they only wait.
+    pub(crate) fn waiting_steps(&self) -> BTreeSet<&str> {
+        let mut steps = Vec::new();
+        definition::flatten(&self.chain.steps, &mut steps);
+        steps
+            .into_iter()
+            .filter(|step| step.action.only_waits())
+            .map(|step| step.id.as_str())
+            .collect()
     }
 
     /// Past its deadline a requeued run would only come straight back to
@@ -216,7 +236,7 @@ impl TaskRun {
             ));
         } else if self.deadline_at <= now() {
             self.reason = Some(
-                "Saved results are recorded and the deadline has passed. Choose Retry unfinished actions to continue with a new deadline.".into(),
+                "Saved results are recorded and the deadline has passed. Choose Retry unfinished steps to continue with a new deadline.".into(),
             );
         } else {
             self.state = "queued".into();

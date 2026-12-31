@@ -17,12 +17,17 @@ const TONE_CLASS: Record<NoticeTone, string> = {
  * sentence ending in a period. A bar across the top of the page is a Banner;
  * a result of background work is a toast.
  *
+ * variant="inline" is the same message as a line of colored text with no box,
+ * for an error or warning that belongs to the field, row or list beside it.
+ * Keep the box for a message that has a title or stands alone on a page.
+ *
  * A notice is silent by default, so one already on the page never interrupts.
  * Pass role="status" when it appears while the researcher waits, and
  * role="alert" only for an error caused by what they just did.
  */
 export default function Notice({
   tone = "info",
+  variant = "boxed",
   title,
   children,
   action,
@@ -34,6 +39,7 @@ export default function Notice({
   ...rest
 }: Omit<HTMLAttributes<HTMLDivElement>, "title" | "role"> & {
   tone?: NoticeTone;
+  variant?: "boxed" | "inline";
   /** A short bold lead, such as "Couldn't save the draft." */
   title?: ReactNode;
   children?: ReactNode;
@@ -49,7 +55,9 @@ export default function Notice({
     <div
       ref={ref}
       role={role}
-      className={`ui-notice ${TONE_CLASS[tone]} ui-notice-frame ${className}`}
+      className={`ui-notice ${TONE_CLASS[tone]} ui-notice-frame ${
+        variant === "inline" ? "ui-notice--inline" : ""
+      } ${className}`}
       {...rest}
     >
       <div className="ui-notice-body">

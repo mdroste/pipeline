@@ -96,7 +96,7 @@ export function describeStep(
 ): StepSummary {
   const providers = step.agents.length
     ? naturalList(step.agents.map(providerLabel))
-    : "the review’s default provider";
+    : "the workflow’s default provider";
   const timing =
     step.phase === "parallel"
       ? "Runs independently"
@@ -116,9 +116,9 @@ export function describeStep(
     ? (reviewMode(step.output_schema?.["x-pipeline-review-mode"])
         ?.description ?? reviewStages[stage].description)
     : isIssuesSchema(step.output_schema)
-      ? "Produces structured issues JSON."
+      ? "Produces findings in a fixed format."
       : step.output_schema
-        ? "Produces schema-validated JSON."
+        ? "Produces a result in a fixed format."
         : "Produces a report.";
   const maxUnits =
     stage === "checked-findings"
@@ -134,10 +134,10 @@ export function describeStep(
       : ` Runs once per file matching ${step.for_each.glob}, up to ${step.for_each.max} files.`;
   const calls =
     stage === "ranked-findings"
-      ? "One provider call if there are findings to rank."
+      ? "One model call if there are findings to rank."
       : maxCalls === 1
-        ? "One provider call before retries."
-        : `Up to ${maxCalls} provider calls before retries.`;
+        ? "One model call."
+        : `Up to ${maxCalls} model calls.`;
   const disabled = step.enabled ? "" : "Disabled. ";
 
   return {

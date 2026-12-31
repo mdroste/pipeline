@@ -74,8 +74,9 @@ pub fn default_store() -> Option<PathBuf> {
     store.join("research.sqlite3").is_file().then_some(store)
 }
 
-/// The project whose folder has this identity, from the store's database.
-fn attached(store: &Path, identity: &str) -> Option<String> {
+/// The project whose folder this is, from the store's database.
+fn attached(store: &Path, root: &Path) -> Option<String> {
+    let identity = crate::workbench::store::root_identity(root).ok()?;
     let database = store.join("research.sqlite3");
     if !database.is_file() {
         return None;
@@ -98,21 +99,46 @@ fn attached(store: &Path, identity: &str) -> Option<String> {
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .ok()?;
-    let id: String = connection
-        .query_row(
+    let mut statement = connection
+        .prepare(
             "SELECT id FROM workspaces WHERE root_identity = ?1
-             ORDER BY archived_at IS NOT NULL, updated_at DESC LIMIT 1",
-            [identity],
-            |row| row.get(0),
+             ORDER BY archived_at IS NOT NULL, updated_at DESC",
         )
         .ok()?;
+    let saved: Vec<String> = statement
+        .query_map([&identity], |row| row.get(0))
+        .ok()?
+        .collect::<Result<_, _>>()
+        .ok()?;
+    // A folder on another drive can have been handed the same numbers. A database
+    // that an earlier version wrote names no volumes, so there they decide.
+    let id = saved
+        .into_iter()
+        .find(|id| {
+            crate::workbench::store::is_folder(&connection, id, &identity, root).unwrap_or(true)
+        })
+        .or_else(|| mounted_again(&connection, root))?;
     valid_id(&id).ok().map(|()| id)
+}
+
+/// The project saved at this place on an earlier mount of the same volume.
+fn mounted_again(connection: &Connection, root: &Path) -> Option<String> {
+    let place = root.canonicalize().ok()?;
+    let (id, saved): (String, String) = connection
+        .query_row(
+            "SELECT id,root_identity FROM workspaces WHERE root = ?1",
+            [place.to_string_lossy()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .ok()?;
+    crate::workbench::store::is_folder(connection, &id, &saved, root)
+        .ok()?
+        .then_some(id)
 }
 
 /// What the project attached to `root` keeps, or `None` when no project is.
 fn kept(store: &Path, root: &Path) -> Option<Kept> {
-    let identity = crate::workbench::store::root_identity(root).ok()?;
-    let id = attached(store, &identity)?;
+    let id = attached(store, root)?;
     // A project whose Overview was never opened has kept nothing yet.
     Some(
         fs::read(store.join("project-map").join(format!("{id}.json")))

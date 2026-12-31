@@ -1,5 +1,5 @@
-import { useId } from "react";
 import {
+  API_BILLING,
   connectionAvailability,
   connectionDescription,
   connections,
@@ -7,60 +7,35 @@ import {
   type ConnectionId,
   type ProviderFamily,
 } from "../../lib/connections";
-import { withAccessMode } from "../../lib/providers";
+import {
+  connectionPresentation,
+  missingConnectionState,
+} from "../../lib/connectionStatus";
+import { PROVIDER_LABELS, withAccessMode } from "../../lib/providers";
+import Button from "../../ui/Button";
+import Field from "../../ui/Field";
 import Select from "../../ui/Select";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import { selectClass } from "./controls";
 import { focusSettingsTarget } from "./navigation";
 
-export const SETTINGS_PROVIDERS: Record<
-  ProviderFamily,
-  { label: string; target: string }
-> = {
-  claude: { label: "Anthropic", target: "anthropic-provider" },
-  codex: { label: "OpenAI", target: "openai-provider" },
-  antigravity: { label: "Google", target: "google-provider" },
-  local: { label: "Local / custom", target: "local-provider" },
+/** Each provider's card on Settings → Models. */
+const PROVIDER_CARDS: Record<ProviderFamily, string> = {
+  claude: "anthropic-provider",
+  codex: "openai-provider",
+  antigravity: "google-provider",
+  local: "local-provider",
 };
 
-const PRESENTATION: Record<
-  ConnectionId,
-  { label: string; description: string }
-> = {
-  claude: {
-    label: "Claude Code · Subscription",
-    description: "Uses your Claude Code subscription sign-in.",
-  },
-  "claude-code-api": {
-    label: "Claude Code · Console billing",
-    description:
-      "Uses your Console sign-in in Claude Code. API usage is billed to that account.",
-  },
-  "anthropic-api": {
-    label: "Direct API · API key",
-    description: "Uses the Anthropic API key saved in Pipeline.",
-  },
-  codex: {
-    label: "ChatGPT account",
-    description: "Uses your ChatGPT account connection.",
-  },
-  "openai-api": {
-    label: "OpenAI API",
-    description:
-      "Uses the OpenAI API key saved in Pipeline. API usage is billed separately.",
-  },
-  "google-api": {
-    label: "Gemini API",
-    description:
-      "Uses the Google API key saved in Pipeline. API usage is billed separately.",
-  },
-  local: {
-    label: "Local / custom server",
-    description: "Uses the server and model configured below.",
-  },
+/** What choosing a connection costs, for those a label doesn't say it for. */
+const PRESENTATION: Partial<Record<ConnectionId, string>> = {
+  "claude-code-api": "API use is billed to your Console account.",
+  "anthropic-api": API_BILLING,
+  "openai-api": API_BILLING,
+  "google-api": API_BILLING,
 };
 
-/** Settings-only labels; saved connection IDs and runtime names stay unchanged. */
+/** A provider's connection: a choice where it has several, and its cost. */
 export function ModelConnectionField({
   settings,
   provider,
@@ -76,53 +51,63 @@ export function ModelConnectionField({
   ariaLabel: string;
   showSetup?: boolean;
 }) {
-  const id = useId();
   const selected = reviewConnectionId(settings, provider);
-  const { label, description } = PRESENTATION[selected];
+  const description = PRESENTATION[selected];
   const choices = connections.filter(
     (connection) => connection.family === provider,
   );
   const missing = (connection: ConnectionId) =>
     dependencies !== undefined &&
     connectionAvailability(connection, settings, dependencies) === "missing";
+  const needs = (connection: ConnectionId) =>
+    connectionPresentation(
+      missingConnectionState(connection, settings, dependencies),
+    ).label;
+  // The picker shows what a connection needs; one with no picker says it.
   return (
-    <div className="min-w-0 text-xs">
+    <div className="min-w-0 text-ui-meta">
       {choices.length > 1 ? (
-        <label className="flex min-w-0 flex-col gap-1 text-ink-muted">
-          Connection
-          <Select<ConnectionId>
-            label={ariaLabel}
-            describedBy={`${id}-description`}
-            className={selectClass}
-            value={selected}
-            onChange={onChange}
-            options={choices.map((connection) => ({
-              value: connection.id,
-              label: `${PRESENTATION[connection.id].label}${
-                missing(connection.id) ? " (not connected)" : ""
-              }`,
-            }))}
-          />
-        </label>
+        <Field label="Connection" help={description}>
+          {(field) => (
+            <Select<ConnectionId>
+              id={field.id}
+              label={ariaLabel}
+              describedBy={field.describedBy}
+              className={selectClass}
+              value={selected}
+              onChange={onChange}
+              options={choices.map((connection) => ({
+                value: connection.id,
+                label: `${connection.label}${
+                  missing(connection.id) ? ` · ${needs(connection.id)}` : ""
+                }`,
+              }))}
+            />
+          )}
+        </Field>
       ) : (
-        <p className="settings-row-label">{label}</p>
+        <>
+          <p className="settings-row-label">
+            {connectionDescription(selected).label}
+          </p>
+          {(description || missing(selected)) && (
+            <p className="settings-row-description mt-1">
+              {description}
+              {missing(selected) && (
+                <span className="block text-warning">{needs(selected)}</span>
+              )}
+            </p>
+          )}
+        </>
       )}
-      <p id={`${id}-description`} className="settings-row-description mt-1">
-        {description}
-        {missing(selected) && (
-          <span className="block text-warning">Not connected.</span>
-        )}
-      </p>
       {showSetup && (
-        <button
-          type="button"
-          className="mt-1 underline"
-          onClick={() =>
-            focusSettingsTarget(SETTINGS_PROVIDERS[provider].target)
-          }
+        <Button
+          size="sm"
+          variant="link"
+          onClick={() => focusSettingsTarget(PROVIDER_CARDS[provider])}
         >
           Set up connection
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -146,15 +131,15 @@ export function ProviderConnectionSettings({
     settings.preferred_provider === provider
   ) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span>{PRESENTATION[selected].label}</span>
-        <button
-          type="button"
-          className="underline"
+      <div className="flex flex-wrap items-center justify-between gap-2 text-ui-meta">
+        <span>{connectionDescription(selected).label}</span>
+        <Button
+          size="sm"
+          variant="link"
           onClick={() => focusSettingsTarget("Default connection")}
         >
           Change default connection
-        </button>
+        </Button>
       </div>
     );
   }
@@ -163,7 +148,7 @@ export function ProviderConnectionSettings({
       provider={provider}
       settings={settings}
       dependencies={dependencies}
-      ariaLabel={`${SETTINGS_PROVIDERS[provider].label} connection`}
+      ariaLabel={`${PROVIDER_LABELS[provider]} connection`}
       onChange={(id) =>
         setSettings(
           withAccessMode(settings, provider, connectionDescription(id).access),

@@ -1,12 +1,11 @@
-import { Icon } from "../ui/icons";
 import { memo, type ReactNode } from "react";
+import WorkStatus from "../ui/WorkStatus";
 import { moveFocusInList } from "../ui/listKeys";
 import {
   displayStatusState,
   passStatusState,
   type DisplayPassStatus,
   type DisplayStage,
-  type DisplayStatus,
   type DisplaySubitem,
   type ProgressStages,
 } from "../lib/progressStages";
@@ -36,73 +35,14 @@ interface Props {
   onSelect?: (selection: RunSelection) => void;
 }
 
-/** A step's state as one small mark: a check, a filled dot while it runs, an
- *  empty one until it starts. The word stays for screen readers. */
-function StageMarker({
-  status,
-  cancelled,
-}: {
-  status: DisplayStatus;
-  /** A failed row the researcher stopped: neutral, not an error. */
-  cancelled?: boolean;
-}) {
-  const icon =
-    status === "done"
-      ? ({ name: "check", tone: "text-success" } as const)
-      : status === "failed"
-        ? cancelled
-          ? ({ name: "stop", tone: "text-ink-muted" } as const)
-          : ({ name: "close", tone: "text-danger" } as const)
-        : null;
-  return (
-    <span
-      aria-hidden="true"
-      className={`grid h-5 w-3.5 flex-none place-items-center ${icon?.tone ?? ""}`}
-    >
-      {icon ? (
-        <Icon name={icon.name} className="h-3.5 w-3.5" />
-      ) : (
-        <span
-          className={
-            status === "active"
-              ? "h-2 w-2 rounded-full bg-running"
-              : "h-[7px] w-[7px] rounded-full border-[1.5px] border-line-strong"
-          }
-        />
-      )}
-    </span>
-  );
-}
-
-/** A pass's state as a dot; the word stays for screen readers. A stopped
- *  pass is a small gray square, like the stop glyph. */
-export function StatusDot({ status }: { status: DisplayPassStatus }) {
-  const shape =
-    status === "running"
-      ? "rounded-full bg-running shadow-[0_0_0_3px_var(--ui-running-soft)] animate-pulse motion-reduce:animate-none"
-      : status === "done"
-        ? "rounded-full bg-success"
-        : status === "error"
-          ? "rounded-full bg-danger"
-          : status === "stopped"
-            ? "rounded-[1.5px] bg-ink-muted"
-            : "rounded-full border-[1.5px] border-line-strong";
-  return (
-    <span
-      aria-hidden="true"
-      className={`block h-[7px] w-[7px] flex-none ${shape}`}
-    />
-  );
-}
-
 function PassStatusText({ status }: { status: DisplayPassStatus }) {
   const label = workStatus(passStatusState(status)).label;
   switch (status) {
     case "error":
-      return <span className="text-danger text-xs">{label}</span>;
+      return <span className="text-danger text-ui-meta">{label}</span>;
     case "skipped":
     case "stopped":
-      return <span className="text-ink-muted text-xs">{label}</span>;
+      return <span className="text-ink-muted text-ui-meta">{label}</span>;
     default:
       return <span className="sr-only">{label}</span>;
   }
@@ -165,6 +105,10 @@ function PipelineProgress({
         <Elapsed start={start} end={end} running={running} />
       </span>
     );
+  const stageState = (stage: DisplayStage) =>
+    paused && stage.status === "active"
+      ? "paused"
+      : displayStatusState(stage.status, stage.cancelled);
   const passMeta = (subitem: DisplaySubitem) => {
     const times = subitem.passKey ? passTimes?.[subitem.passKey] : undefined;
     return (
@@ -178,9 +122,7 @@ function PipelineProgress({
   const stageMeta = (stage: DisplayStage) => {
     const inline = inlinePassOf(stage);
     const held = paused && stage.status === "active";
-    const word = workStatus(
-      held ? "paused" : displayStatusState(stage.status, stage.cancelled),
-    ).label;
+    const word = workStatus(stageState(stage)).label;
     const finished = stage.subitems.filter(
       (item) => item.status === "done" || item.status === "error",
     ).length;
@@ -240,7 +182,7 @@ function PipelineProgress({
                   current={isCurrent(own) || (isLive && isCurrent(NOW))}
                   live={isLive}
                   onSelect={onSelect}
-                  className={`py-1.5 text-sm ${
+                  className={`py-1.5 text-ui-body ${
                     stopped || status === "pending" || status === "skipped"
                       ? "text-ink-muted"
                       : status === "failed"
@@ -250,12 +192,15 @@ function PipelineProgress({
                           : "text-ink"
                   }`}
                 >
-                  <StageMarker
-                    status={paused && isLive ? "pending" : status}
-                    cancelled={stage.cancelled}
+                  {/* The status word is beside the time, or read aloud. */}
+                  <WorkStatus
+                    size="row"
+                    label=""
+                    state={stageState(stage)}
+                    className="mt-0.5"
                   />
                   <span className="min-w-0 flex-1">{stage.label}</span>
-                  <span className="flex flex-none items-center gap-2 text-xs font-normal leading-5 tabular-nums text-ink-muted">
+                  <span className="flex flex-none items-center gap-2 text-ui-meta font-normal leading-5 tabular-nums text-ink-muted">
                     {stageMeta(stage)}
                   </span>
                 </Row>
@@ -278,7 +223,7 @@ function PipelineProgress({
                             <span className="min-w-0 flex-1">
                               {subitem.label}
                             </span>
-                            <span className="flex flex-none items-center gap-2 text-xs font-normal leading-5">
+                            <span className="flex flex-none items-center gap-2 text-ui-meta font-normal leading-5">
                               {passMeta(subitem)}
                             </span>
                           </Row>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { openExternal } from "../../lib/externalLinks";
-import { Button, Checkbox, EmptyState, TextField } from "../../ui";
+import { Button, Checkbox, EmptyState, Fold, TextField } from "../../ui";
 import type { RepositoryRemote } from "../../lib/repositoryClient";
 import type {
   VersionControlAction,
@@ -26,7 +26,7 @@ export function RepositorySetup({
     return (
       <EmptyState
         title="No folder attached yet."
-        description="Version control tracks the files in this project's folder."
+        description="Git records versions of the files in a project’s folder."
         action={
           <Button variant="primary" onClick={onAttachFolder}>
             Attach folder
@@ -37,7 +37,7 @@ export function RepositorySetup({
   if (state.state === "gitMissing")
     return (
       <EmptyState
-        title="Git isn't installed on this computer."
+        title="Git isn’t installed on this computer."
         description="Install Git, then come back to this page."
         action={
           <Button
@@ -53,12 +53,11 @@ export function RepositorySetup({
     <EmptyState
       title={
         state.problem
-          ? "Git can't read this folder."
-          : "This folder isn't tracked yet."
+          ? "Git can’t read this folder."
+          : "This folder isn’t tracked yet."
       }
       description={
-        state.problem ??
-        "Git records file versions. Connect a remote and push when you want to share them."
+        state.problem ?? "Git records versions of the files in this folder."
       }
       action={
         !state.problem && (
@@ -70,11 +69,9 @@ export function RepositorySetup({
             >
               Start tracking this folder
             </Button>
-            <details>
-              <summary>Clone from GitHub or Overleaf</summary>
+            <Fold title="Clone from GitHub or Overleaf" className="text-left">
               <TextField
                 label="Clone address"
-                className="text-left"
                 value={cloneUrl}
                 onChange={(event) => setCloneUrl(event.target.value)}
                 placeholder="https://github.com/owner/repository.git"
@@ -82,22 +79,23 @@ export function RepositorySetup({
                 autoCapitalize="off"
                 autoCorrect="off"
               />
-              <p className="text-xs">
-                The attached folder must be empty. Pipeline uses your
-                computer&rsquo;s Git sign-in. For Overleaf, sign in with the
-                username “git” and a token from your Overleaf settings; keep the
-                token out of this address.
+              <p className="text-ui-meta">
+                The attached folder must be empty. For Overleaf, sign in with
+                the username “git” and a token from your Overleaf settings. Keep
+                the token out of this address.
               </p>
-              <Button
-                disabled={busy || !cloneUrl.trim()}
-                onClick={() => void onAct({ kind: "clone", url: cloneUrl })}
-              >
-                {busy ? "Cloning…" : "Clone into attached folder"}
-              </Button>
-              {busy && onCancel && (
-                <Button onClick={onCancel}>Stop clone</Button>
-              )}
-            </details>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={busy || !cloneUrl.trim()}
+                  onClick={() => void onAct({ kind: "clone", url: cloneUrl })}
+                >
+                  {busy ? "Cloning…" : "Clone into attached folder"}
+                </Button>
+                {busy && onCancel && (
+                  <Button onClick={onCancel}>Stop clone</Button>
+                )}
+              </div>
+            </Fold>
           </div>
         )
       }

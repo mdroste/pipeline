@@ -1,5 +1,13 @@
 import { useId, useState } from "react";
-import { Button, Checkbox, Notice, Select, Sheet } from "../../../ui";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Fold,
+  Notice,
+  Select,
+  Sheet,
+} from "../../../ui";
 import { studioClient } from "../../../lib/studioClient";
 import { stageOutputEdits } from "../../../lib/stageOutputEdits";
 import { placeExhibit, type Placement } from "../../../lib/exhibitPlacement";
@@ -45,7 +53,7 @@ export default function ExhibitPlacement({
         onReview(
           await stageOutputEdits(
             workspaceId,
-            "Place exhibit " + (replacement || asset),
+            "Place " + (replacement || asset),
             changes,
           ),
         );
@@ -61,7 +69,7 @@ export default function ExhibitPlacement({
               ),
             );
           } catch (e) {
-            throw new Error(path + " — " + workbenchErrorMessage(e));
+            throw new Error(`${path}: ${workbenchErrorMessage(e)}`);
           }
         }
         setChanges(preview);
@@ -70,8 +78,8 @@ export default function ExhibitPlacement({
       setChanges([]);
       setError(
         (changes.length
-          ? "Couldn't stage the edits. "
-          : "Couldn't preview the placements. ") + workbenchErrorMessage(e),
+          ? "Couldn’t stage the edits. "
+          : "Couldn’t preview the placements. ") + workbenchErrorMessage(e),
       );
     } finally {
       setBusy(false);
@@ -80,7 +88,7 @@ export default function ExhibitPlacement({
   return (
     <Sheet
       open
-      title="Use exhibit in outputs"
+      title="Use in outputs"
       width={480}
       onClose={() => {
         if (!busy) onClose();
@@ -90,7 +98,7 @@ export default function ExhibitPlacement({
         <p className="break-all font-mono">{asset}</p>
         <p className="text-ink-muted">
           Each placement links to the project file. To keep a delivered version
-          fixed, choose a versioned exhibit file.
+          fixed, choose a versioned file.
         </p>
         <fieldset
           disabled={busy}
@@ -116,7 +124,7 @@ export default function ExhibitPlacement({
                   setError("");
                 }}
                 options={[
-                  { value: "", label: "Insert a linked exhibit" },
+                  { value: "", label: "Insert a link to it" },
                   ...alternates.map((p) => ({
                     value: p,
                     label: `Update existing placement to ${p}`,
@@ -143,22 +151,26 @@ export default function ExhibitPlacement({
               />
             ))}
             {!candidates.length && (
-              <p>No TeX or Markdown output sources found.</p>
+              <EmptyState
+                compact
+                title="No TeX or Markdown output sources found."
+              />
             )}
           </fieldset>
         </fieldset>
         {changes.map((c) => (
-          <details key={c.source.path} open>
-            <summary>
-              {c.source.path} · line {c.line}
-            </summary>
+          <Fold
+            key={c.source.path}
+            open
+            title={`${c.source.path} · line ${c.line}`}
+          >
             {c.before && (
               <pre className="whitespace-pre-wrap break-all text-ink-muted">
                 {c.before}
               </pre>
             )}
             <pre className="whitespace-pre-wrap break-all">{c.after}</pre>
-          </details>
+          </Fold>
         ))}
         {error && (
           <Notice tone="error" role="alert">

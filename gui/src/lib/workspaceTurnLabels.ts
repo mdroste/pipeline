@@ -1,25 +1,8 @@
 import { payloadText, savedFailure } from "./workspaceTranscript";
-import { dateTimeLabel } from "./time";
 import type {
   ConversationTurn,
   TranscriptItem,
 } from "./workbench/sessionTypes";
-
-/** Stored turn states are provider words; these are what a researcher reads. */
-const TURN_STATE_LABELS: Record<string, string> = {
-  inProgress: "Working",
-  completed: "Completed",
-  interrupted: "Stopped",
-  failed: "Failed",
-};
-
-export function turnStateLabel(
-  turn: Pick<ConversationTurn, "state" | "terminalAt">,
-): string {
-  return (
-    TURN_STATE_LABELS[turn.state] ?? (turn.terminalAt ? "Finished" : "Working")
-  );
-}
 
 /** The newest turn. The store lists turns oldest first. */
 export const newestTurn = (
@@ -81,7 +64,7 @@ export function failureCause(reason: string | null | undefined): FailureCause {
 
 /** One failed or early-ended turn, as the transcript shows it. */
 export interface TurnFailure {
-  /** One sentence, such as "The response failed: …". */
+  /** One sentence, such as "The answer failed: …". */
   text: string;
   turnId: string;
   cause: FailureCause;
@@ -115,8 +98,8 @@ export function turnFailures(
     const failure: TurnFailure = {
       text: withReason(
         turn.state === "failed"
-          ? "The response failed"
-          : "The response ended early",
+          ? "The answer failed"
+          : "The answer ended early",
         reason,
       ),
       turnId: turn.id,
@@ -152,9 +135,4 @@ export function conversationWarning(message: string): string | null {
       failed[1],
     );
   return message;
-}
-
-/** Unparseable values are shown as stored. */
-export function turnTimeLabel(iso: string): string {
-  return dateTimeLabel(iso) || iso;
 }

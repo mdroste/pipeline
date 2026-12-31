@@ -3,10 +3,11 @@
 // nothing to choose, so the selector stays away.
 import { useRef, useState } from "react";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
 import Popover from "../../ui/Popover";
 import { appEvents } from "../../lib/appEvents";
 import { displayPath } from "../../lib/displayPath";
-import { folderClient } from "../../lib/projectFolders";
+import { folderClient, NOT_SET_UP_HERE } from "../../lib/projectFolders";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type {
   ConversationSnapshot,
@@ -104,7 +105,7 @@ export default function FolderControl({
             label: folder.name,
             description: folder.root
               ? displayPath(folder.root)
-              : "Not set up on this computer",
+              : NOT_SET_UP_HERE,
           }))}
           onChoose={(id) => void choose(id)}
         >
@@ -130,9 +131,14 @@ export default function FolderControl({
             </div>
           )}
           {error && (
-            <p role="alert" className="px-3 py-2 text-ui-meta text-danger">
+            <Notice
+              role="alert"
+              tone="error"
+              variant="inline"
+              className="px-3 py-2"
+            >
               {error}
-            </p>
+            </Notice>
           )}
         </ChoicePanel>
       </Popover>

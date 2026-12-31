@@ -1,0 +1,38 @@
+/* ui/FindBar: a row above the text it searches, or a frame over it. */
+.ui-find-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-1-5) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.ui-find-bar[data-floating] {
+  position: absolute;
+  top: var(--ui-space-2);
+  right: var(--ui-space-3);
+  z-index: calc(var(--ui-z-sticky) + 1);
+  max-width: calc(100% - 2 * var(--ui-space-3));
+  padding: var(--ui-space-1-5);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-raised);
+}
+.ui-find-bar-field {
+  /* A width, not a flex basis: the floating bar takes its size from it. */
+  flex: 0 1 auto;
+  width: 14rem;
+  min-width: 6rem;
+  --ui-control-height: var(--ui-control-height-sm);
+}
+/* As wide as "No matches.", so the arrows stay put while typing. */
+.ui-find-bar-count {
+  min-width: 4.5rem;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}

@@ -33,31 +33,23 @@
   border-color: var(--ui-border-strong);
 }
 .automation-type-grid strong {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--ui-space-3);
-  width: 100%;
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .automation-type-grid button > span {
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
   line-height: var(--ui-leading-relaxed);
 }
-.task-builder .task-template-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-2);
-  margin: var(--ui-space-3) 0;
-}
-.task-builder .task-advanced > pre {
+.automation-definition {
   max-height: 18rem;
   overflow: auto;
-  margin: var(--ui-space-3) 0;
   padding: var(--ui-space-3);
   background: var(--ui-sunken);
   border-radius: var(--ui-radius-sm);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-normal);
 }
 @container (max-width: 50rem) {
   .automation-type-grid {

@@ -1,5 +1,6 @@
 import { type LocalDownload } from "../../lib/localModels";
 import Button from "../../ui/Button";
+import Progress from "../../ui/Progress";
 import { formatBytes } from "../../lib/format";
 
 /** Models on their way, and ones that stopped. Finished ones are in the list. */
@@ -30,22 +31,14 @@ export default function Downloads({
               <span>{name}</span>
               <span className="settings-row-description">
                 {item.cancelling
-                  ? "Cancelling…"
+                  ? "Stopping…"
                   : item.state === "failed"
                     ? item.problem
                     : item.state === "waiting"
                       ? "Waiting"
                       : `${formatBytes(item.received)} of ${formatBytes(item.bytes)}${item.state === "paused" ? " · Paused" : ""}`}
               </span>
-              <div
-                role="progressbar"
-                aria-label={name}
-                aria-valuenow={share}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div style={{ width: `${share}%` }} />
-              </div>
+              <Progress label={name} value={share} className="mt-1" />
             </div>
             <Button
               disabled={item.cancelling}
@@ -64,7 +57,7 @@ export default function Downloads({
               variant="quiet"
               onClick={() => onRemove(item)}
             >
-              Cancel
+              {active || item.cancelling ? "Stop" : "Remove"}
             </Button>
           </li>
         );

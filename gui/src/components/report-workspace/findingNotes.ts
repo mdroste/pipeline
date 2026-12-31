@@ -5,6 +5,7 @@
 // A report can unmount while its final write is pending. Keep the latest
 // unacknowledged snapshot and serialize writes across successive table mounts.
 import type { Issue } from "../../lib/issues";
+import { reportDecisionLabel } from "../../lib/findingState";
 import { useEffect, useState } from "react";
 import {
   forgetReportDraft,
@@ -43,23 +44,6 @@ export interface Draft {
 }
 export type Annotations = Record<string, Annotation>;
 
-/** A decision saved by an earlier version, which had Accept, Reject and
- *  Done controls. Unknown values are not shown. */
-export function previousDecision(
-  annotation: Annotation | undefined,
-): string | null {
-  switch (annotation?.status) {
-    case "accept":
-      return "Accepted";
-    case "reject":
-      return "Rejected";
-    case "done":
-      return "Done";
-    default:
-      return null;
-  }
-}
-
 /** Refresh an open consumer on edits and discards, never on a save of the
  *  revision already on screen. */
 export function useDecisionRevision(runId?: string | null) {
@@ -77,6 +61,9 @@ const decisionWrites = new Map<
   string,
   { value: Annotations; request: Promise<void> }
 >();
+/** Drafts no open reader is about to save: one whose write failed, and one an
+ *  earlier window left behind. The researcher has to retry these. */
+const stranded = new WeakSet<object>();
 
 export function enqueueSave(
   runId: string,
@@ -108,6 +95,7 @@ export function enqueueSave(
     () => {
       if (decisionWrites.get(runId)?.request === request)
         decisionWrites.delete(runId);
+      stranded.add(value);
       retainReportDraft(runId);
     },
   );
@@ -130,11 +118,16 @@ export async function readNotes(runId: string): Promise<{
   base?: DecisionBase;
   value?: Annotations;
 }> {
-  const draft = reportDraft(runId) ?? recoverReportDraft(runId);
+  let draft = reportDraft(runId);
+  if (!draft) {
+    draft = recoverReportDraft(runId);
+    if (draft) stranded.add(draft.value);
+  }
   if (draft)
     return {
       text: JSON.stringify(draft.value),
-      recovered: true,
+      // Another open reader saves its own draft after a short pause.
+      recovered: stranded.has(draft.value),
       base: draft.base,
       value: draft.value as Annotations,
     };
@@ -206,7 +199,7 @@ export function findingsMarkdown(
     ordered
       .map((issue, n) => {
         const note = annotations[issue.id]?.note?.trim();
-        const status = previousDecision(annotations[issue.id]);
+        const status = reportDecisionLabel(annotations[issue.id]?.status);
         const evidence = issue.evidence?.length
           ? `\n\n**Evidence:** ${issue.evidence.map((item) => evidenceCitation(item, labels)).join("; ")}`
           : "";

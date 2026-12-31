@@ -88,7 +88,7 @@ fn recognition_paths_at(root: &Path, pins: ParserRelease) -> Option<PaddleEngine
 pub fn paddle_engine_paths() -> Result<PaddleEnginePaths, String> {
     let root = paddle_root()?;
     paddle_paths_at(&root).ok_or_else(|| {
-        "The PaddleOCR-VL Full Parser recognition component is missing. Install or repair the Full Parser from Settings → PDF extraction."
+        "The PaddleOCR-VL Full Parser recognition component is missing. Install or repair the Full Parser from Settings → Reviews → PDF reading."
             .to_string()
     })
 }
@@ -210,7 +210,7 @@ pub fn paddle_full_parser_status() -> Result<PaddleFullParserStatus, String> {
     full_parser_support()?;
     let native_root = pipeline_home()?.join("native");
     paddle_full_parser_status_at(&native_root).ok_or_else(|| {
-        "The managed PaddleOCR-VL Full Parser is incomplete. Install or repair it from Settings → PDF extraction."
+        "The managed PaddleOCR-VL Full Parser is incomplete. Install or repair it from Settings → Reviews → PDF reading."
             .to_string()
     })
 }
@@ -510,7 +510,7 @@ pub(crate) fn paddle_full_parser_lease(
     let root = paddle_parser_root()?;
     let mut paths = resolve_full_parser_locked(&root)?.ok_or_else(|| {
         "PaddleOCR-VL Full Parser is not installed or failed verification. \
-         Install or repair it from Settings → PDF extraction."
+         Install or repair it from Settings → Reviews → PDF reading."
             .to_string()
     })?;
     if use_gpu {

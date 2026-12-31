@@ -10,9 +10,17 @@ import type { ProjectRecord } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import useReopenCount from "../../hooks/useReopenCount";
 import useReveal from "../../hooks/useReveal";
-import { plainLabel } from "../research-panel/format";
-import ReportIssueLink from "../ReportIssueLink";
-import { Button, Checkbox, EmptyState, Notice, Spinner } from "../../ui";
+import { responseStatusLabel } from "../../lib/project-map/responses";
+import { useUnsavedText } from "../../lib/unsavedText";
+import { plural } from "../../lib/format";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Notice,
+  PaneToolbar,
+  Spinner,
+} from "../../ui";
 import { type StudioProps, useDraftGuard } from "./shared";
 import ResponseEditor from "./ResponseEditor";
 import ResponseImport from "./ResponseImport";
@@ -66,6 +74,8 @@ export default function Responses(props: StudioProps) {
   const current =
     records?.find((record) => record.id === selected) ?? records?.[0];
   const editing = draft?.id === current?.id ? draft : null;
+  // Leaving the project closes this view, so it asks about the draft first.
+  useUnsavedText("referee response", !!editing);
   const openResponse = (record: Saved) => {
     const activate = () => {
       setSelected(record.id);
@@ -130,8 +140,10 @@ export default function Responses(props: StudioProps) {
   const addressed = records?.filter(
     (r) => r.body.decision.disposition === "addressed",
   ).length;
+  // The bar above the comments is dense; the empty state is not.
+  const size = records?.length ? "xs" : "sm";
   const importButton = (
-    <Button size="sm" onClick={() => setImporting(true)}>
+    <Button size={size} onClick={() => setImporting(true)}>
       Import…
     </Button>
   );
@@ -148,7 +160,6 @@ export default function Responses(props: StudioProps) {
           }
         >
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {!records ? (
@@ -156,7 +167,6 @@ export default function Responses(props: StudioProps) {
       ) : !records.length ? (
         <EmptyState
           title="No comments yet."
-          description="Import a referee report or findings from a review."
           action={
             <div className="flex items-center gap-2">
               {importButton}
@@ -168,17 +178,17 @@ export default function Responses(props: StudioProps) {
         />
       ) : (
         <>
-          <header className="response-tools">
-            <h2 className="flex flex-wrap items-baseline gap-x-2">
+          <PaneToolbar className="response-tools">
+            <h2 className="flex flex-wrap items-baseline gap-x-2 text-ui-label">
               <span className="font-semibold">
-                {records.length} {records.length === 1 ? "comment" : "comments"}
+                {plural(records.length, "comment")}
               </span>
               <span className="text-ui-meta text-ink-muted">
                 {addressed} addressed
               </span>
             </h2>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-              <FocusReview {...props} records={records} />
+              <FocusReview {...props} size={size} records={records} />
               {importButton}
               <ResponseLetter
                 workspaceId={workspaceId}
@@ -192,7 +202,7 @@ export default function Responses(props: StudioProps) {
                 }
               />
             </div>
-          </header>
+          </PaneToolbar>
           <div className="response-matrix">
             <div className="response-comments">
               <div className="response-key">Include in letter</div>
@@ -207,8 +217,8 @@ export default function Responses(props: StudioProps) {
                 return (
                   <Fragment key={r.id}>
                     <div
-                      className="response-row"
-                      data-active={
+                      className="response-row ui-row"
+                      data-selected={
                         isCurrent ? (selected ? "true" : "initial") : undefined
                       }
                     >
@@ -238,12 +248,15 @@ export default function Responses(props: StudioProps) {
                         <span className="min-w-0">
                           <span className="response-summary">{label}</span>
                           <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-ui-meta text-ink-muted">
-                            <span>{plainLabel(decision.disposition)}</span>
+                            <span>
+                              {responseStatusLabel(
+                                decision.disposition,
+                                decision.draft,
+                              )}
+                            </span>
                             {flags.length > 0 && (
                               <span className="text-warning">
-                                {flags.length === 1
-                                  ? "1 flag"
-                                  : flags.length + " flags"}
+                                {plural(flags.length, "flag")}
                               </span>
                             )}
                           </span>

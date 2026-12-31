@@ -57,6 +57,7 @@ it("lists project documents and attaches an exact version as a source", async ()
       onSnapshot={vi.fn()}
       onBusy={vi.fn()}
       onClose={close}
+      onAddFiles={vi.fn()}
     />,
   );
   expect(
@@ -67,7 +68,7 @@ it("lists project documents and attaches an exact version as a source", async ()
     screen.queryByRole("button", { name: "Choose files…" }),
   ).not.toBeInTheDocument();
   const [readable, unreadable] = screen.getAllByRole("button", {
-    name: "Add as source",
+    name: /^Add Draft v8$|^Add Scanned appendix$/,
   });
   // A document whose text could not be read cannot be attached.
   expect(unreadable).toBeDisabled();
@@ -91,6 +92,7 @@ it("imports without first loading the whole document list", async () => {
       onSnapshot={vi.fn()}
       onBusy={vi.fn()}
       onClose={vi.fn()}
+      onAddFiles={vi.fn()}
     />,
   );
   expect(
@@ -112,6 +114,7 @@ it("retains dropped files after choosing a project and retries only failed impor
       onSnapshot={vi.fn()}
       onBusy={vi.fn()}
       onClose={vi.fn()}
+      onAddFiles={vi.fn()}
       pendingFiles={["/draft.pdf", "/scan.pdf"]}
       onPendingFilesConsumed={consumed}
     />,
@@ -149,6 +152,7 @@ it("imports dropped files once an import that was already running finishes", asy
       onSnapshot={vi.fn()}
       onBusy={vi.fn()}
       onClose={vi.fn()}
+      onAddFiles={vi.fn()}
       pendingFiles={["/draft.pdf"]}
       onPendingFilesConsumed={consumed}
     />,

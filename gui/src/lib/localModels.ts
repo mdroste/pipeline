@@ -49,7 +49,7 @@ export interface EngineInfo {
   /** Bytes received while it is being set up. */
   received: number | null;
   loaded: string | null;
-  /** A model that was loaded when the computer went down. */
+  /** A model nobody unloaded before the computer last restarted. */
   interrupted: string | null;
   room: number;
   most: number;
@@ -62,6 +62,8 @@ export interface LocalDownload {
   revision: string;
   model: string;
   label: string;
+  /** Its files as the publisher names them, the model's own first. */
+  pieces: { name: string }[];
   state: "waiting" | "downloading" | "paused" | "failed" | "done";
   problem?: string | null;
   update: boolean;

@@ -37,7 +37,7 @@ afterEach(() => {
 
 it("offers the original appearance buttons plus Custom without a preview grid", () => {
   const { container } = render(<Appearance />);
-  const modes = within(screen.getByRole("radiogroup", { name: "Appearance" }));
+  const modes = within(screen.getByRole("radiogroup", { name: "Theme" }));
   expect(modes.getAllByRole("radio")).toHaveLength(4);
   expect(modes.getByRole("radio", { name: "System" })).toBeChecked();
   for (const name of ["Light", "Dark", "Custom"])
@@ -175,13 +175,13 @@ it("searches palette names through the appearance controls", () => {
     readAppPreferences(),
     "iris-dark",
   );
-  const entry = entries.find((entry) => entry.label === "Appearance")!;
+  const entry = entries.find((entry) => entry.label === "Theme")!;
   expect(entry.keywords).toContain("Harbor, Parchment, Iris");
   expect(entry.keywords).toContain("Grove, Ember, Lagoon");
   expect(entry.value).toBe("Iris Dark");
   expect(
     document.getElementById(entry.target)?.querySelector('[role="radiogroup"]'),
-  ).toBe(screen.getByRole("radiogroup", { name: "Appearance" }));
+  ).toBe(screen.getByRole("radiogroup", { name: "Theme" }));
   expect(entries.some((entry) => entry.target.endsWith("-color-theme"))).toBe(
     false,
   );

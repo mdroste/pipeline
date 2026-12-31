@@ -38,7 +38,7 @@ pub(crate) struct Window {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Option<String>>>,
     pub missing_codes: Vec<MissingCell>,
-    limit: usize,
+    pub limit: usize,
 }
 impl Window {
     pub fn new(start: usize) -> Self {

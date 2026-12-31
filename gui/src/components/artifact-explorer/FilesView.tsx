@@ -4,8 +4,9 @@ import { artifactClient } from "../../lib/artifactClient";
 import type { RunManifest } from "../../lib/artifactTypes";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { Button, EmptyState, Notice, PaneToolbar } from "../../ui";
+import { Button, EmptyState, Fold, Notice, PaneToolbar } from "../../ui";
 import { formatBytes } from "../../lib/format";
+import { SourceTitle } from "./SourceBars";
 import { fileSections, type FileSection, type Reviewer } from "./sources";
 
 const SECTION_LIMIT = 20;
@@ -22,11 +23,11 @@ function Section({
   const hidden = section.files.length - files.length;
   return (
     <tbody>
-      <tr>
+      <tr className="hover:bg-transparent">
         <th
-          colSpan={3}
+          colSpan={2}
           scope="rowgroup"
-          className="px-5 pb-1 pt-4 text-left text-ui-meta font-medium text-ink-muted"
+          className="pb-1 pt-4 text-ui-meta font-medium text-ink-muted"
         >
           {section.label}
         </th>
@@ -35,9 +36,9 @@ function Section({
         <tr
           key={file.path}
           onClick={() => onSelect(file.path)}
-          className="cursor-pointer border-b border-line hover:bg-hover"
+          className="cursor-pointer"
         >
-          <td className="max-w-0 truncate px-5 py-1.5" title={file.name}>
+          <td className="truncate" title={file.name}>
             <button
               type="button"
               className="max-w-full truncate text-left"
@@ -49,20 +50,12 @@ function Section({
               {file.name}
             </button>
           </td>
-          <td
-            className="max-w-0 truncate px-5 py-1.5 font-mono text-ui-meta text-ink-muted"
-            title={file.path}
-          >
-            {file.path}
-          </td>
-          <td className="whitespace-nowrap px-5 py-1.5 text-right tabular-nums text-ink-muted">
-            {formatBytes(file.bytes)}
-          </td>
+          <td className="num text-ink-muted">{formatBytes(file.bytes)}</td>
         </tr>
       ))}
       {(hidden > 0 || all) && (
-        <tr>
-          <td colSpan={3} className="px-3 py-1">
+        <tr className="hover:bg-transparent">
+          <td colSpan={2} className="px-1 py-1">
             <Button variant="quiet" size="sm" onClick={() => setAll(!all)}>
               {all ? "Show fewer" : `Show ${hidden} more`}
             </Button>
@@ -70,6 +63,39 @@ function Section({
         </tr>
       )}
     </tbody>
+  );
+}
+
+/** Where each file sits in the review's folder. */
+function FilePaths({ sections }: { sections: FileSection[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Fold title="Technical details" className="mx-3 mt-6" onToggle={setOpen}>
+      {open && (
+        <table className="ui-table table-fixed">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col" className="w-3/5">
+                Path in the review’s folder
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sections.flatMap(({ files }) =>
+              files.map(({ path, name }) => (
+                <tr key={path}>
+                  <td className="break-words">{name}</td>
+                  <td className="break-all font-mono text-ui-meta text-ink-muted">
+                    {path}
+                  </td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      )}
+    </Fold>
   );
 }
 
@@ -100,8 +126,7 @@ export default function FilesView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PaneToolbar>
-        <h2 className="text-ui-body font-semibold text-ink">Files</h2>
-        <span className="flex-1" />
+        <SourceTitle>Files</SourceTitle>
         {first && (
           <Button size="sm" onClick={reveal}>
             {SHOW_IN_FOLDER}
@@ -114,18 +139,20 @@ export default function FilesView({
         </Notice>
       )}
       {!first && <EmptyState title="No saved files." />}
-      <div className={first ? "min-h-0 flex-1 overflow-y-auto pb-6" : "hidden"}>
-        <table className="w-full table-fixed border-collapse text-ui-label text-ink">
-          <colgroup>
-            <col className="w-[42%]" />
-            <col />
-            <col className="w-28" />
-          </colgroup>
-          <thead className="sticky top-0 bg-surface text-ui-meta text-ink-muted">
-            <tr className="border-b border-line">
-              <th className="px-5 py-2 text-left font-medium">Name</th>
-              <th className="px-5 py-2 text-left font-medium">File</th>
-              <th className="px-5 py-2 text-right font-medium">Size</th>
+      <div
+        className={
+          first ? "min-h-0 flex-1 overflow-y-auto px-2 pb-6" : "hidden"
+        }
+      >
+        <table className="ui-table ui-table--rows table-fixed">
+          <thead className="sticky top-0 bg-surface">
+            <tr>
+              <th scope="col" className="pt-2">
+                Name
+              </th>
+              <th scope="col" className="num w-28 pt-2">
+                Size
+              </th>
             </tr>
           </thead>
           {sections.map((section) => (
@@ -136,6 +163,7 @@ export default function FilesView({
             />
           ))}
         </table>
+        <FilePaths sections={sections} />
       </div>
     </div>
   );

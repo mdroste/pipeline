@@ -59,5 +59,7 @@ export function defaultMode(file: FilePreview): FileMode {
   return isSvg(file) ? "source" : (availableModes(file)[0] ?? "source");
 }
 export function modeLabel(mode: FileMode): string {
-  return mode === "diff" ? "Changes" : mode[0].toUpperCase() + mode.slice(1);
+  return mode === "diff"
+    ? "Unsaved changes"
+    : mode[0].toUpperCase() + mode.slice(1);
 }

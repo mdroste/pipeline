@@ -89,8 +89,8 @@ const runs = (value: RunModelOverrides) =>
     ),
   );
 
-describe("the grid's rows", () => {
-  it("groups a paper review's model calls into three stages", () => {
+describe("the grid’s rows", () => {
+  it("groups a paper review’s model calls into three stages", () => {
     const shown = shownStages(gridStages(paper, start));
     expect(
       shown.map(({ label, steps }) => [label, steps.map(({ id }) => id)]),
@@ -167,7 +167,7 @@ describe("choosing models", () => {
     expect(stage(both, "review", 0).stage_models).toEqual({ review: [1] });
   });
 
-  it("returns a removed model's steps to the review model and renumbers", () => {
+  it("returns a removed model’s steps to the review model and renumbers", () => {
     const three = stage(
       add(add(start, opus), model("antigravity")),
       "check",
@@ -230,7 +230,7 @@ describe("models set elsewhere", () => {
     ...patch,
   });
 
-  it("copies a workflow's models onto its steps", () => {
+  it("copies a workflow’s models onto its steps", () => {
     const value = adoptWorkflowModels(
       start,
       paper,
@@ -306,7 +306,7 @@ describe("models set elsewhere", () => {
     });
   });
 
-  it("shows the level a workflow's model will really get", () => {
+  it("shows the level a workflow’s model will really get", () => {
     const value = adoptWorkflowModels(
       start,
       paper,
@@ -329,7 +329,7 @@ describe("models set elsewhere", () => {
     expect(value.added_models).toEqual([model("codex", "mini", "high")]);
   });
 
-  it("gives a stage's model a level it lists, and a saved tier its model", () => {
+  it("gives a stage’s model a level it lists, and a saved tier its model", () => {
     const catalogs = {
       codex: {
         models: [
@@ -390,7 +390,7 @@ describe("fitThinking", () => {
     roles: [],
   } as never;
 
-  it("keeps a level the model offers and clears one it doesn't", () => {
+  it("keeps a level the model offers and clears one it doesn’t", () => {
     expect(
       fitThinking(model("codex", "mini", "medium"), null, catalog).effort,
     ).toBe("medium");
@@ -415,7 +415,7 @@ describe("fitThinking", () => {
     ).toBe("high");
   });
 
-  it("sets a level when the review model's would otherwise carry over", () => {
+  it("sets a level when the review model’s would otherwise carry over", () => {
     expect(fitThinking(model("codex", "mini"), astra, catalog).effort).toBe(
       "low",
     );

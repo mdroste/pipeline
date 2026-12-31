@@ -510,6 +510,8 @@ fn project_in(
             upsert_projected_turn(transaction, binding_id, turn_id, turn, timestamp, false)?;
         }
         NormalizedEvent::TurnCompleted { turn_id, turn, .. } => {
+            let late = after_ended_turn(transaction, &binding, turn_id)?;
+            let new_items = late.as_deref().unwrap_or(timestamp);
             upsert_projected_turn(transaction, binding_id, turn_id, turn, timestamp, true)?;
             if let Some(items) = turn.get("items").and_then(Value::as_array) {
                 for (index, item) in items.iter().enumerate() {
@@ -520,7 +522,7 @@ fn project_in(
                     // give genuinely new rows strictly increasing times
                     // (random ids cannot order items within one batch).
                     let item_timestamp = prior_item_created_at(transaction, &binding, item_id)?
-                        .unwrap_or_else(|| offset_rfc3339(timestamp, index));
+                        .unwrap_or_else(|| offset_rfc3339(new_items, index));
                     upsert_projected_item(
                         transaction,
                         binding_id,
@@ -565,8 +567,11 @@ fn project_in(
             item_kind,
             item,
             true,
-            &prior_item_created_at(transaction, &binding, item_id)?
-                .unwrap_or_else(|| timestamp.to_owned()),
+            &match prior_item_created_at(transaction, &binding, item_id)? {
+                Some(time) => time,
+                None => after_ended_turn(transaction, &binding, turn_id)?
+                    .unwrap_or_else(|| timestamp.to_owned()),
+            },
         )?,
         _ => unreachable!("non-projectable events have no projection operation"),
     }
@@ -600,6 +605,24 @@ fn prior_item_created_at(
         )
         .optional()
         .map_err(|error| WorkbenchError::storage("Failed to read prior transcript item", error))
+}
+
+/// The ordering time of an item recovered after its turn ended: right after the
+/// turn's last item, so it doesn't follow the messages of later turns. `None`
+/// while the turn runs.
+fn after_ended_turn(
+    connection: &Connection,
+    binding: &SessionBinding,
+    provider_turn_id: &str,
+) -> WorkbenchResult<Option<String>> {
+    let last: Option<String> = connection
+        .query_row(
+            "SELECT MAX(i.created_at) FROM session_bindings b JOIN turns t ON t.binding_id = b.id JOIN transcript_items i ON i.turn_id = t.id WHERE b.session_id = ?1 AND b.provider_thread_id = ?2 AND t.provider_turn_id = ?3 AND t.terminal_at IS NOT NULL",
+            params![binding.session_id, binding.provider_thread_id, provider_turn_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| WorkbenchError::storage("Failed to place a recovered item", error))?;
+    Ok(last.map(|last| offset_rfc3339(&last, 1)))
 }
 
 /// `timestamp` plus `index` nanoseconds in the same RFC 3339 layout `now()`

@@ -2,10 +2,10 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "start",
     title: "Start a review",
-    body: "Click Review. This example uses a made-up paper, so you don’t need a file, and no model is called.",
+    body: "Click Review a document. This example uses a made-up paper, so you don’t need a file, and no model is called.",
     target: '[data-review-tour="new-review"]',
     interaction: true,
-    prompt: "Click Review",
+    prompt: "Click Review a document",
   },
   {
     id: "document",
@@ -32,7 +32,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "models",
     title: "Models",
-    body: "One model runs the whole review. Click it to change the model or its thinking level, or add another model. This example uses a stand-in model.",
+    body: "One model runs the whole review. Click it to change the model or its thinking level, or add another model.",
     target: '[data-review-tour="models"]',
     next: "Next",
   },
@@ -47,7 +47,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "preview",
     title: "Start the review",
-    body: "Check your instructions and what each step can read, then click Start review. In this example, nothing is sent to a model.",
+    body: "Check your instructions and what each step can read, then click Start review.",
     target: '[data-review-tour="run-preview"]',
     actionTarget: '[data-review-tour="start-review"]',
     interaction: true,
@@ -87,7 +87,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "results",
     title: "The report",
-    body: "The report opens when the review finishes. Your own reports are saved in Review history. This example isn’t. Two quotes in this report need checking. Click Findings to see the evidence behind each comment.",
+    body: "The report opens when the review finishes. Your own reports are saved in Review history. Two quotes in this report need checking. Click Findings to see the evidence behind each comment.",
     target: '[data-review-tour="report-issues"]',
     interaction: true,
     prompt: "Click Findings",

@@ -43,7 +43,7 @@ it("shows only the most urgent banner and lists the rest in Activity", async () 
   expect(screen.queryByText("Model usage limit reached")).toBeNull();
 });
 
-it("draws every banner outside the shell, as in a banner's own tests", () => {
+it("draws every banner outside the shell, as in a banner’s own tests", () => {
   render(<TestBanner id="update" priority={10} label="Update available" />);
   expect(screen.getByText("Update available")).toBeVisible();
 });

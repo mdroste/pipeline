@@ -49,25 +49,14 @@
 .project-section > * + * {
   margin-top: var(--ui-space-3);
 }
-details.project-section {
-  padding: var(--ui-row-padding) 0;
-}
-details.project-section > summary {
-  cursor: pointer;
-  font-size: var(--ui-text-label);
-  font-weight: 500;
-}
-details.project-section > summary::marker {
-  color: var(--ui-muted);
-}
 .project-section h2 {
   font-size: var(--ui-text-title);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: var(--ui-tracking-title);
 }
 .project-section h3 {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 /* The first section starts the page, so it draws no line above itself. */
 .project-page-body > .project-section:first-child,
@@ -83,28 +72,10 @@ details.project-section > summary::marker {
 .project-page-head + div > :first-child > .project-section:first-child {
   border-top: 0;
 }
-/* Sections side by side at the top of a page. */
-.project-section-row > .project-section:first-child {
-  border-top: 0;
-}
-@media (min-width: 1024px) {
-  .project-section-row > .project-section {
-    border-top: 0;
-  }
-}
 .project-section .project-section {
   padding: var(--ui-space-3) var(--ui-space-4);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
-}
-.project-jobs {
-  flex-shrink: 0;
-  padding: var(--ui-space-1-5) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border);
-  font-size: var(--ui-text-meta);
-}
-.project-jobs > * + * {
-  margin-top: var(--ui-space-2);
 }
 .project-panel {
   display: flex;
@@ -203,9 +174,8 @@ details.project-section > summary::marker {
     min-height: 26rem;
   }
 }
-/* Card and row primitives shared by the Overview, its panels, the map pages
-   and Notes: a hairline card, its heading row, a row of actions, muted meta. */
-.overview-card-heading,
+/* Row primitives shared by the Overview, its panels, the map pages and Notes: a
+   row of actions, and muted meta. */
 .overview-actions {
   display: flex;
   align-items: center;
@@ -220,14 +190,4 @@ details.project-section > summary::marker {
 .overview-actions {
   justify-content: flex-start;
   flex-wrap: wrap;
-}
-.overview-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-top: 1px solid var(--ui-border);
-}
-.overview-card-heading {
-  min-height: 1.5rem;
-  margin-bottom: var(--ui-space-1);
 }

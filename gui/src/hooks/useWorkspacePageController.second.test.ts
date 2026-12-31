@@ -265,7 +265,7 @@ it("does not ask the second model when the first answer was stopped", async () =
   unmount();
 });
 
-it("saves the second model beside the conversation's other settings", async () => {
+it("saves the second model beside the conversation’s other settings", async () => {
   const { result, saved, unmount } = await fixture();
   await act(async () => {
     result.current.persistence.saveSecondModel({
@@ -337,7 +337,7 @@ it("a refused destination cannot route a later opinion to the previously saved c
   });
   await waitFor(() =>
     expect(result.current.page.conversation.error).toContain(
-      "could not be saved",
+      "Couldn’t save the second model",
     ),
   );
   expect(result.current.model.second).toBeNull();

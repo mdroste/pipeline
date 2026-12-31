@@ -6,14 +6,12 @@
 import { useState } from "react";
 import type { IconName } from "../../../ui/icons";
 import Button from "../../../ui/Button";
-import { relativeTime } from "../../../lib/time";
+import EmptyState from "../../../ui/EmptyState";
+import { plural } from "../../../lib/format";
+import { dateTimeLabel, relativeTime } from "../../../lib/time";
 import { documentTypeLabel } from "../../../lib/documentTypes";
 import type { PickUpTile } from "../../../lib/project-overview/pickup";
-import {
-  folderRows,
-  outlineSummary,
-  sectionRows,
-} from "../../../lib/project-map/derive";
+import { folderRows, sectionRows } from "../../../lib/project-map/derive";
 import { isResult, theorySummary } from "../../../lib/project-map/theory";
 import OverviewAttention from "../OverviewAttention";
 import OverviewRows from "../OverviewRows";
@@ -44,7 +42,6 @@ export function NextStepRow({
   return (
     <section className="ov-next" aria-label="Next step">
       <div className="ov-next-text">
-        <span className="ov-eyebrow">Next step</span>
         <strong>{step.title}</strong>
         {step.detail && <span className="overview-meta">{step.detail}</span>}
       </div>
@@ -70,7 +67,7 @@ export function NeedsAttention({
   const setAside = rest.length - dueRest.length;
   return (
     <OverviewSection
-      title="Needs attention"
+      title="Needs you"
       count={dueRest.length}
       className="overview-decisions"
       seeAll={
@@ -98,11 +95,10 @@ export function NeedsAttention({
           preview
         />
       ) : (
-        <p className="overview-meta ov-empty-line">
-          {setAside === 1
-            ? "One item is set aside for later."
-            : `${setAside} items are set aside for later.`}
-        </p>
+        <EmptyState
+          compact
+          title={`${plural(setAside, "item is", "items are")} set aside for later.`}
+        />
       )}
     </OverviewSection>
   );
@@ -148,7 +144,9 @@ export function PickUp({
           key={tile.id}
           icon={tileIcons[tile.id]}
           text={tile.title}
-          title={`${tile.title} · ${tile.where}`}
+          title={[tile.title, tile.where, dateTimeLabel(tile.at)]
+            .filter(Boolean)
+            .join(" · ")}
           meta={
             (tile.draft ? "Unsent draft · " : "") +
             (relativeTime(tile.at) || tile.where)
@@ -161,6 +159,7 @@ export function PickUp({
           key={doc.paper.id}
           icon="manuscript"
           text={doc.paper.title}
+          title={`${doc.paper.title} · ${dateTimeLabel(doc.revision!.capturedAt)}`}
           meta={`${documentTypeLabel(doc.paper)} · ${relativeTime(doc.revision!.capturedAt)}`}
           onClick={() =>
             act({
@@ -195,7 +194,6 @@ function PaperOutline({ model, act }: LayoutProps) {
   return (
     <OverviewSection
       title="Paper"
-      meta={outlineSummary(map)}
       className="ov-outline"
       seeAll={
         rows.length > SECTION_ROWS
@@ -329,14 +327,14 @@ export function SinceLastVisit({ model, act }: LayoutProps) {
       className="ov-activity"
       actions={
         !full && (
-          <button
-            type="button"
-            className="ov-see-all"
+          <Button
+            size="sm"
+            variant="quiet"
             disabled={model.loading}
             onClick={() => model.acknowledge()}
           >
             Mark seen
-          </button>
+          </Button>
         )
       }
       seeAll={
@@ -386,8 +384,9 @@ export function SinceLastVisit({ model, act }: LayoutProps) {
   );
 }
 
-/** The paper's parts, each a short summary of the view it links to. Theory
- * and Responses appear only when the project has them. */
+/** The paper's parts, each a short summary of the view it links to. Tables and
+ * figures, Checks and Responses appear only while something in them needs a
+ * look, and Theory only when the paper has some. */
 export function PaperParts(props: LayoutProps) {
   const { model, act } = props;
   const map = model.reading.map;
@@ -395,11 +394,7 @@ export function PaperParts(props: LayoutProps) {
     <>
       <PaperOutline {...props} />
       {map?.paper && <OverviewExhibits map={map} onAction={act} />}
-      <OverviewChecks
-        checks={model.reading.checks}
-        loading={model.reading.loading}
-        onAction={act}
-      />
+      <OverviewChecks checks={model.reading.checks} onAction={act} />
       {model.coverage && (
         <OverviewResponses coverage={model.coverage} onAction={act} />
       )}

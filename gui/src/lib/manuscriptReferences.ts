@@ -262,7 +262,7 @@ export async function buildReferenceIndex(
     try {
       file = await read(path);
     } catch {
-      warn(`Could not read ${path}`);
+      warn(`Couldn’t read ${path}`);
       continue;
     }
     if (cancelled()) break;

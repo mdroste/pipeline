@@ -155,17 +155,21 @@ pub(super) async fn reconcile_codex_thread(
     };
     let permission_profile = harness.permission_profile.as_str();
     // A conversation's App Server starts when the conversation needs it: here,
-    // when a turn's ending is not recorded yet. Opening a settled conversation
-    // starts nothing, and one already connected is reconciled as it is.
+    // when a turn's ending or some of its messages are not recorded yet.
+    // Opening a settled conversation starts nothing, and one already connected
+    // is reconciled as it is.
     let manager = crate::workbench::codex::supervisor_manager();
     let supervisor = match manager.existing_for(session_id) {
         Some(supervisor) => supervisor,
         None => {
             let open_binding = binding.id.clone();
-            let unsettled =
-                run_store(move |store| Ok(!store.open_provider_turns(&open_binding)?.is_empty()))
-                    .await
-                    .map_err(RuntimeCommandError::from)?;
+            let id = session_id.to_string();
+            let unsettled = run_store(move |store| {
+                Ok(!store.open_provider_turns(&open_binding)?.is_empty()
+                    || crate::workbench::codex::turns_owed(&store, &id)?)
+            })
+            .await
+            .map_err(RuntimeCommandError::from)?;
             if !unsettled {
                 return Ok(false);
             }

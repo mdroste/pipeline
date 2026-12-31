@@ -52,7 +52,9 @@ it("drags the macOS window from the banner row without capturing its button", ()
     "data-tauri-drag-region",
     "deep",
   );
-  const button = screen.getByRole("button", { name: "Fallback settings" });
+  const button = screen.getByRole("button", {
+    name: "Backup provider settings",
+  });
   expect(button).not.toHaveAttribute("data-tauri-drag-region");
 });
 

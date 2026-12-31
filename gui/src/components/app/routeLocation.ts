@@ -58,7 +58,7 @@ export function routeLocation(
         ? place("Unfiled conversations", "Projects")
         : route.conversations
           ? place("Conversations", "Projects")
-          : place("Projects");
+          : place("All projects", "Projects");
     case "workspace": {
       if (context.inProject === false) return place("Conversation");
       const destination =
@@ -74,7 +74,14 @@ export function routeLocation(
         : place(section, "Project");
     }
     case "tasks":
-      return place("Automations");
+      return place(
+        route.create
+          ? "New automation"
+          : route.view === "scheduled"
+            ? "Schedules"
+            : "All automations",
+        "Automations",
+      );
     case "main":
       return route.runKey
         ? place(context.runLabel || "Review", "Reviews")

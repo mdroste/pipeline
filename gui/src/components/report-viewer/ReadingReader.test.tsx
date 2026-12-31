@@ -155,7 +155,7 @@ describe("the reader test", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("can be tried again when it didn't finish", async () => {
+  it("can be tried again when it didn’t finish", async () => {
     await open(
       set({
         edits: [],
@@ -244,7 +244,7 @@ describe("edits", () => {
     expect(card(4)).toHaveFocus();
     leave();
 
-    // A paper that writes such names itself keeps its reasons as they are.
+    // A paragraph that writes such names itself keeps its reason as it is.
     const text = `${PARAGRAPHS[0].text} The P90 share rose.`;
     await open(
       set({
@@ -255,9 +255,21 @@ describe("edits", () => {
       }),
     );
     expect(reason()).toHaveTextContent("Says what P3 says.");
+    leave();
+
+    // One elsewhere in the paper leaves the other names to be followed, and
+    // its own as the paper writes them.
+    const paragraphs = named("Says what P3 says of P5 and P90.").map((item) =>
+      item.number === 2
+        ? { ...item, text: `${item.text} The P5 and P90 shares rose.` }
+        : item,
+    );
+    await open(set({ reading: { test: TEST, paragraphs } }));
+    expect(reason()).toHaveTextContent("Says what Edit 2 says of P5 and P90.");
+    expect(within(card(1)).getAllByRole("link")).toHaveLength(1);
   });
 
-  it("opens a paragraph in the project's files", async () => {
+  it("opens a paragraph in the project’s files", async () => {
     const onSource = vi.fn();
     const user = await open(set(), { onSource });
     await user.click(
@@ -281,7 +293,17 @@ describe("edits", () => {
     );
   });
 
-  it("goes from a row to that section's first card", async () => {
+  it("returns to a card that only has sentence edits", async () => {
+    // A line a chat window left, in a paragraph that doesn't read as AI.
+    const leftover = sentence("M3", 2, { kind: "Chat leftover" });
+    const { edits } = set();
+    edits.splice(2, 0, leftover);
+    await open(set({ edits }), { initialEditId: "M3" });
+    expect(card(2)).toHaveTextContent("Chat leftover");
+    expect(card(2)).toHaveFocus();
+  });
+
+  it("goes from a row to that section’s first card", async () => {
     const user = await open();
     await user.click(
       within(screen.getByRole("table")).getByRole("button", {
@@ -318,7 +340,7 @@ describe("edits", () => {
     expect(within(card(1)).getByRole("button", { name: "Cut" })).toBeVisible();
   });
 
-  it("labels the model's wording and keeps the author's", async () => {
+  it("labels the model’s wording and keeps the author’s", async () => {
     const user = await open();
     expect(card(1)).toHaveTextContent("Trim · Written by AI");
     await user.click(
@@ -350,9 +372,10 @@ describe("edits", () => {
       within(data).getByRole("button", { name: "I’ll rewrite this section" }),
     );
     expect(within(data).queryByRole("article")).toBeNull();
-    expect(
-      within(data).getByRole("row", { name: "p. 3 13 pupils · daily" }),
-    ).toBeVisible();
+    expect(within(data).getByRole("term")).toHaveTextContent("p. 3");
+    expect(within(data).getByRole("definition")).toHaveTextContent(
+      "13 pupils · daily",
+    );
     expect(contents()).toHaveTextContent("0 of 3 decided");
     expect(contents()).toHaveTextContent("1. Data Rewriting");
     await vi.waitFor(
@@ -438,7 +461,7 @@ describe("edits", () => {
   });
 });
 
-describe("the author's own wording", () => {
+describe("the author’s own wording", () => {
   it("retains the focused paragraph before native shutdown without unmounting", async () => {
     const user = await open();
     await user.click(

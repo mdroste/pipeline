@@ -96,7 +96,7 @@ it("keeps other runtime owners visible when one adapter fails and targets exact 
   fireEvent.click(
     screen.getByRole("button", { name: "Actions for Working conversation" }),
   );
-  fireEvent.click(screen.getByRole("menuitem", { name: "Stop response" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Stop answer" }));
   expect(mocks.stop).toHaveBeenCalledWith("thread", "turn");
 });
 
@@ -143,7 +143,7 @@ it("keeps initial loading distinct from empty and separates paused, running and 
     screen.queryByRole("status", { name: "Loading activity…" }),
   ).toBeNull();
   expect(
-    within(screen.getByRole("region", { name: "Waiting or paused" })).getByText(
+    within(screen.getByRole("region", { name: "Waiting" })).getByText(
       "Waiting task",
     ),
   ).toBeVisible();
@@ -153,7 +153,7 @@ it("keeps initial loading distinct from empty and separates paused, running and 
     ),
   ).toBeVisible();
   expect(
-    within(screen.getByRole("region", { name: "Needs attention" })).getByText(
+    within(screen.getByRole("region", { name: "Needs you" })).getByText(
       "Approve access",
     ),
   ).toBeVisible();
@@ -214,7 +214,7 @@ it("asks about an unknown job outcome by name and lets the researcher dismiss it
     />,
   );
   const attention = await screen.findByRole("region", {
-    name: "Needs attention",
+    name: "Needs you",
   });
   expect(within(attention).getByText("Main tables")).toBeVisible();
   expect(within(attention).getByText(/Local job · Labor paper/)).toBeVisible();
@@ -279,7 +279,7 @@ it("shows what a pending approval asks in words, never as raw data", async () =>
     />,
   );
   const attention = await screen.findByRole("region", {
-    name: "Needs attention",
+    name: "Needs you",
   });
   expect(within(attention).getByText("Run a command?")).toBeInTheDocument();
   expect(within(attention).getByText("pip install survey")).toBeInTheDocument();
@@ -288,7 +288,7 @@ it("shows what a pending approval asks in words, never as raw data", async () =>
   ).toBeInTheDocument();
   fireEvent.click(
     within(attention).getByRole("button", {
-      name: "Review request in Cleaning data",
+      name: "Open request in Cleaning data",
     }),
   );
   expect(onSession).toHaveBeenCalledWith("session");
@@ -346,14 +346,14 @@ it("lists investigations and discoveries as rows and opens each where it lives",
   );
   expect(mocks.list).toHaveBeenCalledWith("active");
   const attention = await screen.findByRole("region", {
-    name: "Needs attention",
+    name: "Needs you",
   });
   expect(within(attention).getByText("Wage elasticity")).toBeVisible();
   expect(
     within(attention).getByText(/Automation · Investigation · Labor paper/),
   ).toBeVisible();
   fireEvent.click(
-    screen.getByRole("button", { name: "Review request in Wage elasticity" }),
+    screen.getByRole("button", { name: "Open request in Wage elasticity" }),
   );
   expect(navigate).toHaveBeenCalledWith({
     page: "tasks",

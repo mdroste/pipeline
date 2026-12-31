@@ -57,8 +57,6 @@ const open = (runtime: ConversationProvider = "openai-api") =>
     <WorkspaceContextInspector
       sessionId="conversation"
       runtime={runtime}
-      workspaceName="Wages"
-      onClose={() => {}}
       onOpenSettings={() => {}}
     />,
   );
@@ -82,7 +80,7 @@ it("shows the background note that is sent and only the tools that are on", asyn
   ).toBe(false);
   expect(screen.getByText("Pipeline rules.")).toBeInTheDocument();
   expect(
-    under("Enabled tools")
+    under("Tools")
       .getAllByRole("listitem")
       .map((item) => item.textContent),
   ).toEqual(["Read project files", "Paper tools"]);
@@ -178,14 +176,14 @@ it.each<[ConversationProvider, Record<string, unknown>, string[]]>([
     ["Web search", "Commands, where this computer can run them"],
   ],
 ])(
-  "names the tools %s has beyond its profile's modules",
+  "names the tools %s has beyond its profile’s modules",
   async (runtime, fields, expected) => {
     mocks.effectiveHarness.mockResolvedValue(
       harness({ enabledModules: [], ...fields }),
     );
     open(runtime);
-    await screen.findByRole("heading", { name: "Enabled tools" });
-    const tools = under("Enabled tools");
+    await screen.findByRole("heading", { name: "Tools" });
+    const tools = under("Tools");
     expect(
       tools.queryAllByRole("listitem").map((item) => item.textContent),
     ).toEqual(expected);
@@ -203,8 +201,8 @@ it("reads nothing about a conversation until the panel is opened", async () => {
       running={false}
       contextBusy={false}
       runtime="codex"
-      model=""
-      effort=""
+      modelName={(id) => id}
+      queueRevision={0}
       outlineEntries={[]}
       selectedMessage={null}
       onJump={ignore}
@@ -216,7 +214,6 @@ it("reads nothing about a conversation until the panel is opened", async () => {
       onContextBusy={ignore}
       onEditHarness={ignore}
       onRefresh={() => Promise.resolve()}
-      onBranch={() => Promise.resolve()}
     />
   );
   const view = render(inspectors(null));

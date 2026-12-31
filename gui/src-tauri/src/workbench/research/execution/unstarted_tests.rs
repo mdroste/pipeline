@@ -181,7 +181,7 @@ fn queued_run_records_the_authorized_inputs_and_refuses_later_changes() {
     let output = wait_execution(&prepared);
     assert!(!output.process_started);
     assert_eq!(output.outcome, "failed");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("changed while queued"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("changed while the command waited"));
 }
 
 /// A stored, authorized test-only run of a profile that never launches.
@@ -582,7 +582,7 @@ fn authorizing_and_running_hash_inputs_only_where_needed() {
         .err()
         .unwrap()
         .message
-        .contains("Declared inputs changed"));
+        .contains("Input files changed"));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import TranscriptMessage, {
   TranscriptMarkdown,
@@ -13,7 +13,7 @@ const footnoted = (id: string) => (
   />
 );
 
-it("keeps each message's footnotes to itself", () => {
+it("keeps each message’s footnotes to itself", () => {
   const scroll = vi.fn();
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
@@ -74,9 +74,9 @@ it("reuses live inline equations without changing the saved rendering", () => {
 
 it("keeps lists, autolinks and math when a plain reply becomes Markdown", () => {
   const { container, rerender } = render(
-    <TranscriptMarkdown text="I found it. Here's why!" />,
+    <TranscriptMarkdown text="I found it. Here’s why!" />,
   );
-  expect(container.innerHTML).toBe("<p>I found it. Here's why!</p>");
+  expect(container.innerHTML).toBe("<p>I found it. Here’s why!</p>");
   rerender(<TranscriptMarkdown text="See www.example.org." />);
   expect(container.querySelector("a")?.textContent).toBe("www.example.org");
   rerender(<TranscriptMarkdown text="1. First" />);
@@ -85,4 +85,29 @@ it("keeps lists, autolinks and math when a plain reply becomes Markdown", () => 
   expect(container.querySelector(".katex")).not.toBeNull();
   rerender(<TranscriptMarkdown text="All done." />);
   expect(container.innerHTML).toBe("<p>All done.</p>");
+});
+
+it("opens Remember this decision from More and gives the focus back", async () => {
+  render(
+    <TranscriptMessage
+      id="answer"
+      text="Use the balanced sample."
+      role="ChatGPT"
+      selected={false}
+      workspaceId="p"
+      conversationId="c"
+      conversationTitle="Sample choice"
+    />,
+  );
+  const more = screen.getByRole("button", { name: "More answer actions" });
+  fireEvent.click(more);
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Remember this decision…" }),
+  );
+  const field = await screen.findByLabelText("Decision to remember");
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(field).toHaveValue("Use the balanced sample.");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(more).toHaveFocus());
+  expect(screen.queryByLabelText("Decision to remember")).toBeNull();
 });

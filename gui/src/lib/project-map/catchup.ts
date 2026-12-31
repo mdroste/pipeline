@@ -234,7 +234,7 @@ function scriptDetail(path: string, read: Reading): string {
   if (behind.length === written.length)
     return `It writes ${names}, so ${written.length === 1 ? "it is" : written.length === 2 ? "both are" : "all are"} now behind ${written.length === 1 ? "its" : "their"} script.`;
   if (behind.length)
-    return `It writes ${names}; ${exhibitList(behind)} ${behind.length === 1 ? "is" : "are"} now behind.`;
+    return `It writes ${names}. ${exhibitList(behind)} ${behind.length === 1 ? "is" : "are"} now behind.`;
   return `It writes ${names}.`;
 }
 
@@ -587,7 +587,7 @@ export function catchUp(input: CatchUpInput): CatchUp {
   const yourSentences = [
     runsSentence(runs),
     rewritten.length
-      ? `${exhibitList(rewritten)} ${rewritten.length === 1 ? "was" : "were"} rewritten${moved ? `; ${plural(moved, "number")} in the text no longer ${moved === 1 ? "matches" : "match"}` : ""}.`
+      ? `${exhibitList(rewritten)} ${rewritten.length === 1 ? "was" : "were"} rewritten${moved ? `. ${plural(moved, "number")} in the text no longer ${moved === 1 ? "matches" : "match"}` : ""}.`
       : null,
     edited ? `Changed ${edited}.` : null,
     versions.length
@@ -664,7 +664,7 @@ export function catchUp(input: CatchUpInput): CatchUp {
       meta: dayName(review.finishedAt, now),
       text: review.attention
         ? `The review stopped: ${review.status}.`
-        : "The review finished; its report is ready.",
+        : "The review finished. Its report is ready.",
       action: { kind: "run", label: "Open report", runId: review.id },
     });
 

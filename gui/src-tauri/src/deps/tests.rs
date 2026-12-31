@@ -122,6 +122,7 @@ fn usage_limit_backup_is_not_needed_to_start_a_run() {
 fn a_backup_is_flagged_only_when_it_could_not_run() {
     let dependency = |name: &str, found: bool, authenticated: Option<bool>| DepStatus {
         plan_notice_needed: false,
+        plan_waits_for_notice: false,
         name: name.into(),
         found,
         version: String::new(),
@@ -577,6 +578,7 @@ fn non_windows_cli_setup_retains_package_manager_commands() {
 fn unverified_cli_authentication_fails_closed() {
     let status = |name: &str, found: bool| DepStatus {
         plan_notice_needed: false,
+        plan_waits_for_notice: false,
         name: name.to_string(),
         found,
         version: String::new(),
@@ -597,6 +599,7 @@ fn unverified_cli_authentication_fails_closed() {
 fn a_signed_in_claude_plan_is_not_ready_until_its_notice_is_confirmed() {
     let claude = |plan_notice_needed: bool| DepStatus {
         plan_notice_needed,
+        plan_waits_for_notice: false,
         name: "Claude CLI".to_string(),
         found: true,
         version: "2.1.0".to_string(),
@@ -618,9 +621,71 @@ fn a_signed_in_claude_plan_is_not_ready_until_its_notice_is_confirmed() {
 }
 
 #[test]
+fn a_waiting_claude_plan_is_reported_whatever_reviews_are_billed_to() {
+    use super::checks::{plan_waits_for_notice, ClaudeSignIn};
+    use super::ProbeScope::{Review, Setup};
+    use crate::agent_runtime::claude::{AuthMode, PLAN_NOTICE};
+    let sign_in = |valid| Some(ClaudeSignIn { valid, ends: None });
+    let unasked = || -> Option<ClaudeSignIn> { panic!("Asked about the plan again") };
+
+    // With the plan or an API key selected, the check already asked about it.
+    let selected = |valid, confirmed| {
+        plan_waits_for_notice(
+            Setup,
+            AuthMode::Subscription,
+            confirmed,
+            sign_in(valid).as_ref(),
+            unasked,
+        )
+    };
+    assert!(selected(true, 0));
+    assert!(!selected(false, 0));
+    assert!(!selected(true, PLAN_NOTICE));
+
+    // Console billing asks once more, at set-up and only while it matters.
+    let console = |scope, confirmed, plan: &dyn Fn() -> Option<ClaudeSignIn>| {
+        plan_waits_for_notice(
+            scope,
+            AuthMode::Api,
+            confirmed,
+            sign_in(true).as_ref(),
+            plan,
+        )
+    };
+    assert!(console(Setup, 0, &|| sign_in(true)));
+    assert!(!console(Setup, 0, &|| sign_in(false)));
+    assert!(!console(Setup, 0, &|| None));
+    assert!(!console(Setup, PLAN_NOTICE, &unasked));
+    assert!(!console(Review, 0, &unasked));
+}
+
+#[test]
+fn a_waiting_claude_plan_leaves_reviews_on_an_api_key_ready() {
+    let claude = DepStatus {
+        plan_notice_needed: false,
+        plan_waits_for_notice: true,
+        name: "Claude CLI".to_string(),
+        found: true,
+        version: "direct API".to_string(),
+        path: String::new(),
+        required: true,
+        hint: String::new(),
+        help_url: None,
+        authenticated: Some(true),
+        sign_in_ends: None,
+        cli_auth_status: Some(CliAuthStatus::SignedIn),
+    };
+    assert!(dependency_ready(&claude));
+    let reported = serde_json::to_value(&claude).unwrap();
+    assert_eq!(reported["plan_waits_for_notice"], true);
+    assert!(reported.get("plan_notice_needed").is_none());
+}
+
+#[test]
 fn model_access_requires_every_required_provider() {
     let status = |name: &str, required: bool, found: bool, authenticated: Option<bool>| DepStatus {
         plan_notice_needed: false,
+        plan_waits_for_notice: false,
         name: name.to_string(),
         found,
         version: String::new(),
@@ -651,6 +716,7 @@ fn model_access_requires_every_required_provider() {
 fn required_native_dependencies_do_not_need_authentication_metadata() {
     let status = |found| DepStatus {
         plan_notice_needed: false,
+        plan_waits_for_notice: false,
         name: "pdftotext".to_string(),
         found,
         version: String::new(),

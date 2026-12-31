@@ -13,7 +13,9 @@ export default function ScriptRunMenu({
   busy,
   dirty,
   onSetup,
+  size = "sm",
 }: {
+  size?: "xs" | "sm";
   execute?: ExecuteScript;
   busy?: boolean;
   dirty?: boolean;
@@ -25,7 +27,7 @@ export default function ScriptRunMenu({
     <>
       <IconButton
         ref={trigger}
-        size="sm"
+        size={size}
         label="Run options"
         tooltipSide="bottom"
         aria-haspopup="menu"

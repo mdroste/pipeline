@@ -194,7 +194,7 @@ pub(crate) fn find_recipe(
     list_recipes(store, workspace_id)?
         .into_iter()
         .find(|recipe| recipe.id == id)
-        .ok_or_else(|| WorkbenchError::invalid("Recipe is unavailable in this Workspace"))
+        .ok_or_else(|| WorkbenchError::invalid("Guided task is unavailable in this Workspace"))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -215,7 +215,7 @@ pub fn clone_recipe(store: &Store, request: CloneRecipeRequest) -> WorkbenchResu
     let name = request.name.trim();
     if name.is_empty() || name.len() > 300 {
         return Err(WorkbenchError::invalid(
-            "Recipe name must contain 1 to 300 bytes",
+            "Guided task name must contain 1 to 300 bytes",
         ));
     }
     let id = new_id("recipe")?;
@@ -286,14 +286,14 @@ pub fn update_recipe(
         )
     {
         return Err(WorkbenchError::invalid(
-            "Recipe fields exceed their bounds or permission mode is invalid",
+            "Guided task fields exceed their bounds or permission mode is invalid",
         ));
     }
     let connection = store.connection()?;
     let changed = connection.execute("UPDATE recipe_definitions SET name=?2, description=?3, instructions=?4, required_inputs_json=?5, required_tools_json=?6, suggested_permission_mode=?7, expected_checks_json=?8, revision=revision+1, version=version+1, updated_at=?9 WHERE id=?1 AND revision=?10", params![request.recipe_id, request.name.trim(), request.description.trim(), request.instructions, required_inputs, required_tools, request.suggested_permission_mode, expected_checks, now(), request.expected_revision]).map_err(|error| WorkbenchError::storage("Failed to update recipe", error))?;
     if changed != 1 {
         return Err(WorkbenchError::invalid(
-            "Recipe changed or is built in; refresh before editing",
+            "Guided task changed or is built in; reload it before editing",
         ));
     }
     let workspace_id: Option<String> = connection

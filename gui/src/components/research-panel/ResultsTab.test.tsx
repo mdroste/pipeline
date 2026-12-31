@@ -142,9 +142,7 @@ it("reports the launched execution only after command authorization", async () =
   mocks.runExecution.mockResolvedValue(started);
   const onExecutionStarted = vi.fn();
   render(<Tab reviewing onExecutionStarted={onExecutionStarted} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Authorize this command and test" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Allow and test" }));
   await vi.waitFor(() =>
     expect(onExecutionStarted).toHaveBeenCalledWith(started),
   );
@@ -160,7 +158,7 @@ it("saves the time limit the researcher chose", async () => {
   expect(limit).toHaveValue(300);
   expect(screen.getByText(/The default is 300 seconds/)).toBeInTheDocument();
   fireEvent.change(limit, { target: { value: "3600" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save command" }));
   await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
   expect(mocks.save.mock.calls[0][0]).toMatchObject({
     profileId: null,
@@ -176,7 +174,7 @@ it.each(["0", "7201", "12.5", ""])(
     fireEvent.change(screen.getByLabelText("Time limit (seconds)"), {
       target: { value },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save command" }));
     await screen.findByText(/Enter a time limit from 1 to/);
     expect(mocks.save).not.toHaveBeenCalled();
   },
@@ -185,13 +183,15 @@ it.each(["0", "7201", "12.5", ""])(
 it("shows the time limit in the command review", () => {
   render(<Tab reviewing />);
   expect(
-    screen.getByText("Pipeline stops this command after 900 seconds."),
+    screen.getByRole("heading", { name: "Run this command?" }),
   ).toBeInTheDocument();
+  expect(screen.getByText("Time limit").nextElementSibling).toHaveTextContent(
+    "900 seconds",
+  );
 });
 
 it("edits a saved profile in place and keeps what the form does not show", async () => {
   render(<Tab />);
-  expect(screen.getByText("Time limit: 900 seconds")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(screen.getByText("Edit Estimate")).toBeInTheDocument();
   const limit = screen.getByLabelText("Time limit (seconds)");
@@ -216,7 +216,11 @@ it("edits a saved profile in place and keeps what the form does not show", async
 
 it("names every field of the profile form", () => {
   render(<Tab />);
-  for (const label of ["Profile name", "Input paths", "Expected output paths"])
+  for (const label of [
+    "Name",
+    "Input paths (one per line)",
+    "Expected output paths (one per line)",
+  ])
     expect(screen.getByLabelText(label)).toBeInTheDocument();
 });
 
@@ -236,6 +240,23 @@ it("does not colour a queued run as a failure", () => {
   expect(screen.getAllByText(/Stata do-file/).length).toBeGreaterThan(0);
 });
 
+it("warns on the closed row when Stata may still be running", () => {
+  const run = {
+    id: "a",
+    outcome: "interrupted",
+    adapter: "stata",
+    command: ["stata-mp", "-b", "do", "main.do"],
+    inputManifest: {},
+    validation: { stataCleanupRequired: true },
+  };
+  render(<Tab executions={[run]} />);
+  expect(
+    screen
+      .getByText(/Check that no Stata process is still running/)
+      .closest("details"),
+  ).toBeNull();
+});
+
 it("opens the same run again on a second request after it was closed", () => {
   const run = {
     id: "a",
@@ -249,14 +270,17 @@ it("opens the same run again on a second request after it was closed", () => {
   const view = render(
     <Tab executions={[run]} target={{ id: "a", request: 1 }} />,
   );
-  const row = screen.getByText("Completed").closest("details")!;
+  const row = screen
+    .getByText("Finished")
+    .closest("li")!
+    .querySelector("details")!;
   expect(row.open).toBe(true);
   row.open = false;
   view.rerender(<Tab executions={[run]} target={{ id: "a", request: 2 }} />);
   expect(row.open).toBe(true);
 });
 
-it("opens a script's saved command instead of starting a second one", async () => {
+it("opens a script’s saved command instead of starting a second one", async () => {
   const saved = { ...profile, entrypoint: "main.do", argv: ["stata-se"] };
   const view = render(<Tab script="main.do" profiles={[]} />);
   expect(
@@ -284,7 +308,7 @@ it("opens a script's saved command instead of starting a second one", async () =
   expect(
     screen.getByText("New command", { selector: ":not(button)" }),
   ).toBeInTheDocument();
-  expect(screen.getByLabelText("Profile name")).toHaveValue("main.do");
+  expect(screen.getByLabelText("Name")).toHaveValue("main.do");
   expect(screen.getByLabelText("Time limit (seconds)")).toHaveValue(300);
 });
 
@@ -308,4 +332,23 @@ it("deletes a saved profile after naming the automations that use it", async () 
       expect.objectContaining({ workspaceId: "w", profileId: "profile" }),
     ),
   );
+});
+
+it("shows a command as one line and says how its test ended", () => {
+  render(
+    <Tab
+      profiles={[
+        {
+          ...profile,
+          argv: ["/Applications/Stata MP/stata-mp", "-b", "do", "main.do"],
+          testStatus: "failed",
+        },
+      ]}
+    />,
+  );
+  expect(
+    screen.getByText('"/Applications/Stata MP/stata-mp" -b do main.do'),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Test failed")).toHaveClass("text-danger");
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
 });

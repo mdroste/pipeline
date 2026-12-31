@@ -1,6 +1,6 @@
 // Source selection and previews live here so closing the sheet keeps the
 // numbering and any pending selection. Only Import writes response records.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { runFinished } from "../../lib/reportPresentation";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
@@ -13,22 +13,27 @@ import { researchClient } from "../../lib/workbench/researchClient";
 import type { RunSummary } from "../../lib/reviewTypes";
 import { fileName } from "../../lib/format";
 import { dateTimeLabel } from "../../lib/time";
+import { couldnt } from "../../lib/workbenchError";
 import {
   Button,
   Checkbox,
+  EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
   Notice,
   SegmentedControl,
   Sheet,
+  Spinner,
   TextField,
 } from "../../ui";
+import { Icon } from "../../ui/icons";
 import {
-  Field,
   Select,
   exportText,
   type StudioProps,
   useRevealOnError,
 } from "./shared";
-import ReportIssueLink from "../ReportIssueLink";
 import { useStudioAction } from "./useStudioAction";
 
 export default function ResponseImport({
@@ -46,8 +51,14 @@ export default function ResponseImport({
   const [source, setSource] = useState<"report" | "findings">("report");
   const { busy, error, run, setError } = useStudioAction();
   const errorRef = useRevealOnError(error);
-  const [runs, setRuns] = useState<RunSummary[]>([]);
+  /** Finished reviews; null until they are read. */
+  const [runs, setRuns] = useState<RunSummary[] | null>(null);
+  const [runsError, setRunsError] = useState("");
+  const [runsRequest, setRunsRequest] = useState(0);
   const [runId, setRunId] = useState("");
+  const packageFile = useRef<HTMLInputElement>(null);
+  const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [findingPreview, setFindingPreview] = useState<FindingPreview | null>(
     null,
   );
@@ -56,6 +67,24 @@ export default function ResponseImport({
   const [comments, setComments] = useState<ReportComment[]>([]);
   const [splitNotice, setSplitNotice] = useState("");
   const [commentIds, setCommentIds] = useState<number[]>([]);
+
+  // Read when the researcher turns to review findings, not before.
+  useEffect(() => {
+    if (!open || source !== "findings") return;
+    let live = true;
+    setRunsError("");
+    void reviewHistoryClient
+      .list()
+      .then((all) => {
+        if (live) setRuns(all.filter((r) => runFinished(r.status)));
+      })
+      .catch((cause) => {
+        if (live) setRunsError(couldnt("load your reviews", cause));
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, source, runsRequest]);
 
   const loadPreview = (p: FindingPreview) => {
     setFindingPreview(p);
@@ -100,7 +129,6 @@ export default function ResponseImport({
         {error && (
           <Notice ref={errorRef} role="alert" tone="error">
             {error}
-            <ReportIssueLink />
           </Notice>
         )}
         <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -134,10 +162,10 @@ export default function ResponseImport({
                   })
                 }
               >
-                Import local report
+                Choose a report file…
               </Button>
               <Select
-                label="Report revision"
+                label="Report"
                 value={report}
                 onChange={chooseReport}
                 options={data.papers.flatMap((p) =>
@@ -168,7 +196,7 @@ export default function ResponseImport({
                     })
                   }
                 >
-                  Preview paragraph split
+                  Split into comments
                 </Button>
               )}
               {splitNotice && (
@@ -221,9 +249,9 @@ export default function ResponseImport({
                 ))}
               </div>
               {invalidNumbers && (
-                <p role="alert" className="text-ui-label text-warning">
+                <Notice tone="warning" variant="inline" role="alert">
                   Give each selected comment a unique number.
-                </p>
+                </Notice>
               )}
               {comments.length > 0 && (
                 <div className="sticky bottom-0 flex justify-end border-t border-line bg-surface py-2">
@@ -256,71 +284,90 @@ export default function ResponseImport({
                 Imported findings keep existing decisions and link to the
                 original reports. Editing a reply leaves the report unchanged.
               </p>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  void run(async () =>
-                    setRuns(
-                      (await reviewHistoryClient.list()).filter((r) =>
-                        runFinished(r.status),
-                      ),
-                    ),
-                  )
-                }
-              >
-                Choose a completed review
-              </Button>
-              <Select
-                label="Completed review"
-                value={runId}
-                onChange={(id) => {
-                  setRunId(id);
-                  setFindingPreview(null);
-                }}
-                options={runs.map((r) => ({
-                  value: r.run_id,
-                  label: [r.title || r.input_name, dateTimeLabel(r.created)]
-                    .filter(Boolean)
-                    .join(" · "),
-                }))}
-              />
-              <Button
-                disabled={!runId || busy}
-                onClick={() =>
-                  void run(async () =>
-                    loadPreview(await studioClient.workflowFindings(runId)),
-                  )
-                }
-              >
-                Preview findings
-              </Button>
-              <Field label="Or import a findings exchange JSON file">
-                <input
-                  key={runId}
-                  type="file"
-                  accept=".json"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file)
-                      void run(async () => {
-                        setFindingPreview(null);
-                        setRunId("");
-                        if (file.size > 4 * 1024 * 1024)
-                          throw new Error(
-                            "Couldn't import this file. It is larger than 4 MiB.",
-                          );
-                        loadPreview(
-                          await studioClient.findingPackage(
-                            JSON.parse(await file.text()),
-                          ),
-                        );
-                      });
+              {runsError && (
+                <Notice
+                  tone="error"
+                  role="alert"
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={() => setRunsRequest((n) => n + 1)}
+                    >
+                      Retry
+                    </Button>
+                  }
+                >
+                  {runsError}
+                </Notice>
+              )}
+              {runs?.length ? (
+                <Select
+                  label="Review"
+                  value={runId}
+                  onChange={(id) => {
+                    setRunId(id);
+                    setFindingPreview(null);
                   }}
+                  options={runs.map((r) => ({
+                    value: r.run_id,
+                    label: [r.title || r.input_name, dateTimeLabel(r.created)]
+                      .filter(Boolean)
+                      .join(" · "),
+                  }))}
                 />
-              </Field>
+              ) : runs ? (
+                <EmptyState compact title="No finished reviews yet." />
+              ) : (
+                !runsError && <Spinner inline label="Loading reviews…" />
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={!runId || busy}
+                  onClick={() =>
+                    void run(async () =>
+                      loadPreview(await studioClient.workflowFindings(runId)),
+                    )
+                  }
+                >
+                  Show findings
+                </Button>
+                <Button
+                  variant="quiet"
+                  disabled={busy}
+                  onClick={() => packageFile.current?.click()}
+                >
+                  Import from a file…
+                </Button>
+              </div>
+              <input
+                ref={packageFile}
+                type="file"
+                accept=".json"
+                aria-label="Findings file"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  // The same file can be chosen again after a problem.
+                  e.target.value = "";
+                  if (file)
+                    void run(async () => {
+                      setFindingPreview(null);
+                      setRunId("");
+                      if (file.size > 4 * 1024 * 1024)
+                        throw new Error(
+                          "Couldn’t import this file. It is larger than 4 MiB.",
+                        );
+                      loadPreview(
+                        await studioClient.findingPackage(
+                          JSON.parse(await file.text()),
+                        ),
+                      );
+                    });
+                }}
+              />
               {findingPreview && (
                 <>
-                  <p className="text-xs">{findingPreview.notice}</p>
+                  <p className="text-ui-meta">{findingPreview.notice}</p>
                   <div className="divide-y divide-line">
                     {findingPreview.package.findings.map((f) => (
                       <div key={f.id} className="py-2">
@@ -358,31 +405,46 @@ export default function ResponseImport({
                     >
                       Import selected findings ({findingIds.length})
                     </Button>
-                    <Button
+                    <IconButton
+                      ref={menuButton}
                       size="sm"
-                      variant="quiet"
-                      disabled={!findingIds.length || busy}
-                      onClick={() =>
-                        void run(() =>
-                          exportText(
-                            JSON.stringify(
-                              {
-                                ...findingPreview.package,
-                                findings:
-                                  findingPreview.package.findings.filter((f) =>
-                                    findingIds.includes(f.id),
-                                  ),
-                              },
-                              null,
-                              2,
-                            ),
-                            "pipeline-findings-v1.json",
-                          ),
-                        )
-                      }
+                      label="More import actions"
+                      aria-haspopup="menu"
+                      aria-expanded={menu}
+                      onClick={() => setMenu(!menu)}
                     >
-                      Export selected exchange package
-                    </Button>
+                      <Icon name="more" />
+                    </IconButton>
+                    <Menu
+                      open={menu}
+                      onClose={() => setMenu(false)}
+                      anchorRef={menuButton}
+                      label="More import actions"
+                    >
+                      <MenuItem
+                        disabled={!findingIds.length || busy}
+                        onSelect={() =>
+                          void run(() =>
+                            exportText(
+                              JSON.stringify(
+                                {
+                                  ...findingPreview.package,
+                                  findings:
+                                    findingPreview.package.findings.filter(
+                                      (f) => findingIds.includes(f.id),
+                                    ),
+                                },
+                                null,
+                                2,
+                              ),
+                              "pipeline-findings-v1.json",
+                            ),
+                          )
+                        }
+                      >
+                        Export selected as a file…
+                      </MenuItem>
+                    </Menu>
                   </div>
                 </>
               )}

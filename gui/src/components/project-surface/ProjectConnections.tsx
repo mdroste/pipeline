@@ -9,7 +9,8 @@ import type { ProjectRecord } from "../../lib/projectClient";
 import { displayPath } from "../../lib/displayPath";
 import { muted, type SurfaceApi } from "./shared";
 import type { RepositoryStatus } from "../../lib/repositoryClient";
-import { Button, Select, TextField } from "../../ui";
+import { Button, Field, Fold, Select, TextField } from "../../ui";
+import { confirmDialog } from "../DialogService";
 
 /** Each way to connect a folder, as the researcher chooses it. */
 const PROVIDERS: { value: ConnectionSettings["provider"]; label: string }[] = [
@@ -114,6 +115,18 @@ export default function ProjectConnections({
         setBusy(false);
       }
     });
+  const disconnect = async () => {
+    if (
+      await confirmDialog(
+        "Your files, saved versions and research history stay in this project.",
+        {
+          title: "Disconnect this folder?",
+          confirmLabel: "Disconnect folder",
+        },
+      )
+    )
+      await save(false);
+  };
   const active = connection?.body.active;
   return (
     <section className="space-y-3" aria-label="Project connections">
@@ -130,10 +143,6 @@ export default function ProjectConnections({
               : `${providerLabel(connection.body.provider)} · ${connection.body.remoteName}`}
           </p>
           <p className={muted}>{connection.body.basis}</p>
-          <p className={muted}>
-            Supported actions: {connection.body.capabilities.join(", ")}. Access
-            to files does not add them to assistant context.
-          </p>
           {connection.body.webUrl && (
             <Button
               onClick={() =>
@@ -143,26 +152,24 @@ export default function ProjectConnections({
               Open connected project
             </Button>
           )}
-          <Button disabled={busy} onClick={() => void save(false)}>
-            Disconnect
+          <Button disabled={busy} onClick={() => void disconnect()}>
+            Disconnect…
           </Button>
-          <p className={muted}>
-            Disconnecting preserves your files, saved versions, and research
-            history.
-          </p>
         </>
       ) : (
         <>
-          <div className="text-ui-label">
-            <span className="block">Connect this folder through</span>
-            <Select
-              label="Connect this folder through"
-              className="mt-1 w-full"
-              value={provider}
-              onChange={setProvider}
-              options={PROVIDERS}
-            />
-          </div>
+          <Field label="Connect this folder through">
+            {(field) => (
+              <Select
+                id={field.id}
+                labelledBy={field.labelId}
+                className="w-full"
+                value={provider}
+                onChange={setProvider}
+                options={PROVIDERS}
+              />
+            )}
+          </Field>
           {provider !== "git" && (
             <TextField
               type="url"
@@ -202,14 +209,13 @@ export default function ProjectConnections({
             Requires an Overleaf plan with Git access. Git sync may lose tracked
             changes or comments. Use one sync method for this folder.
           </p>
-          <details className="mt-2">
-            <summary>Overleaf Git setup</summary>
-            <p className="mt-1">
+          <Fold variant="quiet" title="Overleaf Git setup" className="mt-2">
+            <p>
               Use your Git credential manager with username “git” and an
               Overleaf token. Overleaf does not support branches, tags, or Git
               LFS.
             </p>
-          </details>
+          </Fold>
         </div>
       )}
     </section>

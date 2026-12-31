@@ -22,7 +22,7 @@ const NO_MATCH: Partial<Record<ExecutionAdapter, string>> = {
   stata:
     "No Stata installation was found in the standard folders or on PATH. Enter the path to Stata yourself, or use a custom launcher.",
   notebook:
-    "Jupyter was not found. Install it in the project's environment, or enter its path yourself.",
+    "Jupyter was not found. Install it in the project’s environment, or enter its path yourself.",
 };
 
 /** Finds installed research tools and fills the program in the arguments. */
@@ -62,11 +62,11 @@ export default function ToolchainPicker({
         </p>
       )}
       {matching.length > 0 && (
-        <ul aria-label="Detected tools" className="space-y-1">
+        <ul aria-label="Detected tools" className="divide-y divide-line">
           {matching.map((tool) => (
             <li
               key={`${tool.kind}:${tool.path}`}
-              className="flex items-start justify-between gap-2 rounded border border-line bg-surface p-2 text-ui-meta"
+              className="flex items-start justify-between gap-2 py-2 text-ui-meta"
             >
               <span className="min-w-0">
                 <span className="font-medium">{tool.label}</span>

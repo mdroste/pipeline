@@ -41,7 +41,7 @@
   margin-bottom: var(--ui-space-2);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .map-flow-lanes ul {
   display: grid;
@@ -83,8 +83,8 @@
   background: var(--ui-danger-soft);
 }
 .map-flow-lanes button[aria-pressed="true"] {
-  border-color: var(--ui-accent);
-  box-shadow: 0 0 0 1px var(--ui-accent);
+  border-color: var(--ui-selection-indicator);
+  box-shadow: 0 0 0 1px var(--ui-selection-indicator);
 }
 .map-flow-lanes button[data-dim] {
   opacity: 0.35;
@@ -194,22 +194,6 @@
   font-size: var(--ui-text-meta);
   white-space: pre;
 }
-.rerun-warning {
-  color: var(--ui-warning);
-}
-.rerun-state {
-  font-size: var(--ui-text-meta);
-  font-weight: 600;
-}
-.rerun-plan li[data-state="completed"] .rerun-state {
-  color: var(--ui-success);
-}
-.rerun-plan li[data-state="failed"] .rerun-state {
-  color: var(--ui-danger);
-}
-.rerun-plan li[data-state="skipped"] .rerun-state {
-  color: var(--ui-muted);
-}
 
 /* Compare with an earlier copy */
 .earlier-compare {
@@ -220,24 +204,7 @@
 }
 .earlier-compare h3 {
   margin-bottom: var(--ui-space-1);
-  font-weight: 600;
-}
-.earlier-cells {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-.earlier-cells :is(th, td) {
-  padding: var(--ui-space-1) var(--ui-space-2);
-  border-bottom: 1px solid var(--ui-border);
-  text-align: left;
-}
-.earlier-cells del {
-  color: var(--ui-danger);
-}
-.earlier-cells ins {
-  color: var(--ui-success);
-  text-decoration: none;
+  font-weight: var(--ui-weight-semibold);
 }
 .earlier-lines {
   max-height: 24rem;
@@ -254,10 +221,10 @@
   white-space: pre;
 }
 .earlier-lines li[data-kind="add"] {
-  background: var(--ui-success-soft);
+  background: var(--ui-diff-add);
 }
 .earlier-lines li[data-kind="del"] {
-  background: var(--ui-danger-soft);
+  background: var(--ui-diff-del);
 }
 .earlier-lines li[data-kind="gap"] {
   justify-content: center;
@@ -298,7 +265,7 @@
   align-items: center;
   gap: var(--ui-space-0-5);
   padding: 0 var(--ui-space-1) 0 var(--ui-space-2);
-  border-radius: 999px;
+  border-radius: var(--ui-radius-full);
   background: var(--ui-sunken);
   color: var(--ui-text);
   font-size: var(--ui-text-meta);
@@ -308,7 +275,7 @@
   place-items: center;
   width: 1.25rem;
   height: 1.25rem;
-  border-radius: 999px;
+  border-radius: var(--ui-radius-full);
 }
 .project-ask-mentions button:hover {
   background: var(--ui-border);
@@ -317,13 +284,8 @@
   width: 0.75rem;
   height: 0.75rem;
 }
-.project-ask-note {
-  padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-3);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
 
-/* Lists in the Theory and Responses cards */
+/* The list in the theory view */
 .map-list {
   display: grid;
   gap: var(--ui-space-1);
@@ -351,15 +313,12 @@
   align-items: baseline;
   gap: var(--ui-space-2);
 }
-.map-list > li > .project-home-link {
-  justify-self: start;
-}
 .map-list small {
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
 .map-list-name {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   text-align: left;
 }
 .map-list-name:hover {
@@ -368,11 +327,6 @@
 .map-list-meta {
   color: var(--ui-muted);
 }
-.map-theory-alert {
-  margin-bottom: var(--ui-space-2);
-  color: var(--ui-warning);
-  font-size: var(--ui-text-label);
-}
 
 /* The assistants' map */
 .assistants-map {
@@ -380,9 +334,6 @@
   gap: var(--ui-space-3);
   font-size: var(--ui-text-label);
   line-height: var(--ui-leading-normal);
-}
-.assistants-map-where {
-  color: var(--ui-muted);
 }
 .assistants-map pre {
   max-height: 20rem;
@@ -395,38 +346,24 @@
   white-space: pre-wrap;
 }
 
-/* Session notes */
+/* A day's name, and its session note while the day is pointed at. */
 .journal-day-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--ui-space-2);
 }
-.journal-day-heading .project-home-link {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
+.journal-day-action {
   opacity: 0;
 }
-.journal-days section:hover .journal-day-heading .project-home-link,
-.journal-day-heading .project-home-link:focus-visible {
+.journal-days section:hover .journal-day-action,
+.journal-day-action:focus-visible {
   opacity: 1;
 }
 @media (hover: none) {
-  .journal-day-heading .project-home-link {
+  .journal-day-action {
     opacity: 1;
   }
-}
-.session-note {
-  display: grid;
-  gap: var(--ui-space-3);
-  font-size: var(--ui-text-label);
-  line-height: var(--ui-leading-normal);
-}
-.session-note textarea {
-  width: 100%;
-  min-height: 12rem;
-  font-family: inherit;
-  resize: vertical;
 }
 
 .map-theory-trace {

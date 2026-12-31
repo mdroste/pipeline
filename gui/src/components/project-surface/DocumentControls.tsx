@@ -25,6 +25,7 @@ import DocumentMenuItems, {
 import DocumentList, { type DocumentFilters } from "./DocumentList";
 import useDocumentFacts from "./useDocumentFacts";
 import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
 import { flushDrafts } from "../../lib/flushDrafts";
@@ -37,7 +38,11 @@ import type {
 } from "../../lib/workbench/researchTypes";
 import { researchClient } from "../../lib/workbench/researchClient";
 import { projectClient } from "../../lib/projectClient";
+import { plural } from "../../lib/format";
 import { dateLabel } from "../../lib/time";
+import DocumentCapturedFiles, {
+  type CapturedSource,
+} from "./DocumentCapturedFiles";
 import DocumentDetails from "./DocumentDetails";
 import { op, type SurfaceApi } from "./shared";
 
@@ -61,6 +66,8 @@ export default function DocumentControls({
   onCompareCaptured,
   onDiscover,
   comparing,
+  comparison,
+  capturedFiles = [],
   onIdentity,
   listing = false,
   onToggleList,
@@ -75,6 +82,10 @@ export default function DocumentControls({
   /** Switches between the list and the open document (All documents). */
   onToggleList?: () => void;
   comparing?: boolean;
+  /** The comparison's own menu items, drawn first each time the menu opens. */
+  comparison?: () => ReactNode;
+  /** The files saved with each open copy that was captured from a folder. */
+  capturedFiles?: CapturedSource[];
   onIdentity?: (id: string, title: string) => void;
   onCompareCaptured?: (prior: string) => void;
   root?: string | null;
@@ -102,6 +113,7 @@ export default function DocumentControls({
   const [browse, setBrowse] = useState(false);
   const [menu, setMenu] = useState(false);
   const [details, setDetails] = useState<"source" | "details" | null>(null);
+  const [choosingFile, setChoosingFile] = useState(false);
   const { embeddedDialogs } = useProjectEnvironment();
   const [lockTarget, setLockTarget] = useState<{
     workspaceId: string;
@@ -217,6 +229,13 @@ export default function DocumentControls({
           onAddVersion();
         }
       : undefined;
+  const capturedFile =
+    !listing && capturedFiles.length > 0
+      ? () => {
+          setBrowse(false);
+          setChoosingFile(true);
+        }
+      : undefined;
   const documentActions = (
     document: PaperWithRevision,
   ): DocumentMenuActions => {
@@ -265,6 +284,7 @@ export default function DocumentControls({
         current && source && onOpenSource
           ? () => onOpenSource(source)
           : undefined,
+      capturedFile: open ? capturedFile : undefined,
       askSource:
         current && source && onAskSource
           ? () => onAskSource(source)
@@ -325,7 +345,9 @@ export default function DocumentControls({
       },
     };
   };
-  const moreActions = selected ? documentActions(selected) : { addVersion };
+  const moreActions = selected
+    ? documentActions(selected)
+    : { addVersion, capturedFile };
   // Rendered inside the picker while it is open, so a press in the menu
   // counts as inside the picker and leaves it open.
   const documentContextMenu = (
@@ -391,11 +413,12 @@ export default function DocumentControls({
   };
   const toggle = onToggleList && (
     <IconButton
+      size={listing || toolsRef ? "xs" : "md"}
       label={listing ? "Return to document" : "All documents"}
       tooltipSide="bottom"
       onClick={onToggleList}
     >
-      <Icon name={listing ? "arrow-left" : "book"} size="md" />
+      <Icon name={listing ? "arrow-left" : "book"} />
     </IconButton>
   );
   const dialogs = (
@@ -408,9 +431,7 @@ export default function DocumentControls({
           onLocked={(count) => {
             setBulkReview(null);
             notify(
-              count === 1
-                ? "Locked files for 1 output."
-                : "Locked files for " + count + " outputs.",
+              plural(count, "document") + " locked for assistants.",
               "success",
             );
           }}
@@ -452,19 +473,19 @@ export default function DocumentControls({
             <>
               {(onDiscover ||
                 (root && !embeddedDialogs && ordered.length > 0)) && (
-                <WorkspaceMenu label="Document list actions">
+                <WorkspaceMenu size="xs" label="More actions">
                   {onDiscover && (
-                    <MenuItem onSelect={onDiscover}>Discover outputs</MenuItem>
+                    <MenuItem onSelect={onDiscover}>Discover outputs…</MenuItem>
                   )}
                   {root && !embeddedDialogs && ordered.length > 0 && (
                     <MenuItem onSelect={lockMultiple}>
-                      Lock multiple outputs…
+                      Lock several documents…
                     </MenuItem>
                   )}
                 </WorkspaceMenu>
               )}
               {ordered.length > 0 && (
-                <Button variant="primary" onClick={onImport}>
+                <Button size="xs" variant="primary" onClick={onImport}>
                   Add document
                 </Button>
               )}
@@ -481,7 +502,8 @@ export default function DocumentControls({
       <Button
         ref={pickerRef}
         variant="quiet"
-        size="sm"
+        size={toolsRef ? "xs" : "sm"}
+        align="start"
         className="document-picker-trigger"
         tooltip={identity}
         tooltipSide="bottom"
@@ -505,19 +527,19 @@ export default function DocumentControls({
             {selected?.paper.archived && " · Archived"}
           </span>
         )}
-        <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
+        <Icon size="sm" name="chevron-down" className="shrink-0" />
       </Button>
       <div className="document-toolbar-actions">
         {toolsRef && <div ref={toolsRef} className="contents" />}
         {children}
         <IconButton
           ref={moreRef}
-          label="More"
-          tooltip="Document actions"
+          size={toolsRef ? "xs" : "md"}
+          label="More actions"
           tooltipSide="bottom"
           aria-haspopup="menu"
           aria-expanded={menu}
-          disabled={!selected && !addVersion}
+          disabled={!selected && !addVersion && !comparison && !capturedFile}
           onClick={() => setMenu(!menu)}
         >
           <Icon name="more" />
@@ -527,10 +549,18 @@ export default function DocumentControls({
         open={menu}
         onClose={() => setMenu(false)}
         anchorRef={moreRef}
-        label="Document actions"
+        label="More actions"
       >
+        {menu && comparison?.()}
         <DocumentMenuItems actions={moreActions} />
       </Menu>
+      <DocumentCapturedFiles
+        open={choosingFile}
+        onClose={() => setChoosingFile(false)}
+        anchorRef={moreRef}
+        sources={capturedFiles}
+        named={Boolean(comparing)}
+      />
       {!browse && documentContextMenu}
       <Popover
         open={browse}
@@ -569,9 +599,7 @@ export default function DocumentControls({
                 </span>
               </Button>
             ))}
-            {!switchable.length && (
-              <p className="p-3 text-ui-label text-ink-muted">No matches.</p>
-            )}
+            {!switchable.length && <EmptyState compact title="No matches." />}
           </div>
           {selected && (
             <div className="space-y-1">
@@ -594,19 +622,6 @@ export default function DocumentControls({
                 ]}
               />
             </div>
-          )}
-          {onToggleList && (
-            <footer className="border-t border-line pt-3">
-              <Button
-                variant="link"
-                onClick={() => {
-                  setBrowse(false);
-                  onToggleList();
-                }}
-              >
-                Show all documents
-              </Button>
-            </footer>
           )}
           {documentContextMenu}
         </section>

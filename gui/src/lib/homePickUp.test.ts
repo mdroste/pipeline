@@ -80,7 +80,7 @@ describe("pickUpEntries", () => {
     ]);
     expect(entries.map((entry) => entry.detail)).toEqual([
       "Starting",
-      "Waiting to start",
+      "Queued",
       "Minimum wage",
       "Inventory survey",
       "Report ready",

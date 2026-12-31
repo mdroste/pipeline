@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { studioClient } from "../../lib/studioClient";
 import { quoteRanges, type MappedPassage } from "../../lib/passageReview";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { Button, Notice, TextField } from "../../ui";
 
 export default function ChoosePassageSource({
@@ -67,7 +67,7 @@ export default function ChoosePassageSource({
         })),
       );
     } catch (e) {
-      setError(`Couldn't search the source. ${workbenchErrorMessage(e)}`);
+      setError(couldnt("search the source", e));
     } finally {
       setBusy(false);
     }

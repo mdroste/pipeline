@@ -30,6 +30,7 @@ import { conversationClient } from "../lib/workbench/conversationClient";
 import { newOperation } from "../lib/workspaceSessionState";
 import { appEvents } from "../lib/appEvents";
 import { router } from "../lib/router";
+import { useUnsavedText } from "../lib/unsavedText";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import useReopenCount from "./useReopenCount";
 
@@ -224,6 +225,14 @@ export default function useRevisionList({
       preferredRevision,
     );
   }, [data, reportId]);
+  // A typed note differs from the saved one, which is also when Save note is on.
+  useUnsavedText(
+    "finding's note",
+    items.some((item) => {
+      const draft = draftValues[revisionKey(item)];
+      return draft !== undefined && draft !== item.issue.note;
+    }),
+  );
   const perform = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);

@@ -7,21 +7,6 @@
   min-height: 0;
   overflow: hidden;
 }
-.workspace-assistant-inspector[hidden] {
-  display: none !important;
-}
-.workspace-assistant-inspector > aside {
-  width: 100%;
-}
-.workspace-assistant-inspector aside > header {
-  padding: var(--ui-space-2) var(--ui-space-4);
-}
-.workspace-assistant-inspector aside > header h2 {
-  font-size: var(--ui-text-title);
-}
-.workspace-assistant-inspector aside > header p {
-  margin-top: var(--ui-space-0-5);
-}
 .workspace-research-content {
   overflow-wrap: anywhere;
 }
@@ -40,38 +25,8 @@
   padding: var(--ui-space-4);
   font-size: var(--ui-text-label);
 }
-.workspace-inspector-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-3);
-  margin-bottom: var(--ui-section-gap);
-}
-.workspace-inspector-heading h2 {
-  font-size: var(--ui-text-title);
-  font-weight: 600;
-}
 .workspace-simple-inspector p {
   margin-bottom: var(--ui-space-3);
-}
-.workspace-simple-inspector > button {
-  display: block;
-  margin: var(--ui-space-3) 0;
-  min-height: var(--ui-control-height-sm);
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: var(--ui-radius-sm);
-  font-size: var(--ui-text-meta);
-}
-.workspace-activity-row {
-  padding: var(--ui-space-2-5) 0;
-  border-top: 1px solid var(--ui-border);
-  overflow-wrap: anywhere;
-}
-.workspace-activity-row span {
-  display: block;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
 }
 
 .conversation-reading-area {

@@ -6,7 +6,7 @@ import Builder from "./Builder";
 import Detail from "./Detail";
 import {
   newDiscovery,
-  discoveryError,
+  discoveryProblem,
   type DiscoveryRun,
   type Candidate,
 } from "../../lib/discoveryClient";
@@ -81,6 +81,12 @@ const candidates: Candidate[] = [1, 2, 3].map((id) => ({
   assessments: [],
   previousVersions: [],
 }));
+/** The pane's own status line. jsdom also finds the spinner inside the closed
+ * Usage fold, which browsers keep out of the accessibility tree. */
+const statusLine = () =>
+  screen
+    .getAllByRole("status")
+    .find((element) => !element.closest("details:not([open])"));
 beforeEach(() => {
   localStorage.clear();
   mocks.open.mockReset().mockResolvedValue("/research/discovery");
@@ -314,14 +320,15 @@ it("starts prompt-only unsupervised research once with the exact name and defaul
   fireEvent.change(screen.getByLabelText("Research topics and questions"), {
     target: { value: "Study source transmission in medieval archives" },
   });
-  expect(
-    screen.getByRole("button", { name: "Review automation →" }),
-  ).toBeDisabled();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Choose project folder…" }),
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Choose a folder for the new project.",
   );
+  const folder = screen.getByRole("button", { name: "Choose project folder…" });
+  await waitFor(() => expect(folder).toHaveFocus());
+  fireEvent.click(folder);
   await screen.findByText("/research/discovery");
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
@@ -344,7 +351,7 @@ it("starts prompt-only unsupervised research once with the exact name and defaul
     },
   });
   expect(
-    screen.queryByRole("button", { name: "Develop selected projects" }),
+    screen.queryByRole("button", { name: "Develop selected ideas" }),
   ).not.toBeInTheDocument();
 });
 it("submits the customized setup from the unified automation builder", async () => {
@@ -353,10 +360,12 @@ it("submits the customized setup from the unified automation builder", async () 
     await screen.findByRole("button", { name: "New automation" }),
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Discover research projects" }),
+    screen.getByRole("button", { name: "Discover research ideas" }),
   );
-  const change = (name: string, value: string) =>
+  const change = (name: string, value: string) => {
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    fireEvent.blur(screen.getByLabelText(name));
+  };
   await screen.findByLabelText("Research topics and questions");
   change("Research topics and questions", "Study source transmission");
   await choose(
@@ -364,7 +373,7 @@ it("submits the customized setup from the unified automation builder", async () 
     /Source materials/,
   );
   fireEvent.click(screen.getByRole("radio", { name: /Let Pipeline choose/ }));
-  fireEvent.click(screen.getByText("Sources & tools"));
+  fireEvent.click(screen.getByText("Sources and tools"));
   expect(
     screen.getByLabelText(
       "Search public literature records and available abstracts",
@@ -374,26 +383,26 @@ it("submits the customized setup from the unified automation builder", async () 
   fireEvent.click(
     screen.getByText("Allow code and computation in isolated paper folders"),
   );
-  fireEvent.click(screen.getByText("Research & review"));
-  change("Idea subagents", "4");
+  fireEvent.click(screen.getByText("Research and review"));
+  change("Idea assistants", "4");
   change("Detailed proposal reviewers", "0");
   change("Investigation rounds per paper", "6");
   fireEvent.click(
     screen.getByText("Challenge findings after each research round"),
   );
-  fireEvent.click(screen.getByText("Models & ranking"));
+  fireEvent.click(screen.getByText("Models and ranking"));
   change("Reviewer model", "reviewer-override");
   change("Ranking priorities", "Strength of primary evidence.");
   // Resource limits sit in setup's Limits section.
   expect(screen.getByRole("region", { name: "Limits" })).toContainElement(
     screen.getByLabelText("Minutes per action"),
   );
-  change("Maximum time spent running (hours)", "3");
+  change("Running time (hours)", "3");
   change("Minutes per action", "12");
   expect(screen.getByLabelText("Research topics and questions")).toHaveValue(
     "Study source transmission",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
@@ -424,16 +433,22 @@ it("submits the customized setup from the unified automation builder", async () 
 });
 it("enforces fewer than ten papers and K no larger than N", () => {
   expect(
-    discoveryError({ ...newDiscovery(), prompt: "Research", paperCount: 10 }),
-  ).toContain("1–9");
+    discoveryProblem({ ...newDiscovery(), prompt: "Research", paperCount: 10 }),
+  ).toMatchObject({
+    field: "paperCount",
+    message: expect.stringContaining("1–9"),
+  });
   expect(
-    discoveryError({
+    discoveryProblem({
       ...newDiscovery(),
       prompt: "Research",
       paperCount: 5,
       shortlistCount: 4,
     }),
-  ).toContain("shortlist");
+  ).toMatchObject({
+    field: "paperCount",
+    message: expect.stringContaining("shortlist"),
+  });
 });
 it("retains the operation identity when a Start response is uncertain", async () => {
   mocks.invoke.mockImplementation(async (name: string) => {
@@ -450,7 +465,7 @@ it("retains the operation identity when a Start response is uncertain", async ()
     screen.getByRole("button", { name: "Choose project folder…" }),
   );
   await screen.findByText("/research/discovery");
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
@@ -481,7 +496,7 @@ it("binds supervised selection to the displayed shortlist and prevents over-sele
   expect(third).toBeEnabled();
   fireEvent.click(third);
   fireEvent.click(
-    screen.getByRole("button", { name: "Develop selected projects" }),
+    screen.getByRole("button", { name: "Develop selected ideas" }),
   );
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
   expect(mocks.invoke).toHaveBeenCalledWith(
@@ -503,7 +518,7 @@ it("shows server rejection without losing the research or changing the selected 
   render(<Detail run={run} onUpdated={vi.fn()} onClose={vi.fn()} />);
   await screen.findByRole("checkbox", { name: "1. Project 1" });
   fireEvent.click(
-    screen.getByRole("button", { name: "Develop selected projects" }),
+    screen.getByRole("button", { name: "Develop selected ideas" }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "shortlist changed",
@@ -522,7 +537,7 @@ it("offers Retry on a run that needs attention and labels the state", async () =
     name === "discovery_control" ? { ...attention, state: "running" } : [],
   );
   render(<Detail run={attention} onUpdated={updated} onClose={vi.fn()} />);
-  expect(screen.getByRole("status")).toHaveTextContent("Needs you");
+  expect(statusLine()).toHaveTextContent("Needs you");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
   expect(mocks.invoke).toHaveBeenCalledWith("discovery_control", {
@@ -583,9 +598,7 @@ it("offers no Retry after a run has stopped for review", () => {
       onClose={vi.fn()}
     />,
   );
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Stopped · Needs review",
-  );
+  expect(statusLine()).toHaveTextContent("Stopped · Needs review");
   expect(
     screen.queryByRole("button", { name: "Retry" }),
   ).not.toBeInTheDocument();
@@ -611,7 +624,7 @@ it("keeps blank lines while typing input files and drops them at Start", async (
     fireEvent.change(files, { target: { value } });
     expect(files).toHaveValue(value);
   }
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
@@ -623,30 +636,38 @@ it("keeps blank lines while typing input files and drops them at Start", async (
     ).toEqual(["data/a.csv", "data/b.csv"]),
   );
 });
-it("says why Start is unavailable", () => {
+it("says what setup needs once it is checked, and goes to that field", async () => {
   render(
     <Builder
       onClose={vi.fn()}
       initialMode="unsupervised"
+      initialSessionId="source"
       onStarted={vi.fn()}
     />,
   );
   const start = screen.getByRole("button", {
-    name: "Review automation →",
+    name: "Check setup",
   });
-  expect(start).toBeDisabled();
+  expect(start).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(start);
   expect(start).toHaveAccessibleDescription(
     "Describe the topics or questions to research.",
   );
-  fireEvent.change(screen.getByLabelText("Research topics and questions"), {
-    target: { value: "Study source transmission" },
-  });
-  fireEvent.change(screen.getByLabelText("Shortlisted projects"), {
-    target: { value: "3" },
-  });
-  expect(start).toBeDisabled();
-  expect(start).toHaveAccessibleDescription(
+  const prompt = screen.getByLabelText("Research topics and questions");
+  await waitFor(() => expect(prompt).toHaveFocus());
+  expect(prompt).toBeInvalid();
+  fireEvent.change(prompt, { target: { value: "Study source transmission" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  const shortlist = screen.getByLabelText("Shortlisted ideas");
+  fireEvent.change(shortlist, { target: { value: "3" } });
+  fireEvent.blur(shortlist);
+  fireEvent.click(start);
+  expect(screen.getByRole("alert")).toHaveTextContent(
     "Choose 1–9 papers, no more than the shortlist size.",
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Papers requested")).toHaveFocus(),
   );
 });
 it("opens a paper in a bounded reader and focuses it", async () => {
@@ -756,10 +777,12 @@ it("keeps delivery separate from evidence and accepts only the displayed paper v
   };
   const props = { onUpdated: vi.fn(), onClose: vi.fn() };
   const view = render(<Detail {...props} run={{ ...run, papers: [p] }} />);
-  expect(screen.getByText("Draft delivered.")).toBeInTheDocument();
   expect(
-    screen.getByText("Evidence requirements unresolved"),
+    screen.getByText(
+      "Assessed with open claims · 1 investigation round · 1 version · Not reviewed yet · Delivered",
+    ),
   ).toBeInTheDocument();
+  expect(screen.getByText("Evidence incomplete")).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Accept this assessment" }),
   ).toBeNull();
@@ -818,7 +841,6 @@ it("saves no discovery draft until the form is edited and ignores an untouched e
   expect(JSON.parse(localStorage.getItem(key)!).definition.prompt).toBe(
     "Manuscript transmission",
   );
-  expect(screen.getByText("Draft saved on this device.")).toBeVisible();
   expect(dirty).not.toHaveBeenCalledWith(true);
 });
 
@@ -832,9 +854,9 @@ it("asks before Stop and stops only when confirmed", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
   await waitFor(() =>
     expect(mocks.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("can't be resumed"),
+      expect.stringContaining("can’t be resumed"),
       expect.objectContaining({
-        title: "Stop this discovery?",
+        title: "Stop “Research historical manuscript transmission”?",
         confirmLabel: "Stop automation",
       }),
     ),
@@ -852,7 +874,7 @@ it("asks before Stop and stops only when confirmed", async () => {
   );
 });
 
-it("says why a discovery's conversation couldn't open", async () => {
+it("says why a discovery’s conversation couldn’t open", async () => {
   render(
     <Detail
       run={run}
@@ -875,16 +897,16 @@ it("says why a discovery's conversation couldn't open", async () => {
 it("puts a focused shortlist jump before usage and pauses the deadline only while choosing", async () => {
   const props = { onUpdated: vi.fn(), onClose: vi.fn() };
   const view = render(<Detail run={run} {...props} />);
-  const jump = screen.getByRole("button", { name: "Review shortlist" });
+  const jump = screen.getByRole("button", { name: "Choose from shortlist" });
   expect(jump.parentElement).toHaveTextContent(
     "3 shortlisted · Deadline paused",
   );
-  expect(jump.compareDocumentPosition(screen.getByText("Recorded usage"))).toBe(
+  expect(jump.compareDocumentPosition(screen.getByText("Usage"))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   fireEvent.click(jump);
   const heading = screen.getByRole("heading", {
-    name: "Choose projects to develop",
+    name: "Choose ideas to develop",
   });
   expect(heading).toHaveFocus();
   const first = await screen.findByRole("checkbox", { name: "1. Project 1" });
@@ -894,7 +916,9 @@ it("puts a focused shortlist jump before usage and pauses the deadline only whil
   expect(heading).toHaveFocus();
   expect(first).not.toBeChecked();
   view.rerender(<Detail run={{ ...run, state: "running" }} {...props} />);
-  expect(screen.queryByRole("button", { name: "Review shortlist" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Choose from shortlist" }),
+  ).toBeNull();
   expect(screen.queryByText(/Deadline paused/)).toBeNull();
 });
 
@@ -913,16 +937,14 @@ it("blocks stale shortlist selection during a failed refresh and retries the new
   };
   view.rerender(<Detail run={fresh} {...props} />);
   const submit = screen.getByRole("button", {
-    name: "Develop selected projects",
+    name: "Develop selected ideas",
   });
   expect(submit).toBeDisabled();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Shortlist unavailable",
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Retry loading proposals" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(
     await screen.findByRole("checkbox", { name: "3. Project 3" }),
   ).toBeChecked();

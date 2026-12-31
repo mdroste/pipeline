@@ -1,8 +1,8 @@
 //! Chooses how a file or folder is read, from its kind and the chosen method.
 use super::{
-    ext_eq, extract_docx, extract_latex, extract_llm, extract_paddle_full, extract_pdf_native,
-    extract_pptx, extraction_log, find_docx_in_dir, find_pdf_in_dir, select_main_tex, staged,
-    ExtractionResult, LLM_EXTRACTION_CONCURRENCY,
+    decode_legacy_text, ext_eq, extract_docx, extract_latex, extract_llm, extract_paddle_full,
+    extract_pdf_native, extract_pptx, extraction_log, find_docx_in_dir, find_pdf_in_dir,
+    select_main_tex, staged, ExtractionResult, LLM_EXTRACTION_CONCURRENCY,
 };
 use std::path::{Path, PathBuf};
 
@@ -113,7 +113,7 @@ pub async fn extract(
                 .await
                 .map_err(|_| {
                     format!(
-                        "LLM PDF extraction exceeded the {} second document budget",
+                        "PDF reading with your model exceeded its {} second time limit",
                         settings.pdf_extraction_timeout_secs
                     )
                 })?;
@@ -219,6 +219,7 @@ pub async fn extract(
 
 /// Plain text documents and standalone code or data files share the same
 /// size and encoding checks. The caller selects the accepted extensions.
+/// Older scripts are often not UTF-8, and are read as LaTeX sources are.
 pub(crate) fn read_text_document(path: &Path) -> Result<ExtractionResult, String> {
     use std::io::Read as _;
     let file = crate::safety::open_regular_file(path)?;
@@ -226,11 +227,28 @@ pub(crate) fn read_text_document(path: &Path) -> Result<ExtractionResult, String
     file.take(crate::safety::MAX_RUNTIME_CONTEXT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("Cannot read document: {e}"))?;
-    if bytes.len() > crate::safety::MAX_RUNTIME_CONTEXT_BYTES {
-        return Err("Text document exceeds the 8 MiB extraction limit".into());
-    }
+    let within_limit = |length: usize| {
+        if length > crate::safety::MAX_RUNTIME_CONTEXT_BYTES {
+            return Err("Text document exceeds the 8 MiB extraction limit".to_string());
+        }
+        Ok(())
+    };
+    within_limit(bytes.len())?;
     let hash = crate::sha256::short(&bytes);
-    let text = String::from_utf8(bytes).map_err(|e| format!("Text document must be UTF-8: {e}"))?;
+    let (text, quality_notes) = match String::from_utf8(bytes) {
+        Ok(text) => (text, Vec::new()),
+        // An 8-bit text file holds no NUL: this is UTF-16 or binary data.
+        Err(error) if error.as_bytes().contains(&0) => {
+            return Err(
+                "Text document is not in an encoding Pipeline can read. Save it as UTF-8.".into(),
+            );
+        }
+        Err(error) => {
+            let (text, note) = decode_legacy_text(error.as_bytes(), path);
+            (text, vec![note])
+        }
+    };
+    within_limit(text.len())?;
     if text.trim().is_empty() || text.contains('\0') {
         return Err("Text document is empty or contains binary NUL bytes".into());
     }
@@ -239,6 +257,34 @@ pub(crate) fn read_text_document(path: &Path) -> Result<ExtractionResult, String
         method: "text".into(),
         source_path: path.to_string_lossy().into_owned(),
         paper_hash: hash,
-        quality_notes: vec![],
+        quality_notes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_script_in_a_legacy_encoding_is_read_with_a_note_and_utf16_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("clean.do");
+        fs::write(&script, b"label var x \"R\xE9gion \x96 Qu\xE9bec\"\n").unwrap();
+        let read = read_text_document(&script).unwrap();
+        assert!(read.text.contains("Région – Québec"), "{}", read.text);
+        assert_eq!(
+            read.quality_notes,
+            ["clean.do is not UTF-8, so it was read as Windows-1252. Check accented characters and symbols against the source."]
+        );
+        fs::write(&script, "label var x \"Région\"\n").unwrap();
+        assert!(read_text_document(&script)
+            .unwrap()
+            .quality_notes
+            .is_empty());
+
+        fs::write(&script, b"\xFF\xFEl\0a\0b\0").unwrap();
+        let error = read_text_document(&script).unwrap_err();
+        assert!(error.contains("Save it as UTF-8"), "{error}");
+    }
 }

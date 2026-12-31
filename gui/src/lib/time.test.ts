@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateLabel, dateTimeLabel, relativeTime } from "./time";
+import { dateLabel, dateTimeLabel, relativeTime, timeLabel } from "./time";
 
 // Local wall times, so the expectations hold in every time zone. Newer ICU
 // puts a narrow no-break space before "PM"; compare with ordinary spaces.
@@ -46,7 +46,7 @@ describe("relativeTime", () => {
   });
 });
 
-describe("dateLabel and dateTimeLabel", () => {
+describe("dateLabel, dateTimeLabel and timeLabel", () => {
   it("spell out the day and the moment in en-US", () => {
     const moment = at(12, 16, 15, 4);
     expect(dateLabel(moment, "en-US")).toBe("Dec 16, 2026");
@@ -56,11 +56,13 @@ describe("dateLabel and dateTimeLabel", () => {
     expect(plain(dateTimeLabel(moment.toISOString(), "en-US"))).toBe(
       "Dec 16, 2026, 3:04 PM",
     );
+    expect(plain(timeLabel(moment, "en-US"))).toBe("3:04 PM");
   });
 
   it("return nothing for a missing or invalid value", () => {
     expect(dateLabel("garbage")).toBe("");
     expect(dateTimeLabel(undefined)).toBe("");
+    expect(timeLabel("garbage")).toBe("");
     expect(dateTimeLabel(new Date(Number.NaN))).toBe("");
   });
 });

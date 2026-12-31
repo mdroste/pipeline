@@ -1,9 +1,9 @@
 // Why a response did not finish, saved with its turn so it stays in the
 // transcript, and the way forward: Retry for the newest one, a shortcut for a
-// known cause, and Copy details. Retry sends the prompt again only when
+// known cause, and Copy error details. Retry sends the prompt again only when
 // clicked; nothing here retries on its own.
 import Button from "../../ui/Button";
-import { Icon } from "../../ui/icons";
+import Notice from "../../ui/Notice";
 import { openChatgptUsage } from "../../lib/chatgptNotes";
 import { copyText } from "../../lib/clipboard";
 import { router } from "../../lib/router";
@@ -33,49 +33,54 @@ export default function TurnFailureRow({
   return (
     <div
       role="group"
-      aria-label="Response failed"
-      className="workspace-turn-failure"
+      aria-label="Answer failed"
       onContextMenu={onMenu?.({ kind: "failure", text })}
     >
-      <Icon name="warning" className="workspace-turn-failure-icon h-4 w-4" />
-      <div className="min-w-0 flex-1">
-        <p>{text}</p>
-        <div className="workspace-turn-failure-actions">
-          {onRetry && (
-            <Button size="sm" onClick={onRetry}>
-              Retry
-            </Button>
-          )}
-          {cause === "signedOut" && (
+      <Notice
+        tone="error"
+        action={
+          <>
+            {onRetry && (
+              <Button size="sm" onClick={onRetry}>
+                Retry
+              </Button>
+            )}
+            {cause === "signedOut" && (
+              <Button
+                size="sm"
+                onClick={() =>
+                  void router.navigate({
+                    page: "settings",
+                    section: "providers",
+                  })
+                }
+              >
+                Open model settings
+              </Button>
+            )}
+            {cause === "usageLimit" && text.includes("ChatGPT") && (
+              <Button size="sm" onClick={openChatgptUsage}>
+                Manage usage
+              </Button>
+            )}
+            {cause === "usageLimit" && (
+              <Button size="sm" onClick={openModelChoice}>
+                Change model
+              </Button>
+            )}
             <Button
               size="sm"
-              onClick={() =>
-                void router.navigate({ page: "settings", section: "providers" })
-              }
+              variant="quiet"
+              onClick={() => void copyText(text, "error details")}
             >
-              Open model settings
+              Copy error details
             </Button>
-          )}
-          {cause === "usageLimit" && text.includes("ChatGPT") && (
-            <Button size="sm" onClick={openChatgptUsage}>
-              Manage usage
-            </Button>
-          )}
-          {cause === "usageLimit" && (
-            <Button size="sm" onClick={openModelChoice}>
-              Change model
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="quiet"
-            onClick={() => void copyText(text, "error details")}
-          >
-            Copy details
-          </Button>
-        </div>
+          </>
+        }
+      >
+        <p>{text}</p>
         {cause === "unknown" && <ReportIssueLink />}
-      </div>
+      </Notice>
     </div>
   );
 }

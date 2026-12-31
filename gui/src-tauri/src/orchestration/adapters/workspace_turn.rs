@@ -144,7 +144,8 @@ async fn idea_team_turn(
         count,
         stop.clone(),
     )
-    .await?;
+    .await
+    .map_err(|error| crate::agent_runtime::claude::readable(&error))?;
     atomic_json(&journal.team_result(), &result)?;
     atomic_json(&journal.result(), &result)?;
     Ok(Done::Journaled(result))
@@ -175,7 +176,7 @@ async fn read_outcome(session: &str, submission: &str) -> Result<Option<Value>> 
 /// roles decline such requests themselves, so this names the plain controls.
 fn unanswered_request(question: &str) -> String {
     format!(
-        "The assistant asked for a decision during this step, and the turn was stopped: {question}. That request can no longer be answered. To run the step again, choose Retry unfinished actions. To give your answer first, reply in the conversation, then choose Use current conversation context and Retry unfinished actions."
+        "The assistant asked for a decision during this step, and the turn was stopped: {question}. That request can no longer be answered. To run the step again, choose Retry unfinished steps. To give your answer first, reply in the conversation, then choose Use the conversation as it is now and Retry unfinished steps."
     )
 }
 
@@ -239,8 +240,8 @@ mod tests {
         ))
         .unwrap();
         for label in [
-            "Retry unfinished actions",
-            "Use current conversation context",
+            "Retry unfinished steps",
+            "Use the conversation as it is now",
         ] {
             assert!(message.contains(label), "{message}");
             assert!(controls.contains(label), "{label}");

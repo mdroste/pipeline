@@ -2,6 +2,7 @@
 //! It runs no tools and keeps nothing: `workbench/api/` answers conversations
 //! with it, and `pipeline/api_*.rs` runs Review steps.
 pub(crate) mod context_budget;
+mod failures;
 pub(crate) mod hosted_search;
 pub(crate) mod ollama;
 pub mod records;

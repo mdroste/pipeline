@@ -17,8 +17,8 @@ const current = {
 
 describe("apparent refusals", () => {
   it.each([
-    "# Response\n\nI'm unable to provide the requested report.",
-    "I'm sorry, but I can't help with that.",
+    "# Response\n\nI’m unable to provide the requested report.",
+    "I’m sorry, but I can’t help with that.",
     "**I cannot complete this review.**",
     "Unfortunately, I cannot complete the review of this paper.",
   ])("flags a historical report that opens with a refusal: %s", (text) => {
@@ -38,7 +38,7 @@ describe("apparent refusals", () => {
     expect(
       canonicalReportProblem(
         current,
-        "I'm unable to provide the requested report.",
+        "I’m unable to provide the requested report.",
       ),
     ).toBe("apparent-refusal");
   });
@@ -47,7 +47,7 @@ describe("apparent refusals", () => {
     expect(
       canonicalReportProblem(
         null,
-        "I'm unable to provide the requested report.",
+        "I’m unable to provide the requested report.",
       ),
     ).toBe("apparent-refusal");
   });

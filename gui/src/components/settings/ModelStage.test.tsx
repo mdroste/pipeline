@@ -54,7 +54,7 @@ it("names the model an unset choice runs and who picks it", () => {
 
   expect(
     screen.getByText(
-      "Claude · Opus 5.5 (Claude Code's choice) · Claude Code default thinking",
+      "Claude · Opus 5.5 (Claude Code’s choice) · Claude Code default thinking",
     ),
   ).toBeInTheDocument();
 });

@@ -257,15 +257,16 @@ export function followRenames(workspaceId: string, files: ChangedFile[]) {
   const after = found.length
     ? new Set([...before, ...found.map((file) => file.path)])
     : before;
-  const next = Object.fromEntries(
+  // A map, because a file can have any name, `__proto__` included.
+  const next = new Map(
     Object.entries(seen).filter(
       ([path]) => after.has(path) && !from.includes(path),
     ),
   );
   for (const file of files)
     if (after.has(file.path) && file.status !== "deleted")
-      next[file.path] = file.isDirectory ? null : (file.size ?? null);
-  const saved = JSON.stringify(next);
+      next.set(file.path, file.isDirectory ? null : (file.size ?? null));
+  const saved = JSON.stringify(Object.fromEntries(next));
   try {
     if (saved === "{}" || saved.length > MAX_STORED)
       localStorage.removeItem(sizesKey(workspaceId));

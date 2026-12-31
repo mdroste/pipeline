@@ -3,7 +3,7 @@ import { workflowProfileClient } from "../lib/workflowProfileClient";
 import { workflowSchemaClient } from "../lib/workflowSchemaClient";
 import type { PipelineConfig, ProfileSummary } from "../lib/workflowTypes";
 import { router } from "../lib/router";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../lib/workbenchError";
 import {
   cloneGalleryConfig,
   WORKFLOW_GALLERY,
@@ -11,10 +11,11 @@ import {
 } from "../lib/workflowGallery";
 import PageHeader from "../ui/PageHeader";
 import Button from "../ui/Button";
+import Card from "../ui/Card";
 import Notice from "../ui/Notice";
 import { MenuItem } from "../ui/Menu";
+import SegmentedControl from "../ui/SegmentedControl";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
-import ReportIssueLink from "./ReportIssueLink";
 import { uniqueProfileName } from "../lib/profileNames";
 import { requestDesign } from "./pipeline-editor/designRequest";
 
@@ -91,7 +92,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
           .remove({ id: created.id })
           .catch(() => undefined);
       }
-      setError(`Couldn't add the workflow. ${workbenchErrorMessage(caught)}`);
+      setError(couldnt("add the workflow", caught));
     } finally {
       setInstalling(null);
     }
@@ -105,72 +106,54 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
       onInstalled(config);
       await router.navigate({ page: "main" });
     } catch (caught) {
-      setError(
-        `Couldn't use the workflow for a new review. ${workbenchErrorMessage(caught)}`,
-      );
+      setError(couldnt("use the workflow for a new review", caught));
     } finally {
       setUsing(false);
     }
   };
 
   return (
-    <div className="ui-page ui-page--index">
+    <div className="ui-page">
       <PageHeader title="Workflow gallery" variant="compact" />
 
       {error && (
         <Notice tone="error" role="alert" className="mb-6">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       <span role="status" className="sr-only">
         {announcement}
       </span>
       <div className="ui-page-toolbar">
-        <div className="ui-page-tabs" aria-label="Workflow categories">
-          {categories.map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={category === value}
-              onClick={() => setCategory(value)}
-            >
-              {value}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Workflow categories"
+          value={category}
+          options={categories.map((value) => ({ value, label: value }))}
+          onChange={setCategory}
+        />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         {visible.map((item) => {
           const installed = copies[item.id];
           return (
-            <article
+            <Card
               key={item.id}
+              title={item.name}
               // Guided setup links focus a template card by this id.
               id={`gallery-${item.id}`}
               tabIndex={-1}
-              aria-labelledby={`gallery-${item.id}-name`}
               onContextMenu={menu.onContextMenu(item)}
               onKeyDown={(event) => menu.onMenuKey(item, event)}
-              className="ui-page-card flex flex-col"
+              className="flex flex-col"
             >
-              <p className="text-ui-meta text-ink-muted">{item.category}</p>
-              <h2
-                id={`gallery-${item.id}-name`}
-                className="mt-1 text-ui-title font-semibold"
-              >
-                {item.name}
-              </h2>
-              <p className="mt-2 text-ui-label">{item.outcome}</p>
+              <p className="text-ui-label">{item.outcome}</p>
               <p className="mt-2 text-ui-label text-ink-muted">
-                <span className="font-medium text-ink">Inputs · </span>
-                {item.inputs}
+                {item.description}
               </p>
-              <details className="mt-3 text-ui-label text-ink-muted">
-                <summary className="cursor-pointer">Example</summary>
-                <p className="mt-2">{item.description}</p>
-              </details>
+              <p className="mt-2 text-ui-label text-ink-muted">
+                Needs: {item.inputs}
+              </p>
               <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-4">
                 {installed ? (
                   <>
@@ -203,7 +186,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
                   </Button>
                 )}
               </div>
-            </article>
+            </Card>
           );
         })}
       </div>

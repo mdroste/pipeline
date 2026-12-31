@@ -175,7 +175,7 @@ it("stops only the conversation on screen and leaves the other responding", asyn
     status: "interrupted",
   });
   await waitFor(() => expect(result.current.conversation.active).toBeNull());
-  expect(result.current.conversation.notice).toBe("Response stopped.");
+  expect(result.current.conversation.notice).toBe("Answer stopped.");
   expect([...result.current.activity.runningSessions]).toEqual(["A"]);
 
   // A's answer still reaches A when the researcher goes back to it.
@@ -185,7 +185,7 @@ it("stops only the conversation on screen and leaves the other responding", asyn
     threadId: "thread-A",
     turnId: "turn-A",
     itemId: "agent-A",
-    delta: "A's answer",
+    delta: "A’s answer",
   });
   await act(async () => await result.current.navigation.selectSession("A"));
   await waitFor(() =>
@@ -194,7 +194,7 @@ it("stops only the conversation on screen and leaves the other responding", asyn
       turnId: "turn-A",
     }),
   );
-  expect(result.current.conversation.streamStore.get()).toBe("A's answer");
+  expect(result.current.conversation.streamStore.get()).toBe("A’s answer");
   unmount();
 });
 
@@ -214,7 +214,7 @@ it("ends only the response whose connection closed", async () => {
   await act(async () => await result.current.navigation.selectSession("A"));
   await waitFor(() =>
     expect(result.current.conversation.error).toBe(
-      "The connection to the assistant closed before the response finished.",
+      "The connection to the assistant closed before the answer finished.",
     ),
   );
   unmount();

@@ -1,5 +1,5 @@
 // The one notes list. The Notes page shows it in full; the Overview's project
-// context shows it compact, with condensed rows and the brief first. Both
+// context shows it compact, with condensed rows and its own notes first. Both
 // have the same search, filters, actions and state words (noteStateLabel), and
 // both read and write the same project notes. A note the researcher adds is
 // Saved at once; the assistant's proposals stay Suggested until accepted.
@@ -15,10 +15,13 @@ import {
 } from "../../ui/ContextMenu";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
+import Fold from "../../ui/Fold";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import TextField from "../../ui/TextField";
 import { keepsNativeMenu } from "../../lib/nativeContextMenu";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
+import { useUnsavedText } from "../../lib/unsavedText";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import useRouteSnapshot from "../../hooks/useRouteSnapshot";
@@ -27,7 +30,6 @@ import NoteMenuItems, { type NoteMenuActions } from "./NoteMenuItems";
 import {
   NOTE_KINDS,
   muted,
-  formatDate,
   noteKindLabel,
   noteStateLabel,
   op,
@@ -40,7 +42,7 @@ const FILTERS = [
   { value: "all", label: "All" },
   { value: "retired", label: "No longer current" },
 ];
-const BRIEF_FILTER = { value: "brief", label: "In brief" };
+const BRIEF_FILTER = { value: "brief", label: "In context" };
 
 type NoteTarget = NoteMenuActions & { id: string };
 
@@ -60,7 +62,8 @@ function NoteCard({
   menu: ContextMenuController<NoteTarget>;
   grouped: boolean;
 }) {
-  const { researchClient, projectClient } = useProjectEnvironment();
+  const { researchClient, projectClient, embeddedDialogs } =
+    useProjectEnvironment();
   const { data, run, saveSettings } = api;
   const brief = data.settings.body.briefNoteIds;
   const excluded = data.settings.body.excludedNoteIds;
@@ -85,6 +88,8 @@ function NoteCard({
   const [basis, setBasis] = useState(note.body);
   const [changed, setChanged] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The sample project's notes are not the researcher's work.
+  useUnsavedText("note", !embeddedDialogs && editing && body !== basis);
   const saveBody = async () => {
     if (saving || !body.trim()) return;
     if (note.body !== basis) {
@@ -195,7 +200,7 @@ function NoteCard({
         {hidden && (
           <span className="font-medium text-ink">· Hidden from assistant</span>
         )}
-        {inBrief && <span>· In project brief</span>}
+        {inBrief && <span>· In project context</span>}
         {condensed ? (
           <Button
             className="ml-auto"
@@ -207,7 +212,9 @@ function NoteCard({
             {expanded ? "Close note" : "Open note"}
           </Button>
         ) : (
-          <span className="ml-auto">{formatDate(note.updatedAt)}</span>
+          <span className="ml-auto" title={dateTimeLabel(note.updatedAt)}>
+            {relativeTime(note.updatedAt)}
+          </span>
         )}
       </div>
       {note.importedStatus && (
@@ -307,17 +314,16 @@ function NoteCard({
             </div>
           </div>
           {earlier.length > 0 && (
-            <details className={`mt-2 ${muted}`}>
-              <summary className="cursor-pointer">Earlier wording</summary>
+            <Fold variant="quiet" title="Earlier wording" className="mt-2">
               {earlier.map((item, index) => (
-                <div key={index} className="mt-2">
-                  <p>{formatDate(item.createdAt)}</p>
+                <div key={index} className={muted}>
+                  <p>{dateTimeLabel(item.createdAt)}</p>
                   <p className="whitespace-pre-wrap text-ink">
                     {item.details.previous!.body}
                   </p>
                 </div>
               ))}
-            </details>
+            </Fold>
           )}
         </div>
       )}
@@ -342,7 +348,7 @@ function RetainedNote({
 }
 
 type NotesListProps = SurfaceApi & {
-  /** The Overview's project context: condensed cards, the brief first. */
+  /** The Overview's project context: condensed cards, its own notes first. */
   compact?: boolean;
   /** The document a new note belongs to, if any. */
   paperId?: string | null;
@@ -375,11 +381,16 @@ export function NotesPage(
 }
 
 export default function NotesList(props: NotesListProps) {
-  const { researchClient } = useProjectEnvironment();
+  const { researchClient, embeddedDialogs } = useProjectEnvironment();
   const { data, workspaceId, run, compact = false } = props;
   const [noteBody, setNoteBody] = useState("");
   const [noteKind, setNoteKind] = useState<ResearchNote["kind"]>("question");
   const [composing, setComposing] = useState(false);
+  // Closing the form, as Cancel does, puts the note aside.
+  useUnsavedText(
+    "new note",
+    !embeddedDialogs && composing && noteBody.trim() !== "",
+  );
   // Overview's Add → Note opens the Notes page's form with the cursor in it.
   const addButton = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -537,18 +548,14 @@ export default function NotesList(props: NotesListProps) {
         </div>
       </form>
       {!data.notes.length && (
-        <EmptyState
-          compact={compact}
-          title="No notes yet."
-          description="Notes record questions, assumptions, and decisions the assistant can use in this project."
-        />
+        <EmptyState compact={compact} title="No notes yet." />
       )}
       {data.notes.length > 0 && !visibleNotes.length && (
         <EmptyState
           compact
           title={
             filter === "brief" && !query.trim()
-              ? "Pin saved notes to compose your brief."
+              ? "No notes in the project context yet."
               : "No matches."
           }
         />

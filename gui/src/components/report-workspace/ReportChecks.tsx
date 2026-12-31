@@ -1,13 +1,23 @@
 /** The Details tab's Checks: what extraction recovered, how much of the text
- * planning read, how the steps finished, how quotations checked out, and
- * what still needs a person. Manual review shows even without a ledger. */
+ * planning read, how the steps finished, how quotes checked out, and what
+ * still needs a person. Manual review shows even without a ledger. */
 import type {
   ReportQuality,
   ValidationDisposition,
 } from "../../lib/reviewTypes";
 import { editLimitations } from "../../lib/reportPresentation";
-import { DetailHeading, FactRow } from "./DetailParts";
+import { Fact, Facts } from "../../ui/Facts";
+import { DetailHeading } from "./DetailParts";
 import { plural } from "../../lib/format";
+import { QUOTE_CHECK_LABELS } from "./quoteStatus";
+
+/** The check results as they read inside a line. */
+const QUOTES = {
+  found: QUOTE_CHECK_LABELS.found.toLowerCase(),
+  partial: QUOTE_CHECK_LABELS.partial.toLowerCase(),
+  not_found: QUOTE_CHECK_LABELS.not_found.toLowerCase(),
+  not_checkable: QUOTE_CHECK_LABELS.not_checkable.toLowerCase(),
+};
 
 function Notes({ items }: { items: string[] }) {
   return (
@@ -45,9 +55,9 @@ export default function ReportChecks({
   return (
     <section aria-labelledby="report-checks-heading" className="min-w-0">
       <DetailHeading id="report-checks-heading">Checks</DetailHeading>
-      <dl>
+      <Facts>
         {quality && (
-          <FactRow label="Document">
+          <Fact label="Document">
             {[
               plural(quality.recovered_pages ?? 0, "page"),
               plural(quality.recovered_blocks ?? 0, "text block"),
@@ -57,47 +67,43 @@ export default function ReportChecks({
                 "figures and images",
               ),
             ].join(" · ")}
-          </FactRow>
+          </Fact>
         )}
         {offered > 0 && (
-          <FactRow label="Planning">
+          <Fact label="Planning">
             {omitted ? `Read ${share}% of the text` : "Read the full text"}
-            <span className="text-ink-muted">
-              {" "}
-              · {included.toLocaleString()} of {offered.toLocaleString()} bytes
-            </span>
-          </FactRow>
+          </Fact>
         )}
         {quality && (
           <>
-            <FactRow label="Steps">
+            <Fact label="Steps">
               {quality.completed_steps?.length ?? 0} completed
               <span className="text-ink-muted">
                 {" "}
                 · {quality.failed_steps?.length ?? 0} failed ·{" "}
                 {quality.skipped_steps?.length ?? 0} skipped
               </span>
-            </FactRow>
+            </Fact>
             {!edits && (
-              <FactRow label="Quotations">
-                {quality.verified_evidence ?? 0} verified
+              <Fact label="Quotes">
+                {quality.verified_evidence ?? 0} {QUOTES.found}
                 <span className="text-ink-muted">
                   {" "}
-                  · {quality.partially_verified_evidence ?? 0} partial ·{" "}
-                  {quality.unverified_evidence ?? 0} unverified ·{" "}
-                  {quality.not_checkable_evidence ?? 0} not checkable
+                  · {quality.partially_verified_evidence ?? 0} {QUOTES.partial}{" "}
+                  · {quality.unverified_evidence ?? 0} {QUOTES.not_found} ·{" "}
+                  {quality.not_checkable_evidence ?? 0} {QUOTES.not_checkable}
                 </span>
-              </FactRow>
+              </Fact>
             )}
           </>
         )}
         {manualChecks.length > 0 && (
-          <FactRow label="Manual review">
+          <Fact label="Manual review">
             <Notes items={manualChecks.map((decision) => decision.reason)} />
-          </FactRow>
+          </Fact>
         )}
         {quality && (
-          <FactRow label="Limitations">
+          <Fact label="Limitations">
             {limitations.length ? (
               <Notes items={limitations} />
             ) : (
@@ -105,9 +111,9 @@ export default function ReportChecks({
                 None reported by the automatic checks
               </span>
             )}
-          </FactRow>
+          </Fact>
         )}
-      </dl>
+      </Facts>
     </section>
   );
 }

@@ -10,7 +10,10 @@ import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import Button from "../../../ui/Button";
 import TextField from "../../../ui/TextField";
 import OverviewDialog from "../OverviewDialog";
-import "./ProjectTools.css";
+
+/** "today", or the day's name and date, inside a sentence. */
+const named = (label: string) =>
+  label === "Today" || label === "Yesterday" ? label.toLowerCase() : label;
 
 export default function SessionNoteDialog({
   workspaceId,
@@ -55,27 +58,15 @@ export default function SessionNoteDialog({
   };
   return (
     <OverviewDialog
-      title={`Session note for ${day?.label ?? ""}`}
+      title={`Write a session note for ${named(day?.label ?? "")}`}
+      description="Drafted from the day’s journal, and saved to Notes as a handoff note."
       open={day !== null}
       onClose={onClose}
       error={error}
       onDismissError={() => setError(null)}
       busy={busy}
-    >
-      <div className="session-note">
-        <p>
-          Drafted from this day’s journal. Edit it, add what comes next, and
-          save it to Notes as a handoff note for the next session.
-        </p>
-        <TextField
-          multiline
-          label="Session note"
-          hideLabel
-          rows={10}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <div className="flex justify-end gap-2">
+      footer={
+        <>
           <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="primary"
@@ -84,8 +75,17 @@ export default function SessionNoteDialog({
           >
             Save to Notes
           </Button>
-        </div>
-      </div>
+        </>
+      }
+    >
+      <TextField
+        multiline
+        label="Session note"
+        hideLabel
+        rows={12}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
     </OverviewDialog>
   );
 }

@@ -20,10 +20,7 @@ export default function ConversationHeader({
   files,
   menuRef,
   onPanel,
-  exporting,
-  onExport,
-  archived,
-  onArchive,
+  conversationItems,
   tabs,
 }: {
   title: string;
@@ -41,11 +38,8 @@ export default function ConversationHeader({
   };
   menuRef: RefObject<HTMLButtonElement | null>;
   onPanel: (panel: ConversationPanel) => void;
-  exporting: boolean;
-  onExport: () => void;
-  /** Whether the open conversation is archived; null with none open. */
-  archived: boolean | null;
-  onArchive: () => void;
+  /** The open conversation's own actions, listed after its panes. */
+  conversationItems: ReactNode;
   tabs: ReactNode;
 }) {
   return (
@@ -73,7 +67,7 @@ export default function ConversationHeader({
           disabled={disabled}
           onClick={onNewConversation}
         >
-          <Icon name="plus" className="h-3.5 w-3.5" />
+          <Icon name="plus" />
           <span>New</span>
         </Button>
       )}
@@ -94,24 +88,15 @@ export default function ConversationHeader({
         disabled={!hasConversation || disabled}
       >
         <MenuItem onSelect={() => onPanel("settings")}>
-          Assistant settings…
+          Assistant settings
         </MenuItem>
         <MenuItem onSelect={() => onPanel("outline")}>Outline</MenuItem>
         <MenuItem onSelect={() => onPanel("context")}>
           What the assistant sees
         </MenuItem>
-        <MenuItem onSelect={() => onPanel("activity")}>
-          Activity and queued messages
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem disabled={exporting} onSelect={onExport}>
-          {exporting ? "Exporting…" : "Export conversation"}
-        </MenuItem>
-        {archived !== null && (
-          <MenuItem onSelect={onArchive}>
-            {archived ? "Restore conversation" : "Archive conversation"}
-          </MenuItem>
-        )}
+        <MenuItem onSelect={() => onPanel("activity")}>Queue history</MenuItem>
+        {conversationItems && <MenuSeparator />}
+        {conversationItems}
       </WorkspaceMenu>
       {tabs}
     </header>

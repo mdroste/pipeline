@@ -242,7 +242,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
         reportProblem(
           conversation,
           sessionId,
-          `${what} received, but Pipeline couldn’t finish recording it. The reply will still appear here, so don’t send it again.${typeof detail === "string" && detail.trim() ? ` ${detail.trim()}` : ""}`,
+          `${what} received, but Pipeline couldn’t finish recording it. The answer will still appear here, so don’t send it again.${typeof detail === "string" && detail.trim() ? ` ${detail.trim()}` : ""}`,
         );
         const turn = await refreshActiveTurn().then((turns) =>
           turns ? turnIn(turns, sessionId) : undefined,

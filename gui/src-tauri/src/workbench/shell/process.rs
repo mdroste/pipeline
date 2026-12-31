@@ -164,7 +164,16 @@ fn execute(request: ContainerRequest, cancelled: Arc<Control>) -> Result<Value, 
             }),
         },
     )
-    .map_err(|e| format!("The command sandbox could not start: {e}"))?;
+    .map_err(|e| {
+        #[cfg(target_os = "linux")]
+        {
+            super::trial::not_started(&e.to_string())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            format!("The command sandbox could not start: {e}")
+        }
+    })?;
     let mut child = Child {
         process,
         #[cfg(target_os = "macos")]
@@ -210,9 +219,16 @@ fn execute(request: ContainerRequest, cancelled: Arc<Control>) -> Result<Value, 
             // The child cannot parse or execute the user's command until this
             // owner can synchronously stop it. Cancellation during SDK startup
             // leaves the gate closed, even if spawning finishes much later.
-            std::io::Write::write_all(&mut stdin, b"pipeline-command-start\n")
-                .map_err(|e| e.to_string())?;
-            std::io::Write::flush(&mut stdin).map_err(|e| e.to_string())?;
+            let started = std::io::Write::write_all(&mut stdin, b"pipeline-command-start\n")
+                .and_then(|()| std::io::Write::flush(&mut stdin));
+            // Bubblewrap has already gone when the system refuses it. What it
+            // said is read below, and `settle` makes that the answer.
+            #[cfg(target_os = "linux")]
+            let started = started.or_else(|error| match error.kind() {
+                std::io::ErrorKind::BrokenPipe => Ok(()),
+                _ => Err(error),
+            });
+            started.map_err(|e| e.to_string())?;
         }
     }
     drop(stdin);
@@ -302,7 +318,7 @@ fn execute(request: ContainerRequest, cancelled: Arc<Control>) -> Result<Value, 
     #[cfg(target_os = "linux")]
     {
         let finished = view.finish();
-        result.and_then(|value| finished.map(|()| value))
+        super::trial::settle(result, view.opened(), finished)
     }
     #[cfg(windows)]
     {

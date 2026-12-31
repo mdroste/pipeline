@@ -24,15 +24,19 @@ it("zooms from fit and reports when an image cannot be decoded", () => {
   Object.defineProperty(image, "naturalHeight", { value: 600 });
   fireEvent.load(image);
   expect(screen.getByText(/800 × 600 · 2 KB/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Actual size" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Zoom: Fit/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Actual size" }));
   expect(image).toHaveStyle({ width: "800px" });
   fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
   expect(image).toHaveStyle({ width: "1000px" });
-  fireEvent.click(screen.getByRole("button", { name: "Rotate" }));
+  expect(screen.getByRole("button", { name: "Zoom: 125%" })).toBeVisible();
+  // Outside Files the image has its own ⋯ menu.
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rotate clockwise" }));
   expect(image).toHaveStyle({ transform: "rotate(90deg)" });
   fireEvent.error(image);
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Couldn't show this image",
+    "Couldn’t show this image",
   );
 });
 
@@ -125,7 +129,7 @@ it.each([
   fireEvent.change(screen.getByRole("textbox", { name: "Find in notebook" }), {
     target: { value: query },
   });
-  expect(screen.getByText("1/1")).toBeVisible();
+  expect(screen.getByText("1 of 1")).toBeVisible();
   expect(container.querySelectorAll("mark.search-hit")).toHaveLength(1);
 });
 
@@ -137,7 +141,7 @@ it("reads large notebooks whole and rejects files that are not notebooks", async
   expect(parseNotebook("not json")).toBeNull();
   render(<NotebookViewer text="{}" path="b.ipynb" />);
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Couldn't read this notebook. Use Source",
+    "Couldn’t read this notebook. Use Source",
   );
 });
 
@@ -180,6 +184,94 @@ it("explains a table it cannot read", async () => {
   );
 });
 
+const sheetPage = (overrides: Partial<FileTable> = {}): FileTable => ({
+  columns: ["", "state"],
+  rows: [["0", "Ohio"]],
+  start: 0,
+  pageSize: 200,
+  totalRows: 1,
+  columnCount: 2,
+  sheet: "Data",
+  sheets: ["Data", "Chart"],
+  ...overrides,
+});
+
+it("keeps the sheet menu beside a worksheet it cannot read", async () => {
+  const table = vi.fn(async (_path: string, sheet: string | null) => {
+    if (sheet === "Chart") throw { message: "Chart is not a worksheet" };
+    return sheetPage();
+  });
+  render(
+    <TableViewer adapter={tableAdapter(table)} path="a.xlsx" version="1" />,
+  );
+  expect(await screen.findByText("Ohio")).toBeVisible();
+  chooseWorksheet("Chart");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Chart is not a worksheet",
+  );
+  expect(screen.getByRole("combobox", { name: "Worksheet" })).toHaveAttribute(
+    "data-value",
+    "Chart",
+  );
+  chooseWorksheet("Data");
+  expect(await screen.findByText("Ohio")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("says when a worksheet is empty or has more columns than are shown", async () => {
+  const table = vi.fn(async (_path: string, sheet: string | null) =>
+    sheet === "Chart"
+      ? sheetPage({
+          columns: [],
+          rows: [],
+          totalRows: 0,
+          columnCount: 0,
+          sheet,
+        })
+      : sheetPage({ columnCount: 150 }),
+  );
+  render(
+    <TableViewer adapter={tableAdapter(table)} path="a.xlsx" version="1" />,
+  );
+  expect(
+    await screen.findByText("1 row · 2 of 150 columns shown"),
+  ).toBeVisible();
+  chooseWorksheet("Chart");
+  expect(await screen.findByText("This worksheet is empty")).toBeVisible();
+});
+
+it("names a column without a header by its position when exploring", async () => {
+  render(
+    <TableViewer
+      adapter={tableAdapter(vi.fn(async () => sheetPage()))}
+      path="a.xlsx"
+      version="1"
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Explore loaded rows" }),
+  );
+  expect(screen.getByText("Histogram · Column 1")).toBeVisible();
+});
+
+it("shows a date and keeps the number the workbook stores", async () => {
+  const table = vi.fn(async () =>
+    sheetPage({
+      columns: ["opened"],
+      rows: [["45291"], ["7"]],
+      valueLabels: { 0: { "45291": "2023-12-31" } },
+    }),
+  );
+  render(
+    <TableViewer adapter={tableAdapter(table)} path="a.xlsx" version="1" />,
+  );
+  expect(await screen.findByText("2023-12-31")).toHaveAttribute(
+    "title",
+    "2023-12-31 (stored as 45291)",
+  );
+  expect(screen.getByRole("cell", { name: "7" })).toBeVisible();
+});
+
 it("reads a table again from the top when Retry is pressed", async () => {
   const table = vi
     .fn()
@@ -201,7 +293,7 @@ it("reads a table again from the top when Retry is pressed", async () => {
     />,
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Couldn't read this table. The disk went away",
+    "Couldn’t read this table. The disk went away",
   );
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("row 0")).toBeVisible();
@@ -266,7 +358,7 @@ it("adds the next rows below the loaded ones and ends with the exact total", asy
   );
   expect(await screen.findByText("First 100 rows · 2 columns")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByText("142 rows · 2 columns")).toBeVisible();
   expect(table).toHaveBeenLastCalledWith("a.csv", null, 100, {
     offset: 700,
@@ -276,7 +368,7 @@ it("adds the next rows below the loaded ones and ends with the exact total", asy
   expect(screen.getByText("row 141")).toBeVisible();
   expect(screen.getByRole("columnheader", { name: "value" })).toBeVisible();
   expect(screen.getByRole("rowheader", { name: "142" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 it("offers no more rows when the file has exactly one page", async () => {
@@ -285,7 +377,7 @@ it("offers no more rows when the file has exactly one page", async () => {
     <TableViewer adapter={tableAdapter(table)} path="a.csv" version="1" />,
   );
   expect(await screen.findByText("100 rows · 2 columns")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 it("drops a page of the old file when the file changes during Load more", async () => {
@@ -313,7 +405,7 @@ it("drops a page of the old file when the file changes during Load more", async 
   const { rerender } = render(
     <TableViewer adapter={adapter} path="a.csv" version="1" />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
   rerender(<TableViewer adapter={adapter} path="a.csv" version="2" />);
   expect(await screen.findByText("new")).toBeVisible();
   finishOld(delimitedPage([["stale", "x"]], {}, { start: 100 }));
@@ -336,7 +428,7 @@ it("reads from the top when the file changed before the app noticed", async () =
   render(
     <TableViewer adapter={tableAdapter(table)} path="a.csv" version="1" />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
   expect(await screen.findByText("new")).toBeVisible();
   expect(screen.queryByText("row 0")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -356,12 +448,12 @@ it("keeps the loaded rows and says why when Load more fails", async () => {
   render(
     <TableViewer adapter={tableAdapter(table)} path="a.csv" version="1" />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The disk went away",
   );
   expect(screen.getByText("row 0")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Load more" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Show more" })).toBeVisible();
 });
 
 it("shows short and long rows without moving any cell", async () => {
@@ -424,7 +516,7 @@ it("does not imply a total when a row is too long to pass", async () => {
   );
   expect(await screen.findByText("First 7 rows · 2 columns")).toBeVisible();
   expect(screen.getByText(/next row is too long/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 it("says when a delimited file is empty or has only a header", async () => {

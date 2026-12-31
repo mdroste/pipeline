@@ -6,7 +6,9 @@ export interface SharedFileDraft {
   draft: string;
 }
 type Listener = (value: SharedFileDraft, origin?: object) => void;
+type MoveListener = (from: string, to: string) => void;
 const listeners = new Map<string, Set<Listener>>();
+const moveListeners = new Map<string, Set<MoveListener>>();
 const published = new Map<string, SharedFileDraft>();
 const unpersisted = new Map<string, SharedFileDraft>();
 export const fileDraftKey = (adapterId: string, path: string) =>
@@ -62,7 +64,8 @@ export function checkDraftDestination(adapterId: string, to: string) {
     );
 }
 
-/** Keep every original until all replacements are safely written. */
+/** Keep every original until all replacements are safely written. Other editors
+ * then hear of the move, or they would write the draft back under its old name. */
 export function moveFileDrafts(adapterId: string, from: string, to: string) {
   if (from === to) return;
   checkDraftDestination(adapterId, to);
@@ -101,6 +104,7 @@ export function moveFileDrafts(adapterId: string, from: string, to: string) {
     published.delete(key);
     removeFileDraft(adapterId, path);
   }
+  for (const listener of moveListeners.get(adapterId) ?? []) listener(from, to);
 }
 /** A corrupt or incomplete envelope reads as no draft. Opening the file
  * replaces it, and a build reports it as unreadable. */
@@ -183,12 +187,17 @@ export function retainFileDrafts(): string[] {
     draft === file.text ? [] : [file.path],
   );
 }
-export function subscribeFileDrafts(adapterId: string, listener: Listener) {
-  const set = listeners.get(adapterId) ?? new Set<Listener>();
-  listeners.set(adapterId, set);
+function subscribe<T>(to: Map<string, Set<T>>, adapterId: string, listener: T) {
+  const set = to.get(adapterId) ?? new Set<T>();
+  to.set(adapterId, set);
   set.add(listener);
   return () => {
     set.delete(listener);
-    if (!set.size) listeners.delete(adapterId);
+    if (!set.size) to.delete(adapterId);
   };
 }
+export const subscribeFileDrafts = (adapterId: string, listener: Listener) =>
+  subscribe(listeners, adapterId, listener);
+/** Hears of a renamed or moved file or folder, once its drafts have moved. */
+export const subscribeFileMoves = (adapterId: string, listener: MoveListener) =>
+  subscribe(moveListeners, adapterId, listener);

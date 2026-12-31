@@ -435,7 +435,7 @@ describe("accepting selected changes", () => {
     mocks.confirm.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole("button", { name: "Edit actions" }));
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Discard this edit" }),
+      screen.getByRole("menuitem", { name: "Discard this edit…" }),
     );
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
     await act(async () => {});
@@ -445,7 +445,7 @@ describe("accepting selected changes", () => {
     mocks.confirm.mockResolvedValueOnce(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit actions" }));
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Discard this edit" }),
+      screen.getByRole("menuitem", { name: "Discard this edit…" }),
     );
     await waitFor(() =>
       expect(api.act).toHaveBeenCalledWith({
@@ -456,9 +456,9 @@ describe("accepting selected changes", () => {
   });
 
   it.each([
-    ["Recover moved copy", "recoverCopy", "review"],
-    ["Delete retained copy", "discardCopy", "rejected"],
-    ["Delete retained copy", "discardCopy", "partially_accepted"],
+    ["Recover the edit’s copy…", "recoverCopy", "review"],
+    ["Delete the edit’s copy…", "discardCopy", "rejected"],
+    ["Delete the edit’s copy…", "discardCopy", "partially_accepted"],
   ])(
     "confirms %s and binds it to the displayed edit revision",
     async (label, action, state) => {
@@ -485,7 +485,7 @@ describe("accepting selected changes", () => {
   it("does not offer removal of an unreviewed private copy", () => {
     render(<ProjectEdits {...surface(home())} />);
     expect(
-      screen.queryByRole("button", { name: "Remove retained copy" }),
+      screen.queryByRole("button", { name: "Delete the edit’s copy…" }),
     ).toBeNull();
   });
 
@@ -814,7 +814,11 @@ it("shows what an accepted edit changed, and which files its copy lacks", async 
   );
   // Accepting moves the edit's base to what was accepted.
   const data = home("twoEdited", { base: "twoEdited", state: "accepted" });
-  data.changes[0].body.leftOut = [{ path: "data", reason: "link" }];
+  data.changes[0].body.leftOut = [
+    { path: "data", reason: "link" },
+    // Recorded by a newer Pipeline, which had another reason.
+    { path: "scan.pdf", reason: "later" as "link" },
+  ];
   data.changes[0].body.newerInFolder = ["refs.bib"];
   const accepted = (id: string, before: string, after: string) => ({
     id,
@@ -862,7 +866,9 @@ it("shows what an accepted edit changed, and which files its copy lacks", async 
     />,
   );
   expect(screen.getByText("1 changed file")).toBeInTheDocument();
-  expect(screen.getByText("Not in this copy: data (a link).")).toBeVisible();
+  expect(
+    screen.getByText("Not in this copy: data (a link), scan.pdf."),
+  ).toBeVisible();
   expect(
     screen.getByText("Also changed in your folder since: refs.bib."),
   ).toBeInTheDocument();
@@ -871,7 +877,7 @@ it("shows what an accepted edit changed, and which files its copy lacks", async 
   expect(screen.getAllByText(/^Accepted · 1 file$/)).toHaveLength(2);
 });
 
-it("keeps the researcher's own saves apart from accepted edits, with their Undo", async () => {
+it("keeps the researcher’s own saves apart from accepted edits, with their Undo", async () => {
   const data = home();
   const saved = (
     id: string,

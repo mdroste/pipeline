@@ -1,11 +1,8 @@
 import { WideInspectorContext } from "./ConversationReadingArea";
-import { lazy, Suspense, useContext, useMemo } from "react";
+import { lazy, Suspense, useContext } from "react";
 import type { ComponentProps } from "react";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { ConversationProvider } from "../../lib/workspaceProviders";
-import { assistantLabel } from "../../lib/secondModel";
-import { turnStateLabel, turnTimeLabel } from "../../lib/workspaceTurnLabels";
-import { turnWork, workSummary } from "../../lib/workspaceActivity";
 import RetainedWorkspaceView from "../RetainedWorkspaceView";
 import Spinner from "../../ui/Spinner";
 import WorkspaceContextInspector from "../WorkspaceContextInspector";
@@ -13,7 +10,7 @@ import WorkspaceConversationOutline, {
   type ConversationEntry,
 } from "../WorkspaceConversationOutline";
 
-const WorkspaceFollowups = lazy(() => import("../research-programs/Followups"));
+const QueueHistory = lazy(() => import("./QueueHistory"));
 const WorkspaceResearchPanel = lazy(() => import("../WorkspaceResearchPanel"));
 
 interface Props {
@@ -23,8 +20,11 @@ interface Props {
   running: boolean;
   contextBusy: boolean;
   runtime: ConversationProvider;
-  model: string;
-  effort: string;
+  modelName: (id: string) => string;
+  /** Goes up each time the host changes this conversation's queue. */
+  queueRevision: number;
+  /** Adds text to the message box. Absent while nothing can be written. */
+  onCopyToDraft?: (text: string) => void;
   outlineEntries: ConversationEntry[];
   selectedMessage: string | null;
   onJump: (id: string) => void;
@@ -39,7 +39,6 @@ interface Props {
   onEditHarness: () => void;
   onMove?: () => void;
   onRefresh: () => Promise<void>;
-  onBranch: (id: string) => Promise<void>;
 }
 
 export default function WorkspaceInspectors({
@@ -49,8 +48,9 @@ export default function WorkspaceInspectors({
   running,
   contextBusy,
   runtime,
-  model,
-  effort,
+  modelName,
+  queueRevision,
+  onCopyToDraft,
   outlineEntries,
   selectedMessage,
   onJump,
@@ -63,23 +63,8 @@ export default function WorkspaceInspectors({
   onEditHarness,
   onMove,
   onRefresh,
-  onBranch,
 }: Props) {
   const wide = useContext(WideInspectorContext);
-  const work = useMemo(
-    () =>
-      inspector === "activity"
-        ? turnWork(
-            snapshot?.items ?? [],
-            snapshot?.turns ?? [],
-            !snapshot?.olderCursor,
-            [snapshot?.folder?.root, snapshot?.workspace?.root].filter(
-              (root): root is string => Boolean(root),
-            ),
-          )
-        : null,
-    [inspector, snapshot],
-  );
   return (
     <>
       <RetainedWorkspaceView
@@ -96,7 +81,6 @@ export default function WorkspaceInspectors({
           >
             <WorkspaceResearchPanel
               key={snapshot.session.id}
-              embedded
               active={inspector === "settings"}
               title="Assistant settings"
               snapshot={snapshot}
@@ -106,7 +90,6 @@ export default function WorkspaceInspectors({
               allowedTabs={["setup", "recipes"]}
               onBusy={onContextBusy}
               settingsDisabled={running || contextBusy}
-              onClose={() => closeInspector()}
               onError={setError}
               onEditHarness={onEditHarness}
               onMove={onMove}
@@ -119,51 +102,27 @@ export default function WorkspaceInspectors({
         active={inspector === "activity"}
       >
         <section
-          className="workspace-simple-inspector"
-          aria-label="Activity and queued messages"
+          className="min-h-0 min-w-0 flex-1 overflow-auto p-4 text-ui-label"
+          aria-label="Queue history"
         >
-          <p role="status">
-            {running
-              ? `${assistantLabel(runtime)} is working. Its steps appear in the conversation.`
-              : "No response running."}
-          </p>
           {sessionId && (
-            <Suspense fallback={null}>
-              <WorkspaceFollowups
+            <Suspense fallback={<Spinner label="Opening the queue history…" />}>
+              <QueueHistory
                 key={sessionId}
                 sessionId={sessionId}
-                active={running || contextBusy}
-                model={model}
-                effort={effort}
-                onError={setError}
+                workspaceId={snapshot?.session.workspaceId}
+                revision={queueRevision}
+                running={running}
+                modelName={modelName}
+                onCopyToDraft={onCopyToDraft}
                 onRefresh={onRefresh}
-                onBranch={onBranch}
               />
             </Suspense>
           )}
-          <details className="mt-5">
-            <summary className="cursor-pointer text-ui-label">
-              Recent responses
-            </summary>
-            {snapshot?.turns
-              .slice(-10)
-              .reverse()
-              .map((turn) => (
-                <div key={turn.id} className="workspace-activity-row">
-                  {turnStateLabel(turn)}
-                  <span>{turnTimeLabel(turn.createdAt)}</span>
-                  {work?.has(turn.id) && (
-                    <span>{workSummary(work.get(turn.id)!)}</span>
-                  )}
-                </div>
-              ))}
-          </details>
         </section>
       </RetainedWorkspaceView>
       {inspector === "outline" ? (
         <WorkspaceConversationOutline
-          embedded
-          hideHeader
           key={sessionId}
           entries={outlineEntries}
           selectedId={selectedMessage}
@@ -175,11 +134,8 @@ export default function WorkspaceInspectors({
         />
       ) : inspector === "context" ? (
         <WorkspaceContextInspector
-          hideHeader
           sessionId={sessionId}
           runtime={runtime}
-          workspaceName={snapshot?.workspace?.name ?? null}
-          onClose={() => closeInspector()}
           onOpenSettings={onOpenSettings}
         />
       ) : null}

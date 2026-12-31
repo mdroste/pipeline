@@ -62,7 +62,8 @@ export default function useNavRailCollapse() {
       saveNavRailMode(collapsed ? "expanded" : "collapsed");
     } catch {
       notify(
-        "Couldn't save the sidebar preference. It will reset when Pipeline restarts.",
+        "Couldn’t save the sidebar preference. It will reset when Pipeline restarts.",
+        "error",
       );
     }
   }, [collapsed, mode]);

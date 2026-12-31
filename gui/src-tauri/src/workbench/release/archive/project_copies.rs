@@ -11,7 +11,7 @@ use super::format::{MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
 use super::{hash_reader, PortablePaths};
 use crate::workbench::ids::is_store_id;
 use crate::workbench::project::is_settled;
-use crate::workbench::store::{root_identity, Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::store::{is_copy, root_identity, Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -107,7 +107,7 @@ fn some(names: &[String], limit: usize) -> String {
 }
 
 /// Where a finished edit's copy is removed by hand.
-const REMOVE_COPY: &str = "For a finished or discarded edit, choose Delete retained copy under Changes → Assistant edits.";
+const REMOVE_COPY: &str = "For a finished or discarded edit, choose Delete the edit’s copy under Changes → Assistant edits.";
 
 fn unfinished_edits_error(edits: &[String], deleted: &BTreeSet<String>) -> WorkbenchError {
     let (these, hold) = if edits.len() == 1 {
@@ -123,12 +123,12 @@ fn unfinished_edits_error(edits: &[String], deleted: &BTreeSet<String>) -> Workb
             .map(|name| format!("“{name}”"))
             .collect::<Vec<_>>();
         format!(
-            "First restore {} under Deleted projects. ",
+            "First restore {} from Trash. ",
             some(&names, 8).replace("; ", ", ")
         )
     };
     WorkbenchError::invalid(format!(
-        "No backup was saved, because {these} {hold} files whose names other computers can't use: {}. Leaving those files out would look as if the edit had deleted them. {restore}In the project, open Changes → Assistant edits, accept or discard each of these edits, then export the backup again. To keep this from coming back, rename the files in your project folder too.",
+        "No backup was saved, because {these} {hold} files whose names other computers can't use: {}. Leaving those files out would look as if the edit had deleted them. {restore}In the project, open Changes → Assistant edits, accept or discard each of these edits, then back up again. To keep this from coming back, rename the files in your project folder too.",
         some(edits, 8)
     ))
 }
@@ -274,7 +274,7 @@ pub(super) fn stage(store: &Store, db: &Connection, staging: &Path) -> Workbench
         let recorded = Path::new(body["taskRoot"].as_str().unwrap_or(""));
         if recorded != root {
             if recorded.ends_with(&relative) || root.try_exists().map_err(err)? {
-                return Err(err(format!("The working copy of the edit {edit} has moved. Under Changes → Assistant edits, choose Recover moved copy before backing up.")));
+                return Err(err(format!("The working copy of the edit {edit} has moved. Under Changes → Assistant edits, choose Recover the edit’s copy before backing up.")));
             }
             continue; // Legacy external project copies are not private-store files.
         }
@@ -282,7 +282,8 @@ pub(super) fn stage(store: &Store, db: &Connection, staging: &Path) -> Workbench
         directory(root.parent().unwrap())?;
         directory(&root)?;
         let identity = root_identity(&root)?;
-        if body["taskRootIdentity"].as_str() != Some(identity.as_str()) {
+        let saved = body["taskRootIdentity"].as_str().unwrap_or_default();
+        if !is_copy(store.root_path(), saved, &root)? {
             return Err(err("Private project copy was replaced"));
         }
         let listed = listing(&root, git_worktree)

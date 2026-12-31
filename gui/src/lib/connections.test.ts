@@ -38,7 +38,7 @@ describe("connectionAvailability", () => {
     expect(connectionAvailability("codex", settings, null)).toBe("unknown");
   });
 
-  it("uses Claude's own sign-in state in either access mode", () => {
+  it("uses Claude’s own sign-in state in either access mode", () => {
     const signedIn = report({
       name: "Claude CLI",
       found: true,
@@ -122,7 +122,7 @@ describe("connectionAvailability", () => {
     ).toBe("unknown");
   });
 
-  it("uses the local server's reachability", () => {
+  it("uses the local server’s reachability", () => {
     expect(
       connectionAvailability(
         "local",

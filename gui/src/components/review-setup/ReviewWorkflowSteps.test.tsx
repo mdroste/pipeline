@@ -50,8 +50,6 @@ function renderSteps(disabled = false) {
     <ReviewSetupReads.Provider value={reads}>
       <ReviewWorkflowSteps
         refreshKey={0}
-        inputMode="document"
-        hasInput
         disabled={disabled}
         onConfigure={onConfigure}
       />
@@ -61,15 +59,14 @@ function renderSteps(disabled = false) {
 }
 
 describe("ReviewWorkflowSteps", () => {
-  it("shows a step's details in place instead of opening the designer", async () => {
+  it("shows a step’s details in place instead of opening the designer", async () => {
     const user = userEvent.setup();
     const onConfigure = renderSteps();
-    const step = await screen.findByRole("button", { name: /Analysis/ });
-    expect(step).toHaveAttribute("aria-expanded", "false");
-    await user.click(step);
+    const details = (await screen.findByText("Analysis")).closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    await user.click(screen.getByText("Analysis"));
     expect(onConfigure).not.toHaveBeenCalled();
-    expect(step).toHaveAttribute("aria-expanded", "true");
-    const details = screen.getByRole("region", { name: "Analysis details" });
+    expect(details).toHaveAttribute("open");
     expect(details).toHaveTextContent("Claude");
     expect(details).toHaveTextContent("Document overview");
     expect(details).toHaveTextContent("Web search");
@@ -84,8 +81,9 @@ describe("ReviewWorkflowSteps", () => {
   it("names what a later step reads and when it runs", async () => {
     const user = userEvent.setup();
     renderSteps();
-    await user.click(await screen.findByRole("button", { name: /Summary/ }));
-    const details = screen.getByRole("region", { name: "Summary details" });
+    const summary = await screen.findByText("Summary");
+    await user.click(summary);
+    const details = summary.closest("details")!;
     expect(details).toHaveTextContent("Analysis results");
     expect(details).toHaveTextContent("This review’s model");
     expect(details).toHaveTextContent("Only when needed");
@@ -94,9 +92,22 @@ describe("ReviewWorkflowSteps", () => {
   it("offers no way to the designer while setup is busy", async () => {
     const user = userEvent.setup();
     renderSteps(true);
-    await user.click(await screen.findByRole("button", { name: /Analysis/ }));
+    await user.click(await screen.findByText("Analysis"));
     expect(
       screen.queryByRole("button", { name: "Edit in designer" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a stage’s details under the diagram", async () => {
+    const user = userEvent.setup();
+    renderSteps();
+    await user.click(
+      await screen.findByRole("button", { name: "View diagram" }),
+    );
+    const dialog = within(screen.getByRole("dialog", { name: "Review steps" }));
+    await user.click(dialog.getByRole("button", { name: /Summary/ }));
+    expect(
+      dialog.getByRole("region", { name: "Summary details" }),
+    ).toHaveTextContent("RunsOnly when needed");
   });
 });

@@ -76,7 +76,7 @@ export function StopStepButton({
       disabled={request.state === "stopping"}
       onClick={request.onSelect}
     >
-      <Icon name="stop" className="h-3.5 w-3.5" />
+      <Icon name="stop" />
       {request.state === "stopping" ? "Stopping…" : "Stop step"}
     </Button>
   );

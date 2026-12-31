@@ -11,7 +11,8 @@ import {
   earlierSource,
 } from "../../../lib/project-map/earlier";
 import type { EarlierCopy } from "../../../lib/project-map/types";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { plural } from "../../../lib/format";
+import { couldnt } from "../../../lib/workbenchError";
 import Spinner from "../../../ui/Spinner";
 import OverviewDialog from "../OverviewDialog";
 
@@ -40,10 +41,7 @@ export default function EarlierCompare({
       .then((found) => live && setCopy(found))
       .catch(
         (cause: unknown) =>
-          live &&
-          setError(
-            "Couldn't read the earlier copy. " + workbenchErrorMessage(cause),
-          ),
+          live && setError(couldnt("read the earlier copy", cause)),
       );
     return () => {
       live = false;
@@ -52,7 +50,7 @@ export default function EarlierCompare({
 
   return (
     <OverviewDialog
-      title={`${name}: compare with the earlier copy`}
+      title={`Compare ${name} with its earlier copy`}
       open={open}
       onClose={onClose}
       error={error}
@@ -79,7 +77,7 @@ function Readings({ copy }: { copy: EarlierCopy }) {
     <section>
       <h3>Cells that changed when Pipeline last read the table</h3>
       {changes.length ? (
-        <table className="earlier-cells">
+        <table className="ui-table ui-diff tabular-nums">
           <thead>
             <tr>
               <th scope="col">Row</th>
@@ -108,8 +106,8 @@ function Readings({ copy }: { copy: EarlierCopy }) {
         </table>
       ) : (
         <p>
-          No cell found in both readings changed value; the rows, columns or
-          headings did.
+          Only rows, columns or headings changed. Cells in both copies have the
+          same values.
         </p>
       )}
     </section>
@@ -135,7 +133,7 @@ function Body({ copy }: { copy: EarlierCopy }) {
           {rows.map((row, index) =>
             row.kind === "gap" ? (
               <li key={index} data-kind="gap">
-                {row.count} unchanged {row.count === 1 ? "line" : "lines"}
+                {plural(row.count, "unchanged line")}
               </li>
             ) : (
               <li key={index} data-kind={row.kind}>
@@ -224,7 +222,7 @@ function PdfFirstPage({ data, label }: { data: string; label: string }) {
     };
   }, [data]);
   return failed ? (
-    <p>Couldn't draw this PDF.</p>
+    <p>Couldn’t draw this PDF.</p>
   ) : (
     <canvas ref={canvas} role="img" aria-label={label} />
   );

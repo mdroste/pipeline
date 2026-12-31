@@ -101,6 +101,21 @@ fn native_outer_deadline_preserves_success_and_blocks_uncertain_retry() {
     )
     .unwrap_err();
     assert!(super::super::provider_error::is_non_retryable_error(&error));
+    assert!(error.ends_with("Detail: late timeout"), "{error}");
+    // The call's own time limit is the same news, so it is told once.
+    let told_once = timeout_outcome(&request, Some("codex"), "test", 1, None);
+    for (ended, expected) in [
+        (super::super::codex_server::TIMED_OUT, told_once),
+        (
+            "[codex-outcome-unknown] late timeout",
+            Err::<String, _>(error),
+        ),
+    ] {
+        assert_eq!(
+            timeout_outcome(&request, Some("codex"), "test", 1, Some(Err(ended.into()))),
+            expected
+        );
+    }
     assert_eq!(
         timeout_outcome(
             &request,

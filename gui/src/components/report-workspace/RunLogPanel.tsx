@@ -2,13 +2,13 @@ import Spinner from "../../ui/Spinner";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
 import Tooltip from "../../ui/Tooltip";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import IconButton from "../../ui/IconButton";
 import SegmentedControl from "../../ui/SegmentedControl";
 import { Icon } from "../../ui/icons";
 import LogLines from "../console/LogLines";
-import ReportIssueLink from "../ReportIssueLink";
 import { artifactClient } from "../../lib/artifactClient";
 import { reviewStepLabel } from "../../lib/autoReview";
 import type { RunManifest } from "../../lib/artifactTypes";
@@ -35,7 +35,7 @@ import { LOG_MAX } from "../../lib/runViews";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import type { PipelineReport, StepOutput } from "../../lib/reviewTypes";
 import { RUN_LOG_PATH, type LiveRunLog } from "./types";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import { formatClock, formatDuration, plural } from "../../lib/format";
 
 /** Lines drawn at once; more come in pages of the same size. */
@@ -236,10 +236,7 @@ export default function RunLogPanel({
     if (!runId) return;
     artifactClient.reveal(runId, RUN_LOG_PATH).then(
       () => setProblem(null),
-      (error) =>
-        setProblem(
-          `Couldn't show the log file. ${workbenchErrorMessage(error)}`,
-        ),
+      (error) => setProblem(couldnt("show the log file", error)),
     );
   };
 
@@ -250,7 +247,7 @@ export default function RunLogPanel({
           <Notice
             role="alert"
             tone="error"
-            title="Couldn't read the activity log."
+            title="Couldn’t read the activity log."
             className="max-w-md"
             action={
               <Button
@@ -263,7 +260,6 @@ export default function RunLogPanel({
           >
             <p>{loaded.message}</p>
           </Notice>
-          <ReportIssueLink />
         </div>
       );
     if (loaded.status === "loading" || (savedLog && runId))
@@ -272,7 +268,7 @@ export default function RunLogPanel({
   if (!logs?.length)
     return (
       <div className="flex h-full items-center justify-center p-8">
-        <EmptyState title="This review didn't save an activity log." />
+        <EmptyState title="This review didn’t save an activity log." />
       </div>
     );
 
@@ -357,7 +353,7 @@ export default function RunLogPanel({
           type="button"
           aria-pressed={on}
           onClick={() => setSelected(id)}
-          className={`flex h-8 w-full items-center gap-3 rounded-md px-2.5 text-left text-ui-label transition-colors focus-visible:-outline-offset-2 ${
+          className={`flex h-8 w-full items-center gap-3 rounded-ui-sm px-2.5 text-left text-ui-label transition-colors focus-visible:-outline-offset-2 ${
             on
               ? "bg-sunken font-medium text-ink"
               : "text-ink-muted hover:bg-sunken hover:text-ink"
@@ -376,10 +372,10 @@ export default function RunLogPanel({
           </span>
           <span
             aria-hidden="true"
-            className="relative hidden h-1.5 w-28 shrink-0 rounded-full bg-line sm:block"
+            className="ui-bar relative hidden w-28 shrink-0 bg-line sm:block"
           >
             <span
-              className={`absolute inset-y-0 rounded-full ${
+              className={`ui-bar-fill absolute inset-y-0 ${
                 id === "master"
                   ? "bg-ink-muted"
                   : errors > 0
@@ -450,7 +446,7 @@ export default function RunLogPanel({
           </Button>
           {runId && savedLog && (
             <Button size="sm" onClick={reveal}>
-              <Icon name="folder-open" className="h-3.5 w-3.5" />
+              <Icon name="folder-open" />
               {SHOW_IN_FOLDER}
             </Button>
           )}
@@ -484,7 +480,7 @@ export default function RunLogPanel({
           <ul>
             {stepRow(
               "master",
-              "Whole run",
+              "Whole review",
               timing.start,
               timing.start + timing.span,
               timing.warnings,
@@ -514,16 +510,16 @@ export default function RunLogPanel({
               <h2 className="text-ui-title font-semibold text-ink">
                 {session
                   ? displayName(sessionName(session.label, session.request))
-                  : "Whole run"}
+                  : "Whole review"}
               </h2>
               {savedResponse && onOpenSource && (
-                <button
-                  type="button"
-                  className="rounded-sm text-ui-label font-medium text-ink underline decoration-line-strong underline-offset-2 hover:decoration-current"
+                <Button
+                  variant="link"
+                  size="sm"
                   onClick={() => onOpenSource(savedResponse.rel_path)}
                 >
                   Open saved response
-                </button>
+                </Button>
               )}
             </div>
             {stepFacts.length > 0 && (
@@ -542,20 +538,20 @@ export default function RunLogPanel({
                 ]}
                 onChange={setLevel}
               />
-              <input
-                aria-label="Search the activity log"
+              <TextField
+                label="Search the activity log"
+                hideLabel
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search…"
-                className="ui-input w-48 max-w-full placeholder:text-ink-muted"
+                className="w-48 max-w-full"
               />
               <div className="ml-auto flex items-center gap-1">
                 <IconButton
                   label="Show timestamps"
-                  aria-pressed={timestamps}
+                  pressed={timestamps}
                   size="sm"
                   onClick={() => setTimestamps((value) => !value)}
-                  className={timestamps ? "ui-selected" : ""}
                 >
                   <Icon name="clock" />
                 </IconButton>

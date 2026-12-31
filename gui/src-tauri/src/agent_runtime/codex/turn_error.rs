@@ -7,9 +7,9 @@
 
 use serde_json::{json, Value};
 
-const LIMIT: &str = "ChatGPT usage limit reached. To see your limits, choose Manage usage in Settings → Models → OpenAI.";
+const LIMIT: &str = "ChatGPT usage limit reached. To see your limits, choose Manage usage in Settings → Models → ChatGPT.";
 const SIGN_IN: &str =
-    "Your ChatGPT sign-in needs attention. Sign in again in Settings → Models → OpenAI.";
+    "Your ChatGPT sign-in needs attention. Sign in again in Settings → Models → ChatGPT.";
 const NOT_ALLOWED: &str = "This ChatGPT account or workspace doesn't let Pipeline use its plan. Ask your administrator, choose another account, or use an API key.";
 const UNSUPPORTED: &str = "OpenAI doesn't offer part of this request on a ChatGPT plan.";
 

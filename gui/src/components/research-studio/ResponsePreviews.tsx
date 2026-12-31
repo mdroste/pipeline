@@ -7,6 +7,7 @@ import {
   type ResponseRecord,
 } from "../../lib/studioClient";
 import type { ProjectRecord } from "../../lib/projectClient";
+import { plural } from "../../lib/format";
 import {
   Button,
   Checkbox,
@@ -17,9 +18,8 @@ import {
   Sheet,
   Spinner,
 } from "../../ui";
-import { exportText, type StudioProps } from "./shared";
+import { exportText, HOW_TO_SAVE_PASSAGES, type StudioProps } from "./shared";
 import { useStudioAction } from "./useStudioAction";
-import ReportIssueLink from "../ReportIssueLink";
 
 export function ResponseLetter({
   workspaceId,
@@ -64,7 +64,7 @@ export function ResponseLetter({
   return (
     <>
       <Button
-        size="sm"
+        size="xs"
         variant={checked.length ? "primary" : "default"}
         disabled={!checked.length || busy}
         onClick={preview}
@@ -80,8 +80,7 @@ export function ResponseLetter({
         <div className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-ui-label font-medium">
-              {checked.length}{" "}
-              {checked.length === 1 ? "saved reply" : "saved replies"}
+              {plural(checked.length, "saved reply", "saved replies")}
             </span>
             <Select
               size="sm"
@@ -103,17 +102,16 @@ export function ResponseLetter({
           {error && (
             <Notice tone="error" role="alert">
               {error}
-              <ReportIssueLink />
             </Notice>
           )}
           {letter ? (
             <>
               {letter.warnings.map((w, i) => (
-                <p key={i} role="status" className="text-xs text-warning">
+                <Notice key={i} tone="warning" variant="inline" role="status">
                   {w}
-                </p>
+                </Notice>
               ))}
-              <p className="text-xs">{letter.assessment}</p>
+              <p className="text-ui-meta">{letter.assessment}</p>
               <pre className="whitespace-pre-wrap break-words border-y border-line py-4 font-sans text-ui-body leading-relaxed">
                 {letter.text}
               </pre>
@@ -123,7 +121,7 @@ export function ResponseLetter({
                 onClick={() =>
                   void run(() =>
                     exportText(
-                      `${letter.draft ? (letter.format === "latex" ? "% DRAFT: unresolved export flags\n" : "DRAFT — issues to resolve before export\n\n") : ""}${letter.text}`,
+                      `${letter.draft ? (letter.format === "latex" ? "% DRAFT: unresolved export flags\n" : "DRAFT: issues to resolve before export\n\n") : ""}${letter.text}`,
                       `response-letter${letter.draft ? "-DRAFT" : ""}.${letter.format === "latex" ? "tex" : "md"}`,
                     ),
                   )
@@ -151,8 +149,10 @@ export function FocusReview({
   records,
   onReviewHandoff,
   active,
+  size = "sm",
 }: Pick<StudioProps, "workspaceId" | "data" | "active" | "onReviewHandoff"> & {
   records: ProjectRecord<ResponseRecord>[];
+  size?: "xs" | "sm";
 }) {
   const [included, setIncluded] = useState<string[]>([]);
   const [changedAnchors, setChangedAnchors] = useState<string[]>([]);
@@ -164,7 +164,7 @@ export function FocusReview({
   if (!onReviewHandoff) return null;
   return (
     <>
-      <Button size="sm" variant="quiet" onClick={() => setOpen(true)}>
+      <Button size={size} variant="quiet" onClick={() => setOpen(true)}>
         Focused re-review
       </Button>
       <Sheet
@@ -177,14 +177,13 @@ export function FocusReview({
           {error && (
             <Notice tone="error" role="alert">
               {error}
-              <ReportIssueLink />
             </Notice>
           )}
           {data.anchors.length === 0 ? (
             <EmptyState
               compact
               title="No saved passages."
-              description="Select text in a document to save a passage."
+              description={HOW_TO_SAVE_PASSAGES}
             />
           ) : (
             <>

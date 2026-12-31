@@ -14,13 +14,13 @@
 }
 .manuscript-file {
   min-width: 0;
-  max-width: min(100%, 15rem);
+  max-width: min(100%, 12rem);
   overflow: hidden;
   border: 0;
   border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-text);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -57,11 +57,7 @@ button.manuscript-file:hover:not(:disabled) {
     padding-inline: var(--ui-space-2);
   }
   .manuscript .manuscript-file {
-    max-width: min(32%, 12rem);
-  }
-  .manuscript > .ui-pane-toolbar .ui-button--quiet {
-    padding-inline: var(--ui-space-1-5);
-    gap: var(--ui-space-1);
+    max-width: min(32%, 10rem);
   }
   .manuscript-compact {
     display: inline-flex;
@@ -70,10 +66,7 @@ button.manuscript-file:hover:not(:disabled) {
     display: none;
   }
 }
-.manuscript > details {
-  flex: none;
-}
-/* Keep a few lines and the status row usable below an expanded panel. */
+/* Keep a few lines and the status row usable below an open notice. */
 .manuscript-body {
   display: grid;
   flex: 1 0 5.5rem;
@@ -104,7 +97,9 @@ button.manuscript-file:hover:not(:disabled) {
 .manuscript-editor .file-source-editor {
   min-height: 0;
 }
-.manuscript-editor[hidden] {
+.manuscript-editor[hidden],
+.manuscript-side[hidden],
+.manuscript-side-panel[hidden] {
   display: none;
 }
 .manuscript-changes {
@@ -116,7 +111,7 @@ button.manuscript-file:hover:not(:disabled) {
 .manuscript-changes > * + * {
   margin-top: var(--ui-space-2-5);
 }
-/* The PDF or Builds tab's content fills the side panel under its tabs. */
+/* The current tab's content fills the side panel under the tabs. */
 .manuscript-side-panel {
   display: flex;
   flex: 1;
@@ -136,13 +131,13 @@ button.manuscript-file:hover:not(:disabled) {
   flex-direction: column;
   min-height: 0;
 }
-.manuscript-builds {
+.manuscript-side-content {
   flex: 1;
   min-height: 0;
   padding: var(--ui-space-3) var(--ui-space-4) var(--ui-section-gap);
   overflow: auto;
 }
-.manuscript-builds > * + * {
+.manuscript-side-content > * + * {
   margin-top: var(--ui-space-3);
 }
 .manuscript-build-list {
@@ -155,19 +150,10 @@ button.manuscript-file:hover:not(:disabled) {
   justify-content: space-between;
   width: 100%;
   padding: var(--ui-space-1) var(--ui-space-2);
-  border-radius: var(--ui-radius-sm);
   font-size: var(--ui-text-meta);
-}
-.manuscript-build-list button:hover {
-  background: var(--ui-sunken);
-}
-.manuscript-build-list button[aria-current] {
-  background: var(--ui-sunken);
-  font-weight: 500;
 }
 .manuscript-build-list span:last-child {
   color: var(--ui-muted);
-  font-weight: 400;
 }
 .manuscript-messages {
   margin: 0;
@@ -184,7 +170,7 @@ button.manuscript-file:hover:not(:disabled) {
 .manuscript-messages strong {
   margin-right: var(--ui-space-1-5);
   color: var(--ui-muted);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .manuscript-messages li[data-severity="error"] strong {
   color: var(--ui-danger);
@@ -207,20 +193,11 @@ button.manuscript-file:hover:not(:disabled) {
 .manuscript-build-review > * + * {
   margin-top: var(--ui-space-3);
 }
-.manuscript-command {
-  padding: var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-sunken);
-  font-size: var(--ui-text-meta);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .manuscript-inputs {
   max-height: 12rem;
-  margin-top: var(--ui-space-2);
+  margin-top: var(--ui-space-1);
   overflow: auto;
+  font-size: var(--ui-text-meta);
   font-family: var(--ui-font-mono);
   overflow-wrap: anywhere;
 }

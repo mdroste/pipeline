@@ -2,12 +2,13 @@
 // whole edit, so a partial acceptance can leave the same diff in view.
 import { useEffect, useId, useMemo, useState } from "react";
 import { displayPath } from "../../../lib/displayPath";
+import { plural } from "../../../lib/format";
 import {
   changedPaths,
   type Checkpoint,
   type ProjectRecord,
 } from "../../../lib/projectClient";
-import { Button, Checkbox, Notice } from "../../../ui";
+import { Button, Checkbox, EmptyState, Notice } from "../../../ui";
 import { ContextMenu, useContextMenu } from "../../../ui/ContextMenu";
 import type { SurfaceApi } from "../shared";
 import ChangePreview from "./ChangePreview";
@@ -74,7 +75,7 @@ export default function EditFiles({
     return (
       <div>
         {preview && <p role="status">No changes remain in {preview}.</p>}
-        <p>No files changed.</p>
+        <EmptyState compact title="No files changed." />
       </div>
     );
   return (
@@ -93,9 +94,7 @@ export default function EditFiles({
               onChange={(checked) => select(checked ? paths : [])}
             />
           )}
-          <span>
-            {paths.length} changed file{paths.length === 1 ? "" : "s"}
-          </span>
+          <span>{plural(paths.length, "changed file")}</span>
         </div>
         {canAccept && (
           <>
@@ -104,13 +103,13 @@ export default function EditFiles({
             </span>
             {accepted.length > 0 && (
               <Button
-                size="sm"
+                size="xs"
                 variant="primary"
                 aria-describedby={destinationId}
                 tooltip="Copy the checked files in full"
                 onClick={() => onApply(accepted)}
               >
-                Accept {accepted.length} file{accepted.length === 1 ? "" : "s"}
+                Accept {plural(accepted.length, "file")}
               </Button>
             )}
           </>
@@ -122,7 +121,9 @@ export default function EditFiles({
             {paths.map((path) => (
               <li
                 key={path}
+                className="ui-row"
                 data-current={path === current}
+                data-selected={path === current || undefined}
                 onContextMenu={fileMenu.onContextMenu(path)}
               >
                 {canAccept && (

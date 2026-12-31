@@ -20,7 +20,7 @@ pub async fn run(
     app: Option<tauri::AppHandle>,
 ) -> Result<serde_json::Value, String> {
     if !(1..=MAX_IDEA_AGENTS).contains(&count) {
-        return Err("Invalid idea subagent count".into());
+        return Err("Invalid number of idea assistants".into());
     }
     // The lead waits while its subagents work, so the team counts as them.
     let _calls = crate::model_calls::take(count.into()).await;
@@ -71,7 +71,7 @@ pub async fn run(
             )?;
             claude::idea_team::run(mode, prompt, model, effort, count, Some(progress)).await?
         }
-        _ => return Err("Idea subagents require ChatGPT or Claude Code".into()),
+        _ => return Err("Idea assistants need ChatGPT or Claude".into()),
     };
     children.verify(count)?;
     Ok(

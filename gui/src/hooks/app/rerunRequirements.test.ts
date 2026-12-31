@@ -84,7 +84,7 @@ describe("confirmRerunRequirements", () => {
     await expect(confirmRerunRequirements("run", true)).resolves.toBeNull();
     expect(confirmDialog).toHaveBeenCalledWith(
       "One finished step will run again.",
-      { title: "Finished steps will run again", confirmLabel: "Resume" },
+      { title: "Run finished steps again?", confirmLabel: "Resume review" },
     );
   });
 
@@ -98,8 +98,8 @@ describe("confirmRerunRequirements", () => {
 
     await expect(confirmRerunRequirements("run", true)).resolves.toBeNull();
     expect(confirmDialog).toHaveBeenCalledWith("Parallel: Codex.", {
-      title: "Same agents as before",
-      confirmLabel: "Continue",
+      title: "Use the same models as before?",
+      confirmLabel: "Use same models",
     });
   });
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::runtime;
 use crate::workbench::store::CreateWorkspaceRequest;
 
 #[test]
@@ -178,8 +179,9 @@ fn deleting_a_conversation_removes_its_working_files() {
     assert!(!root.exists());
 }
 
-#[test]
-fn scratch_pruning_preserves_conversation_files_and_rejects_active_turns() {
+#[tokio::test]
+async fn scratch_pruning_preserves_conversation_files_and_rejects_active_turns() {
+    let _turns = crate::test_support::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let store = Store::open_at(temp.path()).unwrap();
     let session = store
@@ -198,11 +200,27 @@ fn scratch_pruning_preserves_conversation_files_and_rejects_active_turns() {
     fs::write(scratch.join("out.txt"), "scratch").unwrap();
     let c = store.connection().unwrap();
     c.execute("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('b',?1,'test','thread',1,'t')", [&session]).unwrap();
-    c.execute("INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at) VALUES('t','b','submit','running','t','t')", []).unwrap();
+    store.record_turn_submission("b", "submit", "turn").unwrap();
+    let removable = || {
+        let report = storage_report(&store).unwrap();
+        let scratch = report
+            .categories
+            .iter()
+            .find(|c| c.key == "job_scratch")
+            .unwrap();
+        (report.active_jobs, scratch.disposable)
+    };
+    let epoch = crate::workbench::claude::fresh_epoch();
+    let permit = runtime::admit_turn(&session).ok().unwrap();
+    runtime::begin_turn_setup(session.clone(), runtime::TurnOrigin::Composer, permit);
+    runtime::accept_local_turn(&session, epoch, "thread", "turn");
+    runtime::finish_turn_setup(&session, false);
+    assert_eq!(removable(), (1, false));
     assert!(prune(&store, &["job_scratch"], true).is_err());
     assert!(file.exists() && scratch.exists());
-    c.execute("UPDATE turns SET state='completed' WHERE id='t'", [])
-        .unwrap();
+    // The turn is still open in the database, as a crash would leave it.
+    runtime::finish_local_turn(epoch, "thread", "turn");
+    assert_eq!(removable(), (0, true));
     let plan = prune(&store, &["job_scratch"], true).unwrap();
     assert_eq!(plan.entries.len(), 1);
     assert!(file.exists());

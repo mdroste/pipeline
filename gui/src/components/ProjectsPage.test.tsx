@@ -11,9 +11,10 @@ import ProjectsPage from "./ProjectsPage";
 import { router } from "../lib/router";
 
 const confirmLeave = vi.hoisted(() => vi.fn());
+const notify = vi.hoisted(() => vi.fn());
 vi.mock("./DialogService", () => ({
   confirmDialog: confirmLeave,
-  notify: vi.fn(),
+  notify,
 }));
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -173,9 +174,9 @@ describe("ProjectsPage", () => {
     );
     await user.click(await screen.findByRole("tab", { name: "Findings" }));
     await user.click(
-      await screen.findByRole("button", { name: "Review First estimate" }),
+      await screen.findByRole("button", { name: /^First estimate/ }),
     );
-    const note = screen.getByLabelText("Collection note or decision rationale");
+    const note = screen.getByLabelText("Note for First estimate");
     await user.type(note, "Keep this note");
     expect(dirty).toHaveBeenLastCalledWith(true);
     await user.click(screen.getByRole("button", { name: "Save note" }));
@@ -211,9 +212,7 @@ describe("ProjectsPage", () => {
     render(<ProjectsPage onOpenRun={vi.fn()} />);
     await screen.findByRole("heading", { name: "Paper revision" });
     fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Edit details" }),
-    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Details…" }));
     await screen.findByRole("textbox", { name: "Collection name" });
     fireEvent.change(screen.getByLabelText("Collection name"), {
       target: { value: "Revised title" },
@@ -254,9 +253,7 @@ describe("ProjectsPage", () => {
     render(<ProjectsPage onOpenRun={vi.fn()} />);
     await screen.findByRole("heading", { name: "Paper revision" });
     fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Edit details" }),
-    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Details…" }));
     await screen.findByRole("textbox", { name: "Collection name" });
     fireEvent.change(screen.getByLabelText("Collection name"), {
       target: { value: "First edit" },
@@ -290,9 +287,7 @@ describe("ProjectsPage", () => {
     );
     await screen.findByRole("heading", { name: "Paper revision" });
     fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Edit details" }),
-    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Details…" }));
     await screen.findByRole("textbox", { name: "Collection name" });
     const save = register.mock.calls[
       register.mock.calls.length - 1
@@ -357,7 +352,7 @@ describe("ProjectsPage", () => {
     });
   });
 
-  it("leaves a project's Revision list out of the collections", async () => {
+  it("leaves a project’s Revision list out of the collections", async () => {
     const single = invoke.getMockImplementation()!;
     invoke.mockImplementation((command: string, args?: never) =>
       command === "list_projects"
@@ -445,7 +440,7 @@ it("names a failed load and retries it", async () => {
   const user = userEvent.setup();
   render(<ProjectsPage onOpenRun={vi.fn()} />);
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("Couldn't load review collections.");
+  expect(alert).toHaveTextContent("Couldn’t load review collections.");
   expect(alert).toHaveTextContent("Disk offline");
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(
@@ -454,7 +449,50 @@ it("names a failed load and retries it", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("creates a collection from the page header's one action", async () => {
+it("moves a collection to Trash at once and brings it back with Undo", async () => {
+  const single = invoke.getMockImplementation()!;
+  let trashed = false;
+  invoke.mockImplementation((command: string, args?: never) => {
+    if (command === "delete_project") trashed = true;
+    else if (command === "restore_trashed_project") trashed = false;
+    else if (command === "list_projects")
+      return Promise.resolve({
+        projects: trashed ? [] : [project],
+        warnings: [],
+      });
+    else return single(command, args);
+    return Promise.resolve();
+  });
+  confirmLeave.mockClear();
+  notify.mockClear();
+  const user = userEvent.setup();
+  render(<ProjectsPage onOpenRun={vi.fn()} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Collection actions" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Move to Trash" }),
+  );
+  await waitFor(() =>
+    expect(notify).toHaveBeenCalledWith(
+      "Moved “Paper revision” to Trash.",
+      "info",
+      expect.objectContaining({ label: "Undo" }),
+    ),
+  );
+  expect(confirmLeave).not.toHaveBeenCalled();
+  expect(screen.queryByRole("heading", { name: "Paper revision" })).toBeNull();
+
+  act(() => notify.mock.calls[0][2].run());
+  expect(
+    await screen.findByRole("heading", { name: "Paper revision" }),
+  ).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith("restore_trashed_project", {
+    id: "paper",
+  });
+});
+
+it("creates a collection from the page header’s one action", async () => {
   const single = invoke.getMockImplementation()!;
   invoke.mockImplementation((command: string, args?: never) =>
     command === "create_project"

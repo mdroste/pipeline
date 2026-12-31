@@ -1,4 +1,7 @@
-import CommandReview, { rememberApproval } from "../CommandReview";
+import CommandReview, {
+  RUN_COMMAND_TITLE,
+  rememberApproval,
+} from "../CommandReview";
 // The primary Run action runs the script with its
 // saved run profile; a profile whose test has not passed runs its test first.
 // Host execution stays behind its review: whenever the command or the script
@@ -15,6 +18,7 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import { projectClient } from "../../lib/projectClient";
 import { profileFor, scriptAdapter } from "../../lib/analysisSetup";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { runOutcomeLabel } from "../../lib/workStatus";
 import type {
   ExecutionProfile,
   ResearchExecution,
@@ -32,15 +36,6 @@ const ACTIVE: ReadonlySet<ResearchExecution["outcome"]> = new Set([
   "queued",
   "running",
 ]);
-const LABELS: Record<ResearchExecution["outcome"], string> = {
-  queued: "Queued…",
-  running: "Running…",
-  completed: "Completed",
-  failed: "Failed",
-  interrupted: "Stopped",
-  timed_out: "Timed out",
-  outcome_unknown: "Outcome unknown",
-};
 const POLL_MS = 1000;
 
 /** The newest run of a profile. */
@@ -134,7 +129,7 @@ export default function ScriptRunControls({
     try {
       await step();
     } catch (cause) {
-      notify(`${lead} ${workbenchErrorMessage(cause)}`);
+      notify(`${lead} ${workbenchErrorMessage(cause)}`, "error");
     } finally {
       setBusy(false);
     }
@@ -153,7 +148,7 @@ export default function ScriptRunControls({
     onShowRun(path, started.id);
   };
   const play = () =>
-    attempt(`Couldn't run ${name}.`, async () => {
+    attempt(`Couldn’t run ${name}.`, async () => {
       if (dirty && !(await save?.())) return;
       const profile = profileFor(
         await executionClient.listExecutionProfiles(workspaceId),
@@ -173,7 +168,7 @@ export default function ScriptRunControls({
     const pending = review;
     if (!pending || dirty || busy) return;
     setReview(null);
-    void attempt(`Couldn't run ${name}.`, async () => {
+    void attempt(`Couldn’t run ${name}.`, async () => {
       rememberApproval(
         await projectClient.authorizeExecution(
           pending.profile.id,
@@ -184,21 +179,22 @@ export default function ScriptRunControls({
     });
   };
   const stop = () =>
-    attempt(`Couldn't stop ${name}.`, async () => {
+    attempt(`Couldn’t stop ${name}.`, async () => {
       if (run) await executionClient.cancelExecution(run.id);
     });
 
   const action = running ? "Stop" : dirty && save ? "Save and run" : "Run";
   const label = action === "Save and run" ? action : `${action} ${name}`;
-  const status = run && `${test ? "Test: " : ""}${LABELS[run.outcome]}`;
+  const status =
+    run && `${test ? "Test: " : ""}${runOutcomeLabel(run.outcome)}`;
   return (
     <>
       {run && (
         <Button
-          size="sm"
+          size="xs"
           variant="quiet"
           aria-label={status ?? undefined}
-          tooltip={`${status} · Show this run's output`}
+          tooltip={`${status} · Show this run’s output`}
           className="file-run-status"
           data-outcome={run.outcome}
           onClick={() => onShowRun(path, run.id)}
@@ -224,7 +220,7 @@ export default function ScriptRunControls({
         aria-label={`Run ${path}`}
       >
         <Button
-          size="sm"
+          size="xs"
           variant={running ? "danger" : "default"}
           tooltip={
             running ? label : `${action} ${path} (${comboLabel(RUN_KEYS)})`
@@ -244,6 +240,7 @@ export default function ScriptRunControls({
           {action}
         </Button>
         <ScriptRunMenu
+          size="xs"
           execute={execute}
           busy={scripts?.busy}
           dirty={dirty}
@@ -251,29 +248,31 @@ export default function ScriptRunControls({
         />
       </div>
       <OverviewDialog
-        title="Review command before running"
+        title={RUN_COMMAND_TITLE}
         open={review !== null}
         onClose={() => setReview(null)}
-      >
-        {review && (
-          <div className="space-y-2 text-xs">
-            <CommandReview
-              preview={review.preview}
-              target={`${review.profile.testStatus === "passed" ? "Run" : "Test"} · ${path}`}
-              timeout={review.profile.timeoutSeconds}
-            />
-            <div className="flex justify-end gap-2">
+        footer={
+          review && (
+            <>
               <Button onClick={() => setReview(null)}>Cancel</Button>
               <Button
                 variant="primary"
                 disabled={dirty || busy}
                 onClick={authorize}
               >
-                Authorize this command and{" "}
+                Allow and{" "}
                 {review.profile.testStatus === "passed" ? "run" : "test"}
               </Button>
-            </div>
-          </div>
+            </>
+          )
+        }
+      >
+        {review && (
+          <CommandReview
+            preview={review.preview}
+            target={`${review.profile.testStatus === "passed" ? "Run" : "Test"} · ${path}`}
+            timeout={review.profile.timeoutSeconds}
+          />
         )}
       </OverviewDialog>
     </>

@@ -215,6 +215,18 @@ test("release has one draft coordinator behind quality gates and no publication 
   assert.doesNotMatch(contents, /--clobber|--draft=false|gh release edit/);
 });
 
+test("a release started on a branch fails instead of passing with every job skipped", () => {
+  const { jobs } = yaml.load(readText(".github", "workflows", "release.yml"));
+  const { "require-tag": guard, ...others } = jobs;
+  assert.equal(guard.if, "github.ref_type != 'tag'");
+  const [step] = guard.steps;
+  assert.match(step.run, /::error::.*release tag/);
+  assert.match(step.run, /^exit 1$/m);
+  // A job runs only if the ones it needs did, so checking where each starts is enough.
+  for (const [name, job] of Object.entries(others))
+    assert.ok(job.if === "github.ref_type == 'tag'" || job.needs, name);
+});
+
 test("macOS release selections always build both architectures, including by default", () => {
   const workflow = yaml.load(readText(".github", "workflows", "release.yml"));
   const platform = workflow.on.workflow_dispatch.inputs.platform;

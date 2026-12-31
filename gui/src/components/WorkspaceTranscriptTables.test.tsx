@@ -42,7 +42,7 @@ it("gives answer tables plain ruled cells and their own scroll", () => {
   expect(cells).toMatch(/text-align: left;/);
   const header = rule(".workspace-message-body th");
   expect(header).toMatch(/background: var\(--ui-sunken\);/);
-  expect(header).toMatch(/font-weight: 600;/);
+  expect(header).toMatch(/font-weight: var\(--ui-weight-semibold\);/);
   // Tokens only, so both themes follow, and no zebra stripes.
   for (const body of [table, cells, header])
     expect(body).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);

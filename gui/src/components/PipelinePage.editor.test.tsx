@@ -11,6 +11,7 @@ import {
   adaptiveCatalog,
   addBlankStep,
   useAdvancedEditor,
+  workflowAction,
   resetPipelinePageMocks,
 } from "./PipelinePage.test-support";
 import PipelinePage from "./PipelinePage";
@@ -46,7 +47,7 @@ describe("PipelinePage editor", () => {
     await screen.findByRole("combobox", { name: "Workflow" });
 
     expect(
-      screen.getByRole("region", { name: "Review overview" }),
+      screen.getByRole("region", { name: "Workflow overview" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("navigation", { name: "Review outline" }),
@@ -58,11 +59,11 @@ describe("PipelinePage editor", () => {
       screen.getByRole("menu", { name: "Workflow actions" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("menuitem", { name: "Export selected step" }),
+      screen.getByRole("menuitem", { name: "Export selected step…" }),
     ).toBeDisabled();
   });
 
-  it("uses the app's word for a review in designer dialogs", async () => {
+  it("uses the app’s word for a review in designer dialogs", async () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
@@ -143,9 +144,9 @@ describe("PipelinePage editor", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "+ Add step" }));
+    await user.click(screen.getByRole("button", { name: "Add step" }));
     expect(
-      screen.getByRole("dialog", { name: "Add review step" }),
+      screen.getByRole("dialog", { name: "Add step" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create step" })).toBeDisabled();
     await user.type(
@@ -167,23 +168,21 @@ describe("PipelinePage editor", () => {
       "Identification audit",
     );
     expect(screen.getByTestId("step-summary")).toHaveTextContent(
-      "Runs after its selected dependencies using the review’s default provider",
+      "Runs after its selected dependencies using the workflow’s default provider",
     );
     expect(screen.getByTestId("step-summary")).toHaveTextContent(
-      "Produces structured issues JSON",
+      "Produces findings in a fixed format",
     );
     expect(screen.getByRole("tab", { name: "Prompt" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(
-      screen.getByRole("tab", { name: "Inputs & dependencies" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Inputs" })).toBeInTheDocument();
     expect(
       screen.getByRole("tab", { name: "When it runs" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tab", { name: "Model & agents" }),
+      screen.getByRole("tab", { name: "Model and agents" }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -248,7 +247,7 @@ describe("PipelinePage editor", () => {
     });
   });
 
-  it("copies an adaptive agent into an independently editable workflow step", async () => {
+  it("copies a specialist into an independently editable workflow step", async () => {
     const user = userEvent.setup();
     const defaultPrompt = macroSpecialist.prompt;
     mockLoad(makeConfig(), {
@@ -258,20 +257,21 @@ describe("PipelinePage editor", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "+ Add step" }));
-    await user.click(screen.getByRole("tab", { name: "Adaptive agent" }));
-    expect(await screen.findByText("Choose an adaptive agent")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    await user.click(screen.getByRole("tab", { name: "Specialist" }));
     expect(
       screen.getByRole("tab", { name: "Guided setup" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Blank step" })).toBeInTheDocument();
 
     const search = screen.getByRole("searchbox", {
-      name: "Search adaptive agents",
+      name: "Search specialists",
     });
     await user.type(search, "macro");
     await user.click(
-      screen.getByRole("button", { name: "Economics — Macroeconomics" }),
+      await screen.findByRole("button", {
+        name: "Economics — Macroeconomics",
+      }),
     );
     expect(screen.getByRole("button", { name: "Copy step" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Copy step" }));
@@ -320,9 +320,7 @@ describe("PipelinePage editor", () => {
     await useAdvancedEditor(user);
 
     await user.click(screen.getAllByRole("button", { name: "Technical" })[0]);
-    await user.click(
-      screen.getByRole("tab", { name: "Inputs & dependencies" }),
-    );
+    await user.click(screen.getByRole("tab", { name: "Inputs" }));
     expect(
       screen.queryByRole("button", { name: "Prior reports" }),
     ).not.toBeInTheDocument();
@@ -365,7 +363,7 @@ describe("PipelinePage editor", () => {
     // switch asks first and then gives the step the primary input instead.
     confirmDialog.mockResolvedValueOnce(true);
     await user.click(
-      screen.getByRole("button", { name: "Independently (parallel)" }),
+      screen.getByRole("radio", { name: "Independently (parallel)" }),
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -431,7 +429,9 @@ describe("PipelinePage editor", () => {
     await user.click(await screen.findByRole("button", { name: "Technical" }));
     await user.click(screen.getByRole("button", { name: "Step actions" }));
     expect(screen.queryByRole("menuitem", { name: "Move up" })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "Remove step" })).toBeVisible();
+    expect(
+      screen.getByRole("menuitem", { name: "Remove step…" }),
+    ).toBeVisible();
     await user.keyboard("{Escape}");
     expect(
       screen.getByRole("textbox", { name: "Step label" }),
@@ -442,13 +442,13 @@ describe("PipelinePage editor", () => {
 
     await user.click(screen.getByRole("combobox", { name: "Choose a stage" }));
     await user.click(
-      screen.getByRole("option", { name: /Input & extraction/ }),
+      screen.getByRole("option", { name: /Input and PDF reading/ }),
     );
     expect(
-      screen.getByRole("combobox", { name: "Review input mode" }),
+      screen.getByRole("combobox", { name: "Input mode" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("combobox", { name: "PDF extraction method" }),
+      screen.getByRole("combobox", { name: "Method" }),
     ).toBeInTheDocument();
   });
 
@@ -463,10 +463,9 @@ describe("PipelinePage editor", () => {
     const enabled = screen.getByRole("switch", { name: "Enabled" });
     await user.click(enabled);
     expect(confirmDialog.mock.calls[0][0]).toBe(
-      "Disabling this step removes dependencies or artifact access from 1 downstream step. Continue?",
+      "1 later step stops waiting for it or reading its results.",
     );
-    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await workflowAction(user, /^Undo/);
     expect(enabled).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByRole("button", { name: "Use for a new review" }),
@@ -502,7 +501,7 @@ describe("PipelinePage editor", () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows shared context reuse as the Paper Review default", async () => {
+  it("turns off reuse of the shared input context", async () => {
     const user = userEvent.setup();
     mockLoad(
       {
@@ -517,15 +516,13 @@ describe("PipelinePage editor", () => {
     await user.click(
       screen.getByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Workflow settings" }),
+    );
     const toggle = screen.getByRole("switch", {
       name: "Reuse shared input context",
     });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("Built-in default")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Paper Review and Slide Review enable this by default/),
-    ).toBeInTheDocument();
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "false");
 
@@ -575,9 +572,11 @@ describe("PipelinePage editor", () => {
     await user.click(
       screen.getByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Workflow settings" }),
+    );
     const choices = screen.getByRole("textbox", {
-      name: "Variable Tone choices",
+      name: /^Choices for Tone/,
     });
     await user.type(choices, "Minor revision, Major revision");
     await user.keyboard("{Meta>}s{/Meta}");

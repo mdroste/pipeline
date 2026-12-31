@@ -246,6 +246,10 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/051_paper_revision.sql"),
         "Failed to version document edits",
     ),
+    (
+        include_str!("../migrations/052_folder_volumes.sql"),
+        "Failed to record the volumes of project folders",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

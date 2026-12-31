@@ -139,23 +139,21 @@ fn run_bounded_owned(
     let started = Instant::now();
     let mut wait = Duration::from_millis(1);
     let result = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if cancelled() => {
+        match crate::process_tree::child_exited(&mut child) {
+            Ok(true) => break Ok(()),
+            Ok(false) if cancelled() => {
                 crate::process_tree::kill_independent_process(pid);
                 let _ = child.kill();
-                let _ = child.wait();
                 break Err("Subprocess cancelled".into());
             }
-            Ok(None) if started.elapsed() >= timeout => {
+            Ok(false) if started.elapsed() >= timeout => {
                 if pid > 0 {
                     crate::process_tree::kill_process(pid);
                 }
                 let _ = child.kill();
-                let _ = child.wait();
                 break Err(format!("Subprocess timed out after {}s", timeout.as_secs()));
             }
-            Ok(None) => {
+            Ok(false) => {
                 std::thread::sleep(wait);
                 wait = (wait * 2).min(Duration::from_millis(25));
             }
@@ -164,7 +162,6 @@ fn run_bounded_owned(
                     crate::process_tree::kill_process(pid);
                 }
                 let _ = child.kill();
-                let _ = child.wait();
                 break Err(format!("Failed waiting for subprocess: {e}"));
             }
         }
@@ -172,7 +169,8 @@ fn run_bounded_owned(
 
     // A leader can exit after spawning a descendant that inherited its pipe.
     // Do not let that descendant make the probe join forever. Give normal EOF
-    // a short grace period, then terminate the owned process tree.
+    // a short grace period, then terminate the owned process tree. The leader is
+    // reaped only after that: until then its ID, and its group's, stay its own.
     let drain_grace = Duration::from_secs(1);
     let mut stdout_result = stdout_rx.recv_timeout(drain_grace).ok();
     let mut stderr_result = stderr_rx.recv_timeout(drain_grace).ok();
@@ -181,7 +179,6 @@ fn run_bounded_owned(
             crate::process_tree::kill_process(pid);
         }
         let _ = child.kill();
-        let _ = child.wait();
         if stdout_result.is_none() {
             stdout_result = stdout_rx.recv_timeout(Duration::from_secs(2)).ok();
         }
@@ -189,6 +186,7 @@ fn run_bounded_owned(
             stderr_result = stderr_rx.recv_timeout(Duration::from_secs(2)).ok();
         }
     }
+    let ended = child.wait();
     if pid > 0 {
         if independent {
             crate::process_tree::unregister_independent_child_pid(pid);
@@ -207,9 +205,9 @@ fn run_bounded_owned(
     }
     let (stdout, stdout_truncated) = stdout_result.unwrap_or_default();
     let (stderr, stderr_truncated) = stderr_result.unwrap_or_default();
-    let status = result?;
+    result?;
     Ok(BoundedOutput {
-        status,
+        status: ended.map_err(|e| format!("Failed waiting for subprocess: {e}"))?,
         stdout,
         stderr,
         stdout_truncated,
@@ -229,6 +227,18 @@ mod tests {
         assert!(output.status.success());
         assert_eq!(output.stdout, b"1234");
         assert!(output.stdout_truncated);
+    }
+
+    #[test]
+    fn only_a_process_not_yet_reaped_is_signalled() {
+        crate::process_tree::SIGNALLED_OWNED.take();
+        // The command ends at once and leaves a program holding its output.
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 30 & printf started; exit 3"]);
+        let output = run_bounded_independent(&mut command, Duration::from_secs(20), 1024).unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.stdout, b"started");
+        assert_eq!(crate::process_tree::SIGNALLED_OWNED.take(), [true]);
     }
 
     #[test]

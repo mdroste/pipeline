@@ -13,6 +13,15 @@ pub(super) struct NamedInputs {
     pub(super) planning_inputs: Vec<crate::pipeline::orient::SupportingInput>,
 }
 
+/// Say which input could not be read. A stopped review keeps Pipeline's own
+/// wording, which the callers recognize.
+fn name_failure(label: &str, error: String) -> String {
+    if crate::cancellation::is_pipeline_cancellation_error(&error) {
+        return error;
+    }
+    format!("{label}: {error}")
+}
+
 pub(super) async fn capture_named_inputs(
     app: &crate::emit::EventBus,
     config: &crate::pipeline_config::PipelineConfig,
@@ -39,11 +48,7 @@ pub(super) async fn capture_named_inputs(
             return Err("Pipeline cancelled".into());
         }
         let attachment = attachments::kind(&slot.key).is_some();
-        let provided = provided_inputs
-            .get(&slot.key)
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty());
-        let path = match provided {
+        let path = match attachments::chosen_path(provided_inputs, &slot.key) {
             Some(p) => p,
             None => {
                 if slot.required {
@@ -90,28 +95,28 @@ pub(super) async fn capture_named_inputs(
             .into_owned();
         crate::commands::reuse_artifacts::retain_named_source(&slot.key, &captured, writer)?;
         runtime_extra_sources.insert(slot.key.clone(), captured_path.clone());
-        let mut ex = match slot.mode.as_str() {
-            "folder" if attachment => extract::ingest_attached_folder(&captured_path).await?,
-            "folder" => extract::ingest_folder_async(&captured_path).await?,
-            _ if attachment && attachments::research_text(path) => {
-                let file = std::path::PathBuf::from(&captured_path);
-                crate::run_scope::spawn_blocking(move || extract::read_text_document(&file))
-                    .await
-                    .map_err(|e| format!("Could not read {}: {e}", slot.label))?
-                    .map_err(|e| format!("{}: {e}", slot.label))?
-            }
-            _ => extract::extract(app, &captured_path, &config.extraction).await?,
-        };
-        if attachment {
-            let name = crate::commands::basename(path);
-            ex.text.insert_str(0, &attachments::heading(&name));
-        }
-        let rel_path = extra_input_artifact_path(input_index, &slot.key);
         let label = if slot.label.is_empty() {
             &slot.key
         } else {
             &slot.label
         };
+        let extracted = match slot.mode.as_str() {
+            "folder" if attachment => extract::ingest_attached_folder(&captured_path).await,
+            "folder" => extract::ingest_folder_async(&captured_path).await,
+            _ if attachment && attachments::research_text(path) => {
+                let file = std::path::PathBuf::from(&captured_path);
+                crate::run_scope::spawn_blocking(move || extract::read_text_document(&file))
+                    .await
+                    .map_err(|e| format!("Could not read {label}: {e}"))?
+            }
+            _ => extract::extract(app, &captured_path, &config.extraction).await,
+        };
+        let mut ex = extracted.map_err(|error| name_failure(label, error))?;
+        if attachment {
+            let name = crate::commands::basename(path);
+            ex.text.insert_str(0, &attachments::heading(&name));
+        }
+        let rel_path = extra_input_artifact_path(input_index, &slot.key);
         for note in &ex.quality_notes {
             crate::pipeline::logging::emit(app, format!("WARNING: {label}: {note}"));
         }

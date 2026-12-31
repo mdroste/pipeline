@@ -83,7 +83,7 @@ Grade 3 gains most.\\footnote{See the register.}`);
     );
   });
 
-  it("doesn't leave a footnote without its sentence", () => {
+  it("doesn’t leave a footnote without its sentence", () => {
     const card = paragraph(source, sentence("M1", "Grade 3 gains most."));
     const text = withChoices(card, all(card), source);
     expect(text).toBe(source);
@@ -93,7 +93,7 @@ Grade 3 gains most.\\footnote{See the register.}`);
   });
 });
 
-describe("in a project's LaTeX", () => {
+describe("in a project’s LaTeX", () => {
   const paper =
     "The “class-size effect” is 2% – a lot. It costs $5 & more. Attendance rises (Rivera 2004).";
   const source =
@@ -115,7 +115,7 @@ describe("in a project's LaTeX", () => {
     expect(absentChoices(card, all(card), text, source)).toEqual([]);
   });
 
-  it("says when it can't find one", () => {
+  it("says when it can’t find one", () => {
     const card = paragraph(
       paper,
       sentence("M1", "Attendance rises (Rivera 2004)."),
@@ -145,7 +145,7 @@ describe("in a project's LaTeX", () => {
   });
 });
 
-describe("the choices a text doesn't have", () => {
+describe("the choices a text doesn’t have", () => {
   const card = paragraph(
     "Attendance rises. It reflects illness. Attendance rises.",
     sentence("M1", "It reflects illness."),

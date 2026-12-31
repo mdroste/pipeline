@@ -23,6 +23,7 @@ import {
 } from "../../ui";
 import { Icon } from "../../ui/icons";
 import { copyText } from "../../lib/clipboard";
+import { baseName } from "../../lib/fileTree";
 import type {
   ChangedFile,
   ConflictChoice,
@@ -44,7 +45,7 @@ import {
   withRenames,
 } from "./excludedFiles";
 import { FileName, StatusMark } from "./fileRows";
-import { formatBytes } from "../../lib/format";
+import { formatBytes, plural } from "../../lib/format";
 
 /** Files reads no generated input, though an earlier version could commit one. */
 const opensInFiles = (file: ChangedFile) =>
@@ -149,7 +150,7 @@ function FileActions({
         ref={button}
         size="sm"
         className="vc-row-more"
-        label={`More actions for ${file.path}`}
+        label={`Actions for ${file.path}`}
         tooltip="More actions"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -159,7 +160,7 @@ function FileActions({
           setOpen(!open);
         }}
       >
-        <Icon name="more" className="h-4 w-4" />
+        <Icon name="more" />
       </IconButton>
       <Menu
         open={open}
@@ -220,9 +221,7 @@ function IdentityForm({
         onSave(name, email);
       }}
     >
-      <p>
-        Commits record who made them. Add your name and email for this project.
-      </p>
+      <h3>Your name and email for commits</h3>
       <TextField
         label="Your name"
         autoComplete="name"
@@ -306,7 +305,8 @@ const FileList = memo(function FileList({
         {files.map((file) => (
           <li
             key={file.path}
-            className={`vc-file${file.path === currentPath ? " is-selected" : ""}`}
+            className="vc-file ui-row"
+            data-selected={file.path === currentPath || undefined}
             onContextMenu={menu.onContextMenu(file)}
           >
             {!merging && (
@@ -439,6 +439,7 @@ export default function ChangesPane({
   const discard = useCallback(
     async (file: ChangedFile) => {
       const isNew = file.status === "untracked" || file.status === "added";
+      const name = baseName(file.path);
       const confirmed = await confirmDialog(
         isNew
           ? `Move ${file.path} to the Trash?`
@@ -447,14 +448,14 @@ export default function ChangesPane({
             : `Discard your changes to ${file.path}? Your current copy goes to the Trash, and the file returns to its last commit.`,
         isNew
           ? {
-              title: "Move to Trash?",
+              title: `Move “${name}” to the Trash?`,
               confirmLabel: "Move to Trash",
               destructive: true,
             }
           : file.status === "deleted"
-            ? { title: "Restore this file?", confirmLabel: "Restore file" }
+            ? { title: `Restore “${name}”?`, confirmLabel: "Restore file" }
             : {
-                title: "Discard changes?",
+                title: `Discard changes to “${name}”?`,
                 confirmLabel: "Discard changes",
                 destructive: true,
               },
@@ -495,7 +496,7 @@ export default function ChangesPane({
         const confirmed = await confirmDialog(
           `Keep ${version} of ${path}? Your current copy goes to the Trash, with any edits you made to it.`,
           {
-            title: "Keep one version?",
+            title: `Keep ${version} of “${baseName(path)}”?`,
             confirmLabel:
               choice === "ours" ? "Keep this version" : "Keep incoming version",
             destructive: true,
@@ -517,11 +518,7 @@ export default function ChangesPane({
       <>
         <aside className="vc-list" aria-label="Changed files">
           <div className="vc-list-empty">
-            <EmptyState
-              compact
-              title="No changes to commit."
-              description="Edits to files in this folder appear here."
-            />
+            <EmptyState compact title="No changes to commit." />
           </div>
         </aside>
         <div className="vc-detail" />
@@ -531,7 +528,7 @@ export default function ChangesPane({
   const unresolved = conflicts.length + view.outsideConflicts;
   const commitLabel = merging
     ? `Commit ${operation}`
-    : `Commit ${included.length} ${included.length === 1 ? "file" : "files"}${view.status.branch ? ` to ${view.status.branch}` : ""}`;
+    : `Commit ${plural(included.length, "file")}${view.status.branch ? ` to ${view.status.branch}` : ""}`;
   return (
     <>
       <aside className="vc-list" aria-label="Changed files">
@@ -586,9 +583,9 @@ export default function ChangesPane({
             />
           )}
           <span>
-            {files.length}
-            {view.filesTruncated ? "+" : ""} changed{" "}
-            {files.length === 1 ? "file" : "files"}
+            {view.filesTruncated
+              ? `${files.length.toLocaleString()}+ changed files`
+              : plural(files.length, "changed file")}
           </span>
         </div>
         <FileList
@@ -607,8 +604,8 @@ export default function ChangesPane({
         />
         {view.filesTruncated && (
           <p className="vc-list-note">
-            Showing the first {files.length.toLocaleString()} changed files. The
-            rest appear after you commit these.
+            Showing the first {plural(files.length, "changed file")}. The rest
+            appear after you commit these.
           </p>
         )}
         <div className="vc-commit">
@@ -647,7 +644,7 @@ export default function ChangesPane({
                 onClick={() => void commit()}
               >
                 {unresolved
-                  ? `Resolve ${unresolved} ${unresolved === 1 ? "conflict" : "conflicts"} first`
+                  ? `Resolve ${plural(unresolved, "conflict")} first`
                   : commitLabel}
               </Button>
             </>

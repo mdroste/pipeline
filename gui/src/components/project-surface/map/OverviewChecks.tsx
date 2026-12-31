@@ -1,9 +1,11 @@
+import Badge from "../../../ui/Badge";
 import { Icon } from "../../../ui/icons";
 import {
   attentionFirst,
   checkTone,
   type MapTone,
 } from "../../../lib/project-map/derive";
+import { plural } from "../../../lib/format";
 import type { MapCheck, ProjectChecks } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
 import {
@@ -17,11 +19,12 @@ export function ToneMark({ tone }: { tone: MapTone }) {
   return tone === "ok" ? (
     <Icon name="check" className="map-check-mark ui-status--ok" />
   ) : (
-    <span
-      className={`map-check-mark ui-status--${tone}`}
-      data-hollow={tone === "idle" || undefined}
-    >
-      <i aria-hidden="true" className="ui-status-dot" />
+    <span className="map-check-mark">
+      {tone === "idle" ? (
+        <i aria-hidden="true" className="map-check-ring ui-status--idle" />
+      ) : (
+        <Badge kind={tone} label="" />
+      )}
     </span>
   );
 }
@@ -35,38 +38,30 @@ export const CHECK_STATUS_LABEL: Record<MapCheck["status"], string> = {
   pass: "Holds",
   attention: "Needs a look",
   info: "For information",
-  unknown: "Could not be checked",
+  unknown: "Couldn’t be checked",
 };
 
 /**
- * Overview's short summary of the checks: the few that need a look first,
- * each a way to its evidence. The full list is the Checks view; there is no
- * second one.
+ * Overview's short summary of the checks, shown while one needs a look: those
+ * first, each a way to its evidence. The full list is the Checks view; there
+ * is no second one.
  */
 export default function OverviewChecks({
   checks,
-  loading,
   onAction,
 }: {
   checks: ProjectChecks | null;
-  loading: boolean;
   onAction: (action: OverviewAction) => void;
 }) {
-  if (!checks?.checks.length) return null;
-  const rows = attentionFirst(checks.checks);
+  const rows = attentionFirst(checks?.checks ?? []);
   const needs = rows.filter((check) => check.status === "attention").length;
+  if (!needs) return null;
   const open = (id?: string) =>
     onAction({ kind: "tab", label: "Checks", tab: "checks", targetId: id });
   return (
     <OverviewSection
       title="Checks"
-      meta={
-        loading
-          ? "Reading the folder…"
-          : needs
-            ? `${needs} ${needs === 1 ? "needs" : "need"} a look`
-            : `${rows.length} ${rows.length === 1 ? "check" : "checks"}`
-      }
+      meta={`${plural(needs, "needs", "need")} a look`}
       seeAll={{ label: "All checks", onClick: () => open() }}
       className="map-checks"
     >

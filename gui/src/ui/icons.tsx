@@ -57,11 +57,15 @@ export type IconName =
   | "clock"
   | "grip"
   | "lock"
-  | "eye";
+  | "eye"
+  | "pin"
+  | "external"
+  | "branch";
 
-/** The icon sizes: 14px for dense metadata, 16px in buttons and rows, 18px
- * (the default without a className) for navigation. Nothing smaller: the
- * strokes are drawn for 18px and blur below 14px. */
+/** The icon sizes: 14px for dense metadata, 16px in rows, 18px (the default
+ * without a className) for navigation. Nothing smaller: the strokes are drawn
+ * for 18px and blur below 14px. An icon directly inside a Button, IconButton
+ * or .ui-button needs no size: the control gives it 14px or 16px. */
 const ICON_SIZE = {
   sm: "h-3.5 w-3.5",
   md: "h-4 w-4",
@@ -71,12 +75,16 @@ const ICON_SIZE = {
 export function Icon({
   name,
   size,
+  keepSize = false,
   className,
   style,
 }: {
   name: IconName;
   /** One of ICON_SIZE; combines with className (layout, color). */
   size?: keyof typeof ICON_SIZE;
+  /** Keep this size inside a button too. Only for a button drawn as a card or
+   * a row, whose icon belongs to its text and not to the control. */
+  keepSize?: boolean;
   /** Without size, this sets the size too (h-4 w-4). */
   className?: string;
   style?: CSSProperties;
@@ -91,6 +99,7 @@ export function Icon({
     stroke: "currentColor",
     strokeWidth: 1.65,
     "aria-hidden": true as const,
+    "data-keep-size": keepSize ? "" : undefined,
   };
 
   switch (name) {
@@ -106,6 +115,29 @@ export function Icon({
         <svg {...common}>
           <circle cx="12" cy="12" r="9" />
           <path strokeLinecap="round" d="M12 11v6m0-10h.01" />
+        </svg>
+      );
+    case "branch":
+      return (
+        <svg {...common}>
+          <circle cx="7" cy="6" r="2.25" />
+          <circle cx="7" cy="18" r="2.25" />
+          <circle cx="17" cy="8" r="2.25" />
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M7 8.25v7.5m10-5.5V11a3.5 3.5 0 0 1-3.5 3.5H7"
+          />
+        </svg>
+      );
+    case "external":
+      return (
+        <svg {...common}>
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M14 4.5h5.5V10m0-5.5-8.5 8.5m7.5 1v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7A1.5 1.5 0 0 1 6 5.5h4"
+          />
         </svg>
       );
     case "minus":
@@ -629,6 +661,16 @@ export function Icon({
             strokeLinecap="round"
             strokeLinejoin="round"
             d="M7 17 17 7m-8 0h8v8"
+          />
+        </svg>
+      );
+    case "pin":
+      return (
+        <svg {...common}>
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M8.5 4.5h7M9.5 4.5v5.25L6.5 13v1.5h11V13l-3-3.25V4.5M12 14.5V20"
           />
         </svg>
       );

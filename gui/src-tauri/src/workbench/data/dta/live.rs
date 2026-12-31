@@ -389,6 +389,7 @@ impl<R: Read + Seek> Live<R> {
             start: start as usize,
             rows,
             page_size: PREVIEW_ROWS,
+            column_count: None,
             sheet: None,
             sheets: Vec::new(),
             missing_codes,

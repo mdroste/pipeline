@@ -194,7 +194,7 @@ impl Store {
         }
         if current.overrides.get("projectCheckpointId").is_some() {
             return Err(WorkbenchError::invalid(
-                "Task conversations stay with the project that owns their task copy",
+                "This conversation works in an edit’s copy, so it stays with that project.",
             ));
         }
         if let Some(workspace_id) = &request.workspace_id {
@@ -226,7 +226,7 @@ impl Store {
             .flatten()
         {
             return Err(WorkbenchError::invalid(format!(
-                "This conversation uses the recipe \"{name}\", which belongs to its current project. Disable the recipe, then move it."
+                "This conversation uses the guided task \"{name}\", which belongs to its current project. Turn off the guided task, then move it."
             )));
         }
         let bound_records: i64 = transaction

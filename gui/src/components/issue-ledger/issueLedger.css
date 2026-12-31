@@ -1,0 +1,8 @@
+/* A finding across reviews is a row of the report's Findings tab
+   (report-workspace/findings.css) without the report's numbering. */
+.finding-ledger .finding-row-line {
+  grid-template-columns: 4.25rem minmax(0, 1fr);
+}
+.finding-ledger .finding-row-detail {
+  padding-left: var(--ui-space-3);
+}

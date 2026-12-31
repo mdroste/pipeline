@@ -139,7 +139,7 @@ it("leads a folder with no repository to one first step", async () => {
   );
   await waitFor(() => expect(actions()).toEqual([{ kind: "initialize" }]));
   expect(
-    await screen.findByRole("button", { name: /Branch\s*main/ }),
+    await screen.findByRole("button", { name: "Branch: main" }),
   ).toBeVisible();
 });
 
@@ -147,7 +147,7 @@ it("explains a missing Git and a folder Git refuses", async () => {
   stub({ state: "gitMissing" });
   const first = page();
   expect(
-    await screen.findByText("Git isn't installed on this computer."),
+    await screen.findByText("Git isn’t installed on this computer."),
   ).toBeVisible();
   first.unmount();
   stub({ state: "notRepository", problem: "Git refuses this folder." });
@@ -239,7 +239,7 @@ it("keeps a file left out after Open in Files closes the page", async () => {
   await commitChecked();
 });
 
-it("keeps each project's unchecked files to itself", async () => {
+it("keeps each project’s unchecked files to itself", async () => {
   stub(leftOut());
   const first = page("left-out-one");
   fireEvent.click(
@@ -298,7 +298,7 @@ it("confirms before discarding a file", async () => {
   stub(repository({ files: [file("paper.tex")] }));
   page();
   fireEvent.click(
-    await screen.findByRole("button", { name: "More actions for paper.tex" }),
+    await screen.findByRole("button", { name: "Actions for paper.tex" }),
   );
   fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes…" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
@@ -309,7 +309,7 @@ it("confirms before discarding a file", async () => {
 
   vi.mocked(confirmDialog).mockResolvedValue(true);
   fireEvent.click(
-    screen.getByRole("button", { name: "More actions for paper.tex" }),
+    screen.getByRole("button", { name: "Actions for paper.tex" }),
   );
   fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes…" }));
   await waitFor(() =>
@@ -317,7 +317,7 @@ it("confirms before discarding a file", async () => {
   );
 });
 
-it("offers the next sync step for the branch's state", async () => {
+it("offers the next sync step for the branch’s state", async () => {
   stub(repository({}, { behind: 2, ahead: 1 }));
   const behind = page();
   fireEvent.click(await screen.findByRole("button", { name: "Pull 2" }));
@@ -358,9 +358,7 @@ it("offers sync for a remote whose address shows no host", async () => {
   expect(await screen.findByRole("button", { name: "Push 1" })).toBeVisible();
   expect(screen.getByText("Remote origin")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Connect remote" })).toBeNull();
-  fireEvent.click(
-    screen.getByRole("button", { name: "More version control actions" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   expect(
     screen.getByRole("menuitem", { name: "Check the remote for updates" }),
   ).toBeVisible();
@@ -393,7 +391,7 @@ it("keeps the commit message after the page closes", async () => {
   ).toHaveValue("A long description of the change.");
 });
 
-it("keeps each project's commit message to itself", async () => {
+it("keeps each project’s commit message to itself", async () => {
   stub(repository({ files: [file("paper.tex")] }));
   const first = page();
   fireEvent.change(
@@ -453,7 +451,7 @@ it("brings back Stop when the page returns to a running push", async () => {
   expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
 });
 
-it("shows a push's failure on the way back to the page", async () => {
+it("shows a push’s failure on the way back to the page", async () => {
   const { pending } = pendingPush(repository());
   const first = page();
   fireEvent.click(await screen.findByRole("button", { name: "Push 2" }));
@@ -490,7 +488,7 @@ it("offers a Bitbucket token, not a bug report, when no sign-in is saved", async
 
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Run git fetch first.");
-  expect(alert).not.toHaveTextContent("GitHub Issues");
+  expect(alert).not.toHaveTextContent("Report this");
   fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
   expect(openExternal).toHaveBeenLastCalledWith(
     "https://id.atlassian.com/manage-profile/security/api-tokens",
@@ -499,7 +497,7 @@ it("offers a Bitbucket token, not a bug report, when no sign-in is saved", async
 
 it("names files a pull would write over, with no bug report", async () => {
   const message =
-    "This pull would write over a file that isn't in Git, so there would be no copy to go back to: output/table1.tex.";
+    "This pull would write over a file that isn’t in Git, so there would be no copy to go back to: output/table1.tex.";
   stub(repository({}, { behind: 1 }));
   page();
   mock.mockImplementation(async (command: string) => {
@@ -534,20 +532,17 @@ it("asks where a branch goes instead of naming one of several remotes", async ()
   );
   page();
   const choose = await screen.findByRole("button", {
-    name: "Choose destination",
+    name: "Choose remote",
   });
-  expect(screen.getByText("No destination chosen")).toBeVisible();
+  expect(screen.getByText("No remote chosen")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Publish|Connect/ })).toBeNull();
-  const section = screen
-    .getByText("Remote destinations")
-    .closest("details") as HTMLDetailsElement;
-  expect(section.open).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(choose);
-  expect(section.open).toBe(true);
+  expect(screen.getByRole("dialog", { name: "Remotes" })).toBeVisible();
   expect(actions()).toEqual([]);
 
   // Nothing is preselected but the branch's own name.
-  const select = screen.getByRole("button", { name: "Select destination" });
+  const select = screen.getByRole("button", { name: "Use this remote" });
   expect(select).toBeDisabled();
   fireEvent.click(screen.getByRole("combobox", { name: "Remote" }));
   fireEvent.click(
@@ -559,9 +554,10 @@ it("asks where a branch goes instead of naming one of several remotes", async ()
       { kind: "selectRemote", name: "private", branch: "confidential" },
     ]),
   );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("says why it can't publish, and where Push goes when that differs", async () => {
+it("says why it can’t publish, and where Push goes when that differs", async () => {
   const at = (owner: string) => ({
     name: "origin",
     host: "github.com",
@@ -588,7 +584,7 @@ it("says why it can't publish, and where Push goes when that differs", async () 
   expect(screen.getByRole("button", { name: "Publish branch" })).toBeDisabled();
 });
 
-it("shows each branch's own destination after a switch", async () => {
+it("shows each branch’s own destination after a switch", async () => {
   const remote = (name: string) => ({
     name,
     host: "github.com",
@@ -605,8 +601,9 @@ it("shows each branch's own destination after a switch", async () => {
   stub(on("main"), on("draft"));
   page();
   const destination = () =>
-    screen.getByLabelText<HTMLInputElement>("Destination branch").value;
-  await screen.findByText("Remote destinations");
+    screen.getByLabelText<HTMLInputElement>("Branch on the remote").value;
+  fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remotes…" }));
   expect(destination()).toBe("main");
   fireEvent.click(screen.getByRole("button", { name: /^Branch/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
@@ -642,7 +639,7 @@ it("asks before Git passes over an unsaved draft", async () => {
   );
   stub(repository({ files: [file("paper.tex"), file("notes.txt")] }));
   page();
-  fireEvent.click(await screen.findByRole("button", { name: /Branch\s*main/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Branch: main" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   expect(vi.mocked(confirmDialog).mock.calls[0][0]).toContain(
@@ -669,7 +666,7 @@ it("asks about a draft in Write, but not one in a working copy", async () => {
   );
   stub(repository({ files: [file("paper.tex"), file("notes.txt")] }));
   page();
-  fireEvent.click(await screen.findByRole("button", { name: /Branch\s*main/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Branch: main" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   const question = vi.mocked(confirmDialog).mock.calls[0][0];
@@ -840,7 +837,7 @@ it("names the remote that Change remote edits", async () => {
   page();
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "More version control actions",
+      name: "More actions",
     }),
   );
   fireEvent.click(screen.getByRole("menuitem", { name: "Change remote…" }));
@@ -856,7 +853,7 @@ it("says what Discard does to a deleted file", async () => {
   page();
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "More actions for paper.tex",
+      name: "Actions for paper.tex",
     }),
   );
   fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes…" }));
@@ -866,14 +863,14 @@ it("says what Discard does to a deleted file", async () => {
   expect(question).not.toContain("Trash");
 });
 
-it("keeps a committed generated file out of Files but still offers Git's actions", async () => {
+it("keeps a committed generated file out of Files but still offers Git’s actions", async () => {
   const figure = ".pipeline-workbench/generated/a/figure.svg";
   stub(repository({ files: [file(figure)] }));
   page();
   await screen.findByRole("checkbox", { name: `Include ${figure}` });
   expect(screen.queryByRole("button", { name: "Open in Files" })).toBeNull();
   fireEvent.click(
-    screen.getByRole("button", { name: `More actions for ${figure}` }),
+    screen.getByRole("button", { name: `Actions for ${figure}` }),
   );
   expect(
     screen.getByRole("menuitem", { name: "Discard changes…" }),
@@ -895,7 +892,7 @@ it("says when there were too many new files to check for size", async () => {
   expect(screen.queryByText(/Leave these out of Git/)).toBeNull();
 });
 
-it("shows Git's refusal without losing the commit message", async () => {
+it("shows Git’s refusal without losing the commit message", async () => {
   stub(repository({ files: [file("paper.tex")] }));
   page();
   fireEvent.change(
@@ -1020,7 +1017,7 @@ it("blocks a merge commit while a conflict sits outside the project", async () =
   ).toBeDisabled();
 });
 
-it("takes back Git's merge message if the merge is aborted", async () => {
+it("takes back Git’s merge message if the merge is aborted", async () => {
   vi.mocked(confirmDialog).mockResolvedValue(true);
   stub(
     repository({
@@ -1041,7 +1038,7 @@ it("takes back Git's merge message if the merge is aborted", async () => {
   );
 });
 
-it("keeps a failed action's message through background refreshes", async () => {
+it("keeps a failed action’s message through background refreshes", async () => {
   stub(repository({ files: [file("paper.tex")] }));
   page();
   fireEvent.change(
@@ -1073,9 +1070,7 @@ it("keeps a failed action's message through background refreshes", async () => {
 it("warns before leaving a detached commit", async () => {
   stub(repository({}, { branch: null }));
   page();
-  fireEvent.click(
-    await screen.findByRole("button", { name: /Branch\s*No branch/ }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "No branch" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
   await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
   expect(actions()).toEqual([]);

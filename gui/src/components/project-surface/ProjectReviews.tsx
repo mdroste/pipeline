@@ -1,5 +1,5 @@
 // One project revision list, including the view beside the manuscript. The
-// Reviews page supplies Start a review beside the filters. The Editor owns
+// Reviews page supplies New review beside the filters. The Editor owns
 // its own toolbar.
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
 import { useId, useState, type ReactNode } from "react";
@@ -15,7 +15,7 @@ import Select from "../../ui/Select";
 import { muted } from "../../ui/classes";
 import { listedRunStatus } from "../../lib/reportPresentation";
 import { workStatus } from "../../lib/workStatus";
-import { relativeTime } from "../../lib/time";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 
 /** A review's status as plain text. Only a review that needs a look, such as
  * a stopped or failed one, takes a color; a finished review stays quiet. */
@@ -33,7 +33,7 @@ function ReviewStatus({ status }: { status: string }) {
 import RunMenuItems from "../RunMenuItems";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 
-/** What Start a review does: send a project document for review when there
+/** What New review does: send a project document for review when there
  * is one, or open the Reviews page to choose what to review. */
 export const reviewStarter = (
   documents: PaperWithRevision[],
@@ -133,20 +133,13 @@ export default function ProjectReviews({
       )}
       <section aria-labelledby={pastReviews}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id={pastReviews} className="text-sm font-semibold">
+          <h3 id={pastReviews} className="text-ui-body font-semibold">
             Past reviews
           </h3>
           {!chooseDocument && !hasFindings && startReview}
         </div>
         {projectRuns.length === 0 ? (
-          <EmptyState
-            title="No reviews of this project's documents yet."
-            description={
-              workspaceRoot
-                ? "Review a document in this project to see its findings here."
-                : undefined
-            }
-          />
+          <EmptyState title="No reviews of this project’s documents yet." />
         ) : (
           <div className="mt-2">
             <ul className="project-review-rows">
@@ -164,7 +157,13 @@ export default function ProjectReviews({
                     <span className={`${muted} truncate`}>
                       {run.profile_name}
                     </span>
-                    <span className={muted}>{relativeTime(run.created)}</span>
+                    <time
+                      dateTime={run.created}
+                      title={dateTimeLabel(run.created)}
+                      className={muted}
+                    >
+                      {relativeTime(run.created)}
+                    </time>
                     <ReviewStatus status={run.status} />
                   </button>
                 </li>

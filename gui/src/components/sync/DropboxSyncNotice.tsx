@@ -2,6 +2,7 @@ import {
   dismissIncomingSyncNotice,
   useDropboxSyncBackground,
 } from "../../hooks/useDropboxSync";
+import { plural } from "../../lib/format";
 import { router } from "../../lib/router";
 import Banner from "../../ui/Banner";
 import Button from "../../ui/Button";
@@ -52,7 +53,7 @@ export default function DropboxSyncNotice() {
       }
     >
       {needsAttention
-        ? `Dropbox sync needs attention${synced.conflictCount ? ` · ${synced.conflictCount} conflict${synced.conflictCount === 1 ? "" : "s"}` : ""}. Local work is kept.`
+        ? `Dropbox sync needs attention${synced.conflictCount ? ` · ${plural(synced.conflictCount, "conflict")}` : ""}. Local work is kept.`
         : "Changes received from another computer. Reopen the project to load its latest state."}
     </Banner>
   );

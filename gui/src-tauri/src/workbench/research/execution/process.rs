@@ -3,6 +3,7 @@
 use super::adapters;
 use super::launch::launch_manifest;
 use super::types::{ExecutionOutput, ExecutionProfile};
+use crate::agent_runtime::process::SECRET_ENVIRONMENT_KEYS;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -163,6 +164,41 @@ fn pin_tex_converters(command: &mut Command, environment: &Value) {
     command.env(NAME, TEX_CONVERTERS);
 }
 
+/// Pipeline's own environment as a run may see it, with the profile's on top.
+fn set_environment(command: &mut Command, profile: &ExecutionProfile, path: &str) {
+    // Provider keys Pipeline was started with. A profile can still set one for
+    // its own command, except those it can't be saved with, removed again below.
+    for secret in SECRET_ENVIRONMENT_KEYS {
+        command.env_remove(secret);
+    }
+    if profile.adapter == "latex" {
+        // TeX cuts its messages, and the file names in them, at 79 characters.
+        command.env("max_print_line", "1000");
+    }
+    command.envs(python_stdio_defaults(&profile.environment, cfg!(windows)));
+    if let Some(environment) = profile.environment.as_object() {
+        for (key, value) in environment {
+            if let Some(value) = value.as_str() {
+                command.env(key, value);
+            }
+        }
+    }
+    if profile.adapter == "latex" {
+        pin_tex_converters(command, &profile.environment);
+    }
+    // `launch["path"]` is the PATH's identity; the child gets the PATH itself.
+    command.env("PATH", path);
+    for secret in [
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GOOGLE_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "GITHUB_TOKEN",
+    ] {
+        command.env_remove(secret);
+    }
+}
+
 /// Interpreters asked to stop the command they are running and stay open.
 #[cfg(unix)]
 fn interrupts() -> &'static Mutex<HashSet<String>> {
@@ -229,7 +265,7 @@ pub(crate) fn run_profile_process(
     };
     if &launch != authorized_launch && !legacy() {
         return Err(
-            "The launch program or its environment files changed after authorization; review the command again"
+            "The command’s program or its startup files changed after you approved it. Review the command again"
                 .into(),
         );
     }
@@ -262,32 +298,7 @@ pub(crate) fn run_profile_process(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if profile.adapter == "latex" {
-        // TeX cuts its messages, and the file names in them, at 79 characters.
-        command.env("max_print_line", "1000");
-    }
-    command.envs(python_stdio_defaults(&profile.environment, cfg!(windows)));
-    if let Some(environment) = profile.environment.as_object() {
-        for (key, value) in environment {
-            if let Some(value) = value.as_str() {
-                command.env(key, value);
-            }
-        }
-    }
-    if profile.adapter == "latex" {
-        pin_tex_converters(&mut command, &profile.environment);
-    }
-    // `launch["path"]` is the PATH's identity; the child gets the PATH itself.
-    command.env("PATH", &path);
-    for secret in [
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GOOGLE_API_KEY",
-        "AWS_SECRET_ACCESS_KEY",
-        "GITHUB_TOKEN",
-    ] {
-        command.env_remove(secret);
-    }
+    set_environment(&mut command, profile, &path);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -538,6 +549,37 @@ mod tests {
             String::from_utf8_lossy(&output.stdout).trim(),
             format!("shell_escape_commands={}", super::TEX_CONVERTERS)
         );
+    }
+
+    #[test]
+    fn a_run_gets_no_key_pipeline_was_started_with_unless_its_profile_sets_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut profile = profile("inherited-keys", temp.path(), "command", "env");
+        let environment = |profile: &ExecutionProfile| {
+            let mut command = std::process::Command::new("/usr/bin/env");
+            // `env` stands in for what the program inherits, which other tests share.
+            for key in crate::agent_runtime::process::SECRET_ENVIRONMENT_KEYS
+                .iter()
+                .chain(&["AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"])
+            {
+                command.env(key, "from-pipeline-itself");
+            }
+            super::set_environment(&mut command, profile, "/usr/bin:/bin");
+            String::from_utf8(command.output().unwrap().stdout).unwrap()
+        };
+        let seen = environment(&profile);
+        assert!(!seen.contains("from-pipeline-itself"), "{seen}");
+
+        // A key a profile names on purpose still reaches its command, and one
+        // no profile can be saved with still doesn't.
+        profile.environment = serde_json::json!({
+            "GEMINI_API_KEY": "chosen",
+            "OPENAI_API_KEY": "from an older profile",
+        });
+        let seen = environment(&profile);
+        assert!(seen.contains("GEMINI_API_KEY=chosen\n"), "{seen}");
+        assert!(!seen.contains("OPENAI_API_KEY"), "{seen}");
+        assert!(!seen.contains("from-pipeline-itself"), "{seen}");
     }
 
     #[test]

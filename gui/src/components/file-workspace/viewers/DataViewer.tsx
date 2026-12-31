@@ -8,8 +8,23 @@ import type {
   ValueLabelSet,
 } from "../../../lib/fileWorkspaceClient";
 import { copyText } from "../../../lib/clipboard";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
-import { Button, SegmentedControl, Spinner, Tooltip } from "../../../ui";
+import { plural } from "../../../lib/format";
+import { couldnt } from "../../../lib/workbenchError";
+import {
+  Button,
+  Fact,
+  Facts,
+  Notice,
+  SegmentedControl,
+  Spinner,
+  TextField,
+  Tooltip,
+} from "../../../ui";
+import {
+  useViewerControlSize,
+  VIEWER_INPUT,
+  ViewerToolbar,
+} from "../PaneTools";
 import TableViewer from "./TableViewer";
 
 type View = "variables" | "rows";
@@ -17,21 +32,18 @@ type View = "variables" | "rows";
 /** Value labels shown per set; the dictionary lists up to 50. */
 const SHOWN_LABELS = 12;
 
-const count = (value: number, noun: string) =>
-  `${value.toLocaleString()} ${noun}${value === 1 ? "" : "s"}`;
-
 /** The header line: what kind of file, and how many rows and variables. */
 function summary(dictionary: DataDictionary) {
   if (dictionary.format === "parquet")
     return [
       "Parquet",
-      count(dictionary.rows, "row"),
-      count(dictionary.variableCount, "column"),
+      plural(dictionary.rows, "row"),
+      plural(dictionary.variableCount, "column"),
     ].join(" · ");
   return [
     dictionary.release ? `Stata ${dictionary.release}` : "Stata",
-    count(dictionary.rows, "observation"),
-    count(dictionary.variableCount, "variable"),
+    plural(dictionary.rows, "observation"),
+    plural(dictionary.variableCount, "variable"),
   ].join(" · ");
 }
 
@@ -64,11 +76,12 @@ function DataFile({ adapter, path, version, fallback }: Props) {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("variables");
+  const size = useViewerControlSize();
   useEffect(() => {
     let live = true;
     setError("");
     if (!adapter.dictionary) {
-      setError("This data file can't be read here.");
+      setError("This data file can’t be read here.");
       return;
     }
     adapter.dictionary(path).then(
@@ -76,7 +89,7 @@ function DataFile({ adapter, path, version, fallback }: Props) {
       (e) => {
         if (!live) return;
         setDictionary(null);
-        setError(`Couldn't read this data file. ${workbenchErrorMessage(e)}`);
+        setError(couldnt("read this data file", e));
       },
     );
     return () => {
@@ -86,13 +99,13 @@ function DataFile({ adapter, path, version, fallback }: Props) {
   if (error)
     return (
       <>
-        <p role="status" className="file-status">
+        <Notice tone="error" role="alert" className="file-pane-notice">
           {error}
-        </p>
+        </Notice>
         {fallback}
       </>
     );
-  if (!dictionary) return <Spinner label="Reading variables…" />;
+  if (!dictionary) return <Spinner label={`Opening ${path}…`} />;
   const rows = dictionary.rowsReadable && Boolean(adapter.table);
   const facts = [
     dictionary.label,
@@ -100,10 +113,11 @@ function DataFile({ adapter, path, version, fallback }: Props) {
     dictionary.writtenBy && `Written by ${dictionary.writtenBy}`,
   ].filter(Boolean);
   return (
-    <div className="file-table file-data">
-      <div className="file-data-header">
+    <div className="file-table">
+      <ViewerToolbar label="Data file">
         {rows && (
           <SegmentedControl<View>
+            size={size}
             label="Show"
             value={view}
             onChange={setView}
@@ -114,10 +128,8 @@ function DataFile({ adapter, path, version, fallback }: Props) {
           />
         )}
         <span>{summary(dictionary)}</span>
-        {facts.length > 0 && (
-          <span className="file-data-facts">{facts.join(" · ")}</span>
-        )}
-      </div>
+      </ViewerToolbar>
+      {facts.length > 0 && <p className="file-status">{facts.join(" · ")}</p>}
       {view === "rows" && rows ? (
         <TableViewer adapter={adapter} path={path} version={version} />
       ) : (
@@ -143,6 +155,7 @@ function Variables({
   dictionary: DataDictionary;
   path: string;
 }) {
+  const size = useViewerControlSize();
   const stata = dictionary.format === "stata";
   const term = query.trim().toLowerCase();
   const matches = (text?: string) => text?.toLowerCase().includes(term);
@@ -185,34 +198,36 @@ function Variables({
     : "Search column names";
   return (
     <>
-      <div className="file-data-header file-data-search">
-        <input
+      <ViewerToolbar label={stata ? "Variables" : "Columns"}>
+        <TextField
           type="search"
-          aria-label={searchLabel}
+          hideLabel
+          label={searchLabel}
+          className="file-data-search"
+          inputClassName={VIEWER_INPUT[size]}
           placeholder={searchLabel}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         {query && (
-          <Button size="sm" variant="quiet" onClick={() => setQuery("")}>
+          <Button size={size} variant="quiet" onClick={() => setQuery("")}>
             Clear
           </Button>
         )}
         <span role="status">
-          {term &&
-            (rows.length ? count(rows.length, noun) : `No matching ${noun}s`)}
+          {term && (rows.length ? plural(rows.length, noun) : "No matches.")}
         </span>
-        {omitted > 0 && (
-          <span className="file-data-facts">
-            {count(omitted, "value label")} omitted from search.
-          </span>
-        )}
-      </div>
-      {(dictionary.notes.length > 0 || hidden > 0) && (
-        <div className="file-data-notes">
+      </ViewerToolbar>
+      {(omitted > 0 || dictionary.notes.length > 0 || hidden > 0) && (
+        <div className="file-status">
+          {omitted > 0 && (
+            <p role="note">
+              {plural(omitted, "value label")} omitted from search.
+            </p>
+          )}
           {hidden > 0 && (
             <p role="note">
-              Showing the first {count(dictionary.variables.length, noun)} of{" "}
+              Showing the first {plural(dictionary.variables.length, noun)} of{" "}
               {dictionary.variableCount.toLocaleString()}.
             </p>
           )}
@@ -224,7 +239,10 @@ function Variables({
         </div>
       )}
       <div className="file-table-scroll" tabIndex={0} key={term}>
-        <table aria-label={`${stata ? "Variables" : "Columns"}: ${path}`}>
+        <table
+          className="ui-table"
+          aria-label={`${stata ? "Variables" : "Columns"}: ${path}`}
+        >
           <thead>
             <tr>
               <th scope="col">#</th>
@@ -271,8 +289,8 @@ function Variables({
                       <div className="file-data-hits">{set.hits}</div>
                     )}
                     {term && !!set?.omitted && (
-                      <div className="file-data-facts">
-                        {count(set.omitted, "value label")} omitted
+                      <div className="text-ink-muted">
+                        {plural(set.omitted, "value label")} omitted
                       </div>
                     )}
                   </td>
@@ -284,14 +302,13 @@ function Variables({
         {!term && dictionary.valueLabels.length > 0 && (
           <section className="file-data-labels" aria-label="Value labels">
             <h3>Value labels</h3>
-            <dl>
+            <Facts>
               {dictionary.valueLabels.map((set) => (
-                <div key={set.name}>
-                  <dt>{set.name}</dt>
-                  <dd>{labelText(set, SHOWN_LABELS)}</dd>
-                </div>
+                <Fact key={set.name} label={set.name}>
+                  {labelText(set, SHOWN_LABELS)}
+                </Fact>
               ))}
-            </dl>
+            </Facts>
           </section>
         )}
       </div>

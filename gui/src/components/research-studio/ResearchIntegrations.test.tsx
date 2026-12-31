@@ -58,7 +58,6 @@ it("checks selected bibliography and draft text only on request, inserts a key, 
   };
   const view = render(<Citations {...props} />);
   expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Citations"));
   fireEvent.click(screen.getByText("Index and check citations"));
   expect(await screen.findByText("Missing keys: unknown")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("workbench_citations", {
@@ -74,7 +73,7 @@ it("checks selected bibliography and draft text only on request, inserts a key, 
   expect(onInsert).toHaveBeenCalledWith("\\cite{smith2024}");
   view.rerender(<Citations {...props} sourceText="changed" />);
   expect(
-    screen.getByText(/Text or selection changed; check again/),
+    screen.getByText(/The text or selection changed\. Check again/),
   ).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledTimes(1);
 });
@@ -100,7 +99,6 @@ it("says no key is missing only for citations it read", async () => {
         onInsert={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByText("Citations"));
     fireEvent.click(screen.getByText("Index and check citations"));
     await screen.findByText(/Checked this editor text/);
     const text = view.container.textContent ?? "";
@@ -139,12 +137,15 @@ it("reads GitHub only on request and prevents a prepared PR from publishing afte
         }
       : "https://github.com/owner/repo/pull/1",
   );
-  const view = render(
-    <GitHubCollaboration workspaceId="ws" head="abc" onRefresh={vi.fn()} />,
-  );
+  const github = {
+    workspaceId: "ws",
+    open: true,
+    onClose: vi.fn(),
+    onRefresh: vi.fn(),
+  };
+  const view = render(<GitHubCollaboration {...github} head="abc" />);
   expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("GitHub collaboration"));
-  fireEvent.click(screen.getByText("Check pull requests and CI"));
+  fireEvent.click(screen.getByText("Check pull requests"));
   fireEvent.click(await screen.findByText("Prepare draft pull request"));
   fireEvent.change(screen.getByLabelText("Pull request title"), {
     target: { value: "Research update" },
@@ -155,14 +156,10 @@ it("reads GitHub only on request and prevents a prepared PR from publishing afte
   await waitFor(() =>
     expect(screen.getByText("Create draft on GitHub")).toBeEnabled(),
   );
-  view.rerender(
-    <GitHubCollaboration workspaceId="ws" head="newer" onRefresh={vi.fn()} />,
-  );
+  view.rerender(<GitHubCollaboration {...github} head="newer" />);
   expect(screen.getByText("Create draft on GitHub")).toBeDisabled();
   expect(invoke).toHaveBeenCalledTimes(1);
-  view.rerender(
-    <GitHubCollaboration workspaceId="ws" head="abc" onRefresh={vi.fn()} />,
-  );
+  view.rerender(<GitHubCollaboration {...github} head="abc" />);
   fireEvent.click(screen.getByText("Create draft on GitHub"));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("workbench_github_draft", {
@@ -186,15 +183,18 @@ it("loading check configuration and saving opt-in do not run analysis", async ()
         : [],
   );
   render(<ProjectChecks workspaceId="ws" />);
-  expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Configure and view history"));
   const optIn = await screen.findByLabelText(
     "Check after saving one of these files in Pipeline",
   );
   expect(optIn).not.toBeChecked();
   fireEvent.click(optIn);
   fireEvent.click(screen.getByText("Save check settings"));
-  await screen.findByText("Settings saved.");
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      "workbench_check_policy",
+      expect.anything(),
+    ),
+  );
   expect(invoke).not.toHaveBeenCalledWith(
     "workbench_check_run",
     expect.anything(),
@@ -244,8 +244,8 @@ it("exports the selected immutable snapshot identity without recapturing current
       }
     />,
   );
-  fireEvent.click(screen.getByText("Load snapshots and evidence"));
-  fireEvent.click(await screen.findByText(/Journal submission ·/));
+  fireEvent.click(screen.getByText("Show saved snapshots"));
+  fireEvent.click(await screen.findByText("Journal submission"));
   fireEvent.click(screen.getByText("Export this snapshot"));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("workbench_submission_export", {
@@ -291,7 +291,6 @@ it("adds references from Zotero to the bibliography and checks it again", async 
       onInsert={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByText("Citations"));
   fireEvent.click(screen.getByText("Import references from Zotero"));
   fireEvent.click(screen.getByRole("button", { name: "Choose collection" }));
   fireEvent.click(await screen.findByRole("button", { name: "Wages" }));

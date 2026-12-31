@@ -19,7 +19,7 @@ it("offers to discard a stored key that no longer decrypts and reloads afterward
       return Promise.resolve({
         settings: { active_profile: "auto-review" },
         warnings: undecryptable.length
-          ? ["Could not decrypt Google API key: Decryption failed."]
+          ? ["Couldn’t decrypt Google API key. Decryption failed."]
           : [],
         undecryptable_keys: undecryptable,
       });

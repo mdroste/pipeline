@@ -17,9 +17,10 @@ export interface DiscoveryBudgetPreview {
   conditionalHigh: number;
   reachable: boolean;
 }
-export const discoveryNames: Record<DiscoveryMode, string> = {
-  supervised: "Discovery — choose projects yourself",
-  unsupervised: "Discovery — let Pipeline choose projects",
+/** Who chooses the ideas, on a discovery's progress line. */
+export const discoveryChooser: Record<DiscoveryMode, string> = {
+  supervised: "You choose",
+  unsupervised: "Pipeline chooses",
 };
 /** A discovery's short name: the first line of its topic, up to 80
  * characters. Lists and the detail heading use it instead of the full topic. */
@@ -30,7 +31,7 @@ export function discoveryTitle(prompt: string) {
   if (!line) return "Research discovery";
   return line.length > 80 ? line.slice(0, 79).trimEnd() + "…" : line;
 }
-/** A developed project's stage. Run states use the shared workStatus. */
+/** A developed paper's stage. Run states use the shared workStatus. */
 export const discoveryPaperState = (state: string) =>
   ({
     complete: "Complete draft",
@@ -40,6 +41,9 @@ export const discoveryPaperState = (state: string) =>
     reviewing: "Under review",
     abandoned: "Investigation ended",
   })[state] ?? state;
+/** How serious a reviewer's finding about a paper is. */
+export const discoverySeverity = (severity: string) =>
+  ({ fatal: "Fatal", major: "Major", minor: "Minor" })[severity] ?? severity;
 export interface DiscoveryDefinition {
   schemaVersion: 1;
   mode: DiscoveryMode;
@@ -320,18 +324,39 @@ export const discoveryClient = {
       withPlainDetails,
     ),
 };
-export function discoveryError(d: DiscoveryDefinition): string | null {
-  if (!d.prompt.trim()) return "Describe the topics or questions to research.";
-  if (
-    ![d.candidateCount, d.shortlistCount, d.paperCount].every(Number.isInteger)
-  )
-    return "Project counts must be whole numbers.";
+/** The first thing wrong with a discovery's topic or counts, and its field. */
+export function discoveryProblem(d: DiscoveryDefinition): {
+  field: "prompt" | "candidateCount" | "shortlistCount" | "paperCount";
+  message: string;
+} | null {
+  if (!d.prompt.trim())
+    return {
+      field: "prompt",
+      message: "Describe the topics or questions to research.",
+    };
+  const fraction = (
+    ["candidateCount", "shortlistCount", "paperCount"] as const
+  ).find((key) => !Number.isInteger(d[key]));
+  if (fraction)
+    return {
+      field: fraction,
+      message: "Idea and paper counts must be whole numbers.",
+    };
   if (d.candidateCount < 50 || d.candidateCount > 100)
-    return "Explore between 50 and 100 candidates.";
+    return {
+      field: "candidateCount",
+      message: "Explore between 50 and 100 ideas.",
+    };
   if (d.shortlistCount < 1 || d.shortlistCount > 25)
-    return "Shortlist between 1 and 25 projects.";
+    return {
+      field: "shortlistCount",
+      message: "Shortlist between 1 and 25 ideas.",
+    };
   if (d.paperCount < 1 || d.paperCount > 9 || d.paperCount > d.shortlistCount)
-    return "Choose 1–9 papers, no more than the shortlist size.";
+    return {
+      field: "paperCount",
+      message: "Choose 1–9 papers, no more than the shortlist size.",
+    };
   return null;
 }
 export const discoveryTerminal = (state: string) =>

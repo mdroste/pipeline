@@ -40,7 +40,7 @@ describe("stripLeadingReportHeading", () => {
 });
 
 describe("reportTitle", () => {
-  it("takes a Deslopify report's title from its list of edits", () => {
+  it("takes a Deslopify report’s title from its list of edits", () => {
     const report = {
       orientation: {},
       products: { edits: { brief: { title: "Class Size and Attendance" } } },
@@ -50,7 +50,7 @@ describe("reportTitle", () => {
 });
 
 describe("reportBodyForPdf", () => {
-  it("leaves out any workflow's title above the status line", () => {
+  it("leaves out any workflow’s title above the status line", () => {
     expect(
       reportBodyForPdf(
         "# Grant Proposal Review\n\n> **Status:** Completed.\n\n---\n\n## Aims",

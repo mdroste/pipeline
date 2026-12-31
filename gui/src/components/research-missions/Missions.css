@@ -1,46 +1,11 @@
-.mission-budget-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ui-space-3);
-}
-.mission-budget-grid label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-1-5);
-  font-size: var(--ui-text-label);
-}
-.mission-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--ui-space-2-5);
-  padding: var(--ui-space-3) 0;
-  border-block: 1px solid var(--ui-border);
-}
-.mission-metrics span {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-1);
-  font-size: var(--ui-text-meta);
-}
-.mission-metrics strong {
-  font-size: var(--ui-text-title);
-  font-variant-numeric: tabular-nums;
-}
-.mission-reason {
-  padding: var(--ui-space-3);
-  background: var(--ui-sunken);
-  border-radius: var(--ui-radius-sm);
-}
+/* An investigation's pane: only what the shared pane and page styles leave
+   out. */
 .mission-tabs {
   flex-wrap: wrap;
   margin: var(--ui-space-6) 0 var(--ui-space-3);
 }
-.mission-tabpanel h3 {
-  margin: var(--ui-space-5) 0 var(--ui-space-3);
-}
-.mission-tabpanel h4 {
-  font-size: var(--ui-text-body);
-  margin: var(--ui-space-4) 0 var(--ui-space-2);
+.mission-section {
+  margin-block: var(--ui-space-4);
 }
 .mission-criteria {
   padding-left: var(--ui-space-5);
@@ -48,81 +13,42 @@
 .mission-criteria li {
   margin: var(--ui-space-3) 0;
 }
-.mission-criteria span {
-  display: block;
-  line-height: var(--ui-leading-relaxed);
+.mission-criteria p {
   margin: var(--ui-space-1) 0;
 }
-.mission-goal,
-.mission-round,
-.mission-question {
-  padding: var(--ui-space-4) 0;
+/* A goal, a round, a question or a method: a flat entry over a hairline. */
+.mission-entry {
+  padding: var(--ui-space-3) 0;
   border-bottom: 1px solid var(--ui-border);
 }
-.mission-goal p,
-.mission-round p {
-  line-height: var(--ui-leading-relaxed);
+.mission-entry ul {
+  margin: 0;
+  padding-left: var(--ui-space-4);
 }
-.mission-round ul {
-  padding-left: var(--ui-space-5);
-  line-height: var(--ui-leading-relaxed);
+.mission-history {
+  list-style: none;
+  padding: 0;
+  font-size: var(--ui-text-meta);
 }
-.mission-round details {
-  margin: var(--ui-space-4) 0;
+.mission-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) 0;
 }
-.mission-question label {
-  font-weight: 600;
-  display: block;
-}
-.mission-question textarea {
-  width: 100%;
-  margin: var(--ui-space-2) 0;
-}
-.mission-next {
-  padding: 0 var(--ui-space-4) var(--ui-space-3);
-  border-left: 2px solid var(--ui-border-strong);
-  margin-top: var(--ui-space-5);
-}
-.mission-evidence-link {
-  margin: 0.125rem var(--ui-space-2) 0.125rem 0;
-}
-.mission-child {
-  display: block;
-  margin: var(--ui-space-2) 0;
+.mission-history time {
+  color: var(--ui-muted);
+  flex: none;
 }
 .mission-evidence {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  padding: var(--ui-space-3);
+  border-top: 1px solid var(--ui-border);
+  padding-block: var(--ui-space-3);
   margin-top: var(--ui-space-5);
-  scroll-margin-top: 1rem;
-}
-.mission-evidence pre {
-  max-height: 26.25rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  scroll-margin-top: var(--ui-space-4);
 }
 .mission-brief {
   height: 65vh;
   min-height: 21.875rem;
   overflow: hidden;
-}
-.mission-detail .task-scope dd {
-  overflow-wrap: anywhere;
-}
-.mission-detail .task-scope small {
-  overflow-wrap: anywhere;
-}
-@media (max-width: 850px) {
-  .mission-metrics {
-    grid-template-columns: 1fr;
-  }
-  .mission-metrics span {
-    flex-direction: row;
-    align-items: baseline;
-  }
-  .mission-metrics strong {
-    font-size: var(--ui-text-body);
-  }
 }

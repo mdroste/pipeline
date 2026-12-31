@@ -44,7 +44,7 @@ A build from source doesn't include Poppler. It uses the `pdftotext` and
 `gui/src-tauri/resources/poppler/` with
 [bundle-poppler.sh](../scripts/release/bundle-poppler.sh).
 
-On Windows, install graphics card support from **Settings → PDF extraction**
+On Windows, install graphics card support from **Settings → Reviews → PDF reading**
 after installing the Full Parser. Debug builds download the upstream Vulkan
 runtime pinned in `scripts/release/llama-vulkan-lock.json`; they do not need
 GPU assets from an unpublished Pipeline release. The archive, license, and

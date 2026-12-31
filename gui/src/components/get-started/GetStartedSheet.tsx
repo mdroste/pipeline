@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef } from "react";
-import useModalDialog from "../../hooks/useModalDialog";
 import type { DepsReport } from "../../lib/settingsTypes";
-import { Badge, Button, IconButton } from "../../ui";
+import { Button, Dialog } from "../../ui";
 import { Icon } from "../../ui/icons";
 import ConnectionsStep from "./ConnectionsStep";
 import ReadyStep from "./ReadyStep";
@@ -44,9 +43,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
   const { status, onStepChange, onClose } = props;
   const last = GET_STARTED_STEPS.length - 1;
   const step = Math.min(Math.max(props.step, 0), last);
-  const titleId = useId();
   const headingId = useId();
-  const dialogRef = useModalDialog<HTMLDivElement>(onClose, true, true);
   const summary = setupSummary({
     dependencies: props.dependencies,
     dependenciesLoading: props.dependenciesLoading,
@@ -66,99 +63,52 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
   }, [step, headingId]);
 
   return (
-    <div
-      data-testid="get-started"
-      className="fixed inset-0 z-ui-dialog flex items-center justify-center bg-scrim p-2 sm:p-6"
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="ui-overlay-frame flex max-h-[calc(100vh-1rem)] w-full max-w-2xl flex-col overflow-hidden outline-none sm:max-h-[calc(100vh-3rem)]"
-      >
-        <header className="shrink-0 border-b border-line px-4 pb-3 pt-4 sm:px-5">
-          <div className="flex items-center gap-3">
-            <h2
-              id={titleId}
-              className="min-w-0 flex-1 text-ui-title font-semibold"
-            >
-              Get started with Pipeline
-            </h2>
-            <IconButton label="Close setup guide" onClick={onClose}>
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
-          <ol aria-label="Setup steps" className="mt-2 flex flex-wrap gap-1.5">
-            {GET_STARTED_STEPS.map((label, index) => (
-              <li key={label}>
-                <button
-                  type="button"
-                  aria-current={index === step ? "step" : undefined}
-                  onClick={() => onStepChange(index)}
-                  className={`flex items-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-ui-label font-medium ${
-                    index === step
-                      ? "bg-line text-ink"
-                      : "bg-sunken text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  <span aria-hidden="true">
-                    {tones[index] === "ok" ? (
-                      <Icon name="check" className="h-3.5 w-3.5" />
-                    ) : (
-                      <Badge kind={tones[index]} label="" />
-                    )}
+    <Dialog
+      open
+      onClose={onClose}
+      size="lg"
+      title="Get started with Pipeline"
+      closeButton
+      closeLabel="Close setup guide"
+      inertBackground
+      toolbar={
+        <ol aria-label="Setup steps" className="flex flex-wrap gap-1.5">
+          {GET_STARTED_STEPS.map((label, index) => (
+            <li key={label}>
+              <button
+                type="button"
+                aria-current={index === step ? "step" : undefined}
+                onClick={() => onStepChange(index)}
+                className={`flex items-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-ui-label font-medium ${
+                  index === step
+                    ? "bg-line text-ink"
+                    : "bg-sunken text-ink-muted hover:text-ink"
+                }`}
+              >
+                {tones[index] === "ok" && <Icon size="sm" name="check" />}
+                {index + 1}. {label}
+                {TONE_WORDS[tones[index]] && (
+                  <span className="sr-only">
+                    {`, ${TONE_WORDS[tones[index]]}`}
                   </span>
-                  {index + 1}. {label}
-                  {TONE_WORDS[tones[index]] && (
-                    <span className="sr-only">
-                      {`, ${TONE_WORDS[tones[index]]}`}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </header>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-          {step === 0 ? (
-            <ConnectionsStep
-              dependencies={props.dependencies}
-              dependenciesLoading={props.dependenciesLoading}
-              onCheckDependencies={props.onCheckDependencies}
-              onOpenConnections={props.onOpenConnections}
-              onOpenExampleReview={props.onOpenExampleReview}
-              status={status}
-              headingId={headingId}
-            />
-          ) : (
-            <ReadyStep
-              summary={summary}
-              status={status}
-              onStepChange={onStepChange}
-              onCheckDependencies={props.onCheckDependencies}
-              onOpenPdfSettings={props.onOpenPdfSettings}
-              onOpenExampleReview={props.onOpenExampleReview}
-              onOpenExampleProject={props.onOpenExampleProject}
-              onNewReview={props.onNewReview}
-              onNewProject={props.onNewProject}
-              headingId={headingId}
-            />
-          )}
-        </div>
-
-        <footer className="ui-overlay-footer !mt-0 shrink-0 items-center border-t border-line px-4 py-3 sm:px-5">
+                )}
+              </button>
+            </li>
+          ))}
+        </ol>
+      }
+      footer={
+        <>
           {step < last && (
-            <Button variant="link" onClick={onClose}>
+            <Button variant="link" className="mr-auto" onClick={onClose}>
               Skip for now
             </Button>
           )}
           {step > 0 && (
-            <Button onClick={() => onStepChange(step - 1)}>Back</Button>
+            <Button className="mr-auto" onClick={() => onStepChange(step - 1)}>
+              Back
+            </Button>
           )}
-          <span className="ml-auto" />
           <Button
             variant="primary"
             data-autofocus
@@ -166,8 +116,33 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
           >
             {step === last ? "Done" : `Next: ${GET_STARTED_STEPS[step + 1]}`}
           </Button>
-        </footer>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {step === 0 ? (
+        <ConnectionsStep
+          dependencies={props.dependencies}
+          dependenciesLoading={props.dependenciesLoading}
+          onCheckDependencies={props.onCheckDependencies}
+          onOpenConnections={props.onOpenConnections}
+          onOpenExampleReview={props.onOpenExampleReview}
+          status={status}
+          headingId={headingId}
+        />
+      ) : (
+        <ReadyStep
+          summary={summary}
+          status={status}
+          onStepChange={onStepChange}
+          onCheckDependencies={props.onCheckDependencies}
+          onOpenPdfSettings={props.onOpenPdfSettings}
+          onOpenExampleReview={props.onOpenExampleReview}
+          onOpenExampleProject={props.onOpenExampleProject}
+          onNewReview={props.onNewReview}
+          onNewProject={props.onNewProject}
+          headingId={headingId}
+        />
+      )}
+    </Dialog>
   );
 }

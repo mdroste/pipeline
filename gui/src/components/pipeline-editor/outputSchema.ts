@@ -152,7 +152,7 @@ export function outputSchemaError(
     (key) => !OUTPUT_SCHEMA_KEYWORDS.has(key),
   );
   if (unknownKeyword) {
-    return `${path}.${unknownKeyword}: unsupported keyword in Pipeline's portable schema dialect`;
+    return `${path}.${unknownKeyword}: unsupported keyword in Pipeline’s portable schema dialect`;
   }
   if (
     object.type !== undefined &&

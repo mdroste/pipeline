@@ -5,7 +5,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   "Codex CLI": "ChatGPT",
   "ChatGPT (reviews)": "ChatGPT",
   "Google API": "Gemini",
-  "Local LLM server": "Local model",
+  "Local LLM server": "Local models",
 };
 
 export const isProviderDependency = (dep: DepStatus) =>

@@ -7,6 +7,7 @@
  * against the project, for as long as it keeps running. */
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-shell";
+import Button from "../../ui/Button";
 import Tag from "../../ui/Tag";
 import { notify } from "../DialogService";
 import {
@@ -15,7 +16,7 @@ import {
   type Work,
 } from "../../lib/dashboardClient";
 import { taskClient } from "../../lib/taskClient";
-import { relativeTime } from "../../lib/time";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import { useSource } from "./data";
 import type { Connections } from "./feeds";
 import { List, Row, type Props } from "./Rows";
@@ -29,7 +30,8 @@ const HOUR = 3_600_000;
 /** A weekly ranking older than this belongs to an Automation that stopped. */
 const RANKING_DAYS = 10;
 const link = (url: string | null) =>
-  url && void open(url).catch(() => notify("Couldn't open this paper."));
+  url &&
+  void open(url).catch(() => notify("Couldn’t open this paper.", "error"));
 const day = (value: string) => {
   const at = dayOf(value.slice(0, 10));
   return at ? dayLabel(at) : "";
@@ -75,7 +77,8 @@ export function Citations({
   ids,
   projects,
   connections,
-}: Props & { connections: Connections }) {
+  showSources,
+}: Props & { connections: Connections; showSources: () => void }) {
   const feeds = connections.feeds.filter(
     (f) =>
       f.provider === "OpenAlex" &&
@@ -85,6 +88,7 @@ export function Citations({
     .flatMap((f) => f.works)
     .sort((a, b) => b.date.localeCompare(a.date))
     .filter((w, i, all) => all.findIndex((o) => o.id === w.id) === i);
+  const follows = feeds.some((f) => f.resource !== "Paper searches only");
   const known = seen();
   const [shown, setShown] = useState(0);
   const key = works
@@ -117,9 +121,18 @@ export function Citations({
       limit={limitOf(tile)}
       onShown={setShown}
       empty={
-        feeds.some((f) => f.resource !== "Paper searches only")
-          ? "No new citations in the last 90 days."
-          : "Connect OpenAlex with your ORCID in ⋯ → Show sources."
+        follows
+          ? "No new citations in 90 days."
+          : feeds.length
+            ? "The OpenAlex source has no author to follow."
+            : "No OpenAlex source connected."
+      }
+      emptyAction={
+        !follows && (
+          <Button size="sm" onClick={showSources}>
+            Connect a source
+          </Button>
+        )
       }
       rows={works.map((w) => (
         <WorkRow key={w.id} work={w} fresh={!known.has(w.id)} />
@@ -168,7 +181,12 @@ export function NewPapers({
   revision,
   autoRevision,
   setup,
-}: Props & { setup: (session: string) => Promise<void> }) {
+  customize,
+}: Props & {
+  setup: (session: string) => Promise<void>;
+  /** Opens Customize on this section. */
+  customize: () => void;
+}) {
   const query = (tile.query ?? "").trim();
   const data = useSource("papers:" + query, revision, () =>
     query ? search(query) : Promise.resolve(null),
@@ -194,7 +212,9 @@ export function NewPapers({
             <WorkRow key={work.id} work={work} reason={reason} />
           ))}
         />
-        <p className="dash-meta">Ranked {relativeTime(rank.data.at)}</p>
+        <p className="dash-meta" title={dateTimeLabel(rank.data.at)}>
+          Ranked {relativeTime(rank.data.at)}
+        </p>
       </>
     );
   return (
@@ -211,10 +231,13 @@ export function NewPapers({
         ]}
         projects={projects}
         limit={limitOf(tile)}
-        empty={
-          query
-            ? "No new papers in the last 30 days."
-            : "Choose search terms for this section in Customize."
+        empty={query ? "No new papers in 30 days." : "No search terms yet."}
+        emptyAction={
+          !query && (
+            <Button size="sm" onClick={customize}>
+              Choose search terms
+            </Button>
+          )
         }
         rows={(papers?.works ?? []).map((w) => (
           <WorkRow key={w.id} work={w} />

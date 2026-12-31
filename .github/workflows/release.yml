@@ -26,6 +26,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Every other job is skipped on a branch, and a run of skipped jobs passes.
+  require-tag:
+    name: Require a release tag
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Stop a run that was started on a branch
+        run: |
+          echo "::error::Nothing was built: Release started on the branch $GITHUB_REF_NAME. Start it again and choose the release tag, such as v1.2.3, under Use workflow from."
+          exit 1
+
   quality:
     if: github.ref_type == 'tag'
     uses: ./.github/workflows/build.yml

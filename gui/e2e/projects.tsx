@@ -459,7 +459,7 @@ function Fixture() {
           : undefined
       }
     >
-      <div className="flex flex-wrap items-center gap-5 p-3 text-xs dark:bg-neutral-900 dark:text-neutral-100">
+      <div className="flex flex-wrap items-center gap-5 p-3 text-ui-meta dark:bg-neutral-900 dark:text-neutral-100">
         <span>
           Development fixture · sample research · no native/model calls
         </span>
@@ -536,11 +536,11 @@ function Fixture() {
           ) : (
             <div className="space-y-5 p-8">
               <button onClick={() => setView("index")}>← All projects</button>
-              <h1 className="text-xl">{session.title}</h1>
+              <h1 className="text-ui-display">{session.title}</h1>
               <p>Resumed conversation: {resumed}</p>
               <textarea
                 aria-label="Saved conversation draft"
-                className="w-full rounded border bg-transparent p-3"
+                className="w-full rounded-ui-xs border bg-transparent p-3"
                 defaultValue={session.draft}
               />
             </div>

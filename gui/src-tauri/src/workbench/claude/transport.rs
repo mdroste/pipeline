@@ -5,6 +5,7 @@ use super::input::{Input, INPUT_FRAME_LIMIT};
 use super::output::Output;
 use super::{approval, protocol, tools, NormalizedEvent, Turn};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -13,6 +14,8 @@ use tokio::sync::watch;
 
 /// The largest tool reply that fits in an input frame with its envelope.
 pub(super) const TOOL_REPLY_LIMIT: usize = INPUT_FRAME_LIMIT - 4096;
+/// How much of the WSL launcher's error output is kept.
+const LAUNCH_ERROR_BYTES: usize = 2048;
 /// Limits Claude Code sets on a tool that is still working. Pipeline bounds the
 /// turn itself, and a request may wait hours for the researcher.
 const TOOL_TIMEOUT: &str = "MCP_TOOL_TIMEOUT";
@@ -30,14 +33,56 @@ pub(super) fn let_tools_wait(command: &mut tokio::process::Command) {
     }
 }
 
+/// The temporary folders of one turn, removed when the turn ends.
+pub(super) struct TurnFolders {
+    /// The turn's instructions and launch files. Its commands may not read it.
+    pub(super) private: tempfile::TempDir,
+    /// Where the turn's commands start.
+    pub(super) working: PathBuf,
+    /// The empty folder `working` names when Bash has no lasting root to
+    /// write in. Commands can read this one, so nothing is staged in it.
+    _empty: Option<tempfile::TempDir>,
+}
+
+impl TurnFolders {
+    /// Moves the instructions in `args` into private files. macOS has a small
+    /// argv budget; prompts themselves travel over the framed stdin pipe.
+    pub(super) fn stage(args: &mut [String], working: Option<&Path>) -> Result<Self, String> {
+        let private = crate::private_temp::dir("pipeline-turn-").map_err(|e| e.to_string())?;
+        for flag in ["--append-system-prompt", "--system-prompt"] {
+            if let Some(i) = args.iter().position(|s| s == flag) {
+                let path = private.path().join(format!("{}.txt", &flag[2..]));
+                std::fs::write(&path, &args[i + 1]).map_err(|e| e.to_string())?;
+                args[i] = format!("{flag}-file");
+                args[i + 1] = path.to_string_lossy().into_owned();
+            }
+        }
+        let (working, empty) = match working {
+            Some(root) => (root.to_path_buf(), None),
+            None => {
+                let empty =
+                    crate::private_temp::scratch("pipeline-working-").map_err(|e| e.to_string())?;
+                (empty.path().to_path_buf(), Some(empty))
+            }
+        };
+        Ok(Self {
+            private,
+            working,
+            _empty: empty,
+        })
+    }
+}
+
 pub(super) struct Process {
     child: Child,
     pub(super) input: Input,
     output: Output,
     pid: u32,
-    _directory: tempfile::TempDir,
+    _folders: TurnFolders,
     pub(super) usage_account: Option<String>,
     wsl: Option<super::wsl::OwnedGroup>,
+    /// Drains stderr and returns its end for a WSL launcher.
+    stderr: Option<tokio::task::JoinHandle<Vec<u8>>>,
 }
 
 impl Process {
@@ -48,7 +93,7 @@ impl Process {
         mode: crate::agent_runtime::claude::AuthMode,
         args: &[String],
         sandbox: Option<&Value>,
-        working: Option<&std::path::Path>,
+        working: Option<&Path>,
     ) -> Result<Self, String> {
         let wsl = super::wsl::detect_async().await.environment()?;
         Self::start_in(mode, args, sandbox, working, wsl).await
@@ -59,35 +104,19 @@ impl Process {
         mode: crate::agent_runtime::claude::AuthMode,
         args: &[String],
         sandbox: Option<&Value>,
-        working: Option<&std::path::Path>,
+        working: Option<&Path>,
         wsl: Option<super::wsl::Environment>,
     ) -> Result<Self, String> {
-        let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut args = args.to_vec();
-        // macOS has a small argv budget. Keep large profile/context text in
-        // private files; prompts themselves travel over the framed stdin pipe.
-        for flag in ["--append-system-prompt", "--system-prompt"] {
-            if let Some(i) = args.iter().position(|s| s == flag) {
-                let path = directory.path().join(format!("{}.txt", &flag[2..]));
-                std::fs::write(&path, &args[i + 1]).map_err(|e| e.to_string())?;
-                args[i] = format!("{flag}-file");
-                args[i + 1] = path.to_string_lossy().into_owned();
-            }
-        }
-        let cwd = working.unwrap_or(directory.path()).to_str();
+        let folders = TurnFolders::stage(&mut args, working)?;
+        let cwd = folders.working.to_str();
         let (command, status, wsl) = if let Some(environment) = wsl {
             let sandbox = sandbox.cloned();
             let args = args.clone();
-            let directory = directory.path().to_owned();
-            let working = working.map(std::path::Path::to_owned);
+            let directory = folders.private.path().to_owned();
+            let working = folders.working.clone();
             let (command, status, group) = tokio::task::spawn_blocking(move || {
-                environment.prepare(
-                    mode,
-                    sandbox.as_ref(),
-                    &args,
-                    &directory,
-                    working.as_deref(),
-                )
+                environment.prepare(mode, sandbox.as_ref(), &args, &directory, &working)
             })
             .await
             .map_err(|e| e.to_string())??;
@@ -101,13 +130,13 @@ impl Process {
             let_tools_wait(&mut command);
             (command, status, None)
         };
-        Self::attach(command, directory, super::usage::account_key(&status), wsl)
+        Self::attach(command, folders, super::usage::account_key(&status), wsl)
     }
 
-    /// Takes ownership of a prepared CLI command and its private folder.
+    /// Takes ownership of a prepared CLI command and its temporary folders.
     pub(super) fn attach(
         mut command: tokio::process::Command,
-        directory: tempfile::TempDir,
+        folders: TurnFolders,
         usage_account: Option<String>,
         wsl: Option<super::wsl::OwnedGroup>,
     ) -> Result<Self, String> {
@@ -131,22 +160,59 @@ impl Process {
                 .take()
                 .ok_or("Claude Code stdout is unavailable")?,
         );
-        if let Some(mut stderr) = child.stderr.take() {
+        let launcher = wsl.is_some();
+        let stderr = child.stderr.take().map(|mut stderr| {
             tokio::spawn(async move {
-                // Drain without retaining credentials, prompt text, or unbounded logs.
+                // Drain without retaining credentials, prompt text, or unbounded
+                // logs. The end is kept only for the WSL launcher, and read only
+                // when it failed before it started Claude Code.
+                let mut tail = Vec::new();
                 let mut buffer = [0; 8192];
-                while matches!(stderr.read(&mut buffer).await, Ok(n) if n > 0) {}
-            });
-        }
+                while let Ok(read @ 1..) = stderr.read(&mut buffer).await {
+                    if launcher {
+                        tail.extend_from_slice(&buffer[..read]);
+                        tail.drain(..tail.len().saturating_sub(LAUNCH_ERROR_BYTES));
+                    }
+                }
+                tail
+            })
+        });
         Ok(Self {
             child,
             input: Input::new(stdin),
             output,
             pid,
-            _directory: directory,
+            _folders: folders,
             usage_account,
             wsl,
+            stderr,
         })
+    }
+
+    /// `error`, unless Claude Code never started inside WSL. The launcher's own
+    /// last line then says more than a closed pipe does.
+    async fn launch_error(&mut self, error: String) -> String {
+        if self
+            .wsl
+            .as_ref()
+            .is_none_or(super::wsl::OwnedGroup::launched)
+        {
+            return error;
+        }
+        let tail = match self.stderr.take() {
+            Some(stderr) => tokio::time::timeout(Duration::from_secs(2), stderr)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        // wsl.exe writes its own messages in UTF-16.
+        let text = String::from_utf8_lossy(&tail).replace('\0', "");
+        match text.lines().map(str::trim).rfind(|line| !line.is_empty()) {
+            Some(reason) => format!("Pipeline could not start Claude Code inside WSL: {reason}"),
+            None => "Pipeline could not start Claude Code inside WSL. Check that WSL starts and that Python 3 runs there.".into(),
+        }
     }
 
     pub async fn write(&mut self, value: &Value) -> Result<(), String> {
@@ -183,7 +249,7 @@ impl Process {
         if ask_unchecked {
             request["askWhenAutoModeCannotCheck"] = json!(true);
         }
-        tokio::time::timeout(Duration::from_secs(30), async {
+        let initialized = tokio::time::timeout(Duration::from_secs(30), async {
             self.write(
                 &json!({"type":"control_request","request_id":"pipeline-init","request":request}),
             )
@@ -207,7 +273,11 @@ impl Process {
             Err("Claude Code initialization exceeded its message limit".into())
         })
         .await
-        .map_err(|_| "Claude Code initialization timed out".to_string())?
+        .unwrap_or_else(|_| Err("Claude Code initialization timed out".into()));
+        match initialized {
+            Ok(initialization) => Ok(initialization),
+            Err(error) => Err(self.launch_error(error).await),
+        }
     }
 
     pub(super) async fn control(

@@ -315,6 +315,7 @@ pub fn delimited_table(
         rows: page.rows,
         start: page.start,
         page_size: PREVIEW_ROWS,
+        column_count: None,
         sheet: None,
         sheets: Vec::new(),
         missing_codes: Vec::new(),

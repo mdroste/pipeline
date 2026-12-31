@@ -47,7 +47,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 const coach = () =>
-  within(screen.getByRole("complementary", { name: "Projects tutorial" }));
+  within(screen.getByRole("complementary", { name: "Example project" }));
 
 function TutorialRail() {
   const surface = useExampleReviewSurface();
@@ -79,7 +79,7 @@ async function advance(
 }
 
 async function reachNotes(user: ReturnType<typeof userEvent.setup>) {
-  await advance(user, "Context");
+  await advance(user, "Research question");
   await user.click(
     screen.getByRole("button", { name: "Edit project context" }),
   );
@@ -115,8 +115,8 @@ it("walks through the real project controls with local changes and the Reviews p
   expect(
     screen.getByRole("navigation", { name: "Project sections" }),
   ).toBeVisible();
-  await advance(user, "Attention");
-  await advance(user, "Working set");
+  await advance(user, "Needs you");
+  await advance(user, "The paper");
   await reachNotes(user);
   await user.click(screen.getByRole("button", { name: "Edit note" }));
   await user.clear(screen.getByRole("textbox", { name: "Edit note" }));
@@ -151,14 +151,14 @@ it("walks through the real project controls with local changes and the Reviews p
   expect(
     await screen.findByText("Recalculate the benefit-cost ratio"),
   ).toBeVisible();
-  await advance(user, "Resume");
+  await advance(user, "Pick up");
   await next(user, "Back");
   expect(
     selectValue(
       screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
     ),
   ).toBe("investigating");
-  await advance(user, "Resume");
+  await advance(user, "Pick up");
   await advance(user, "Reviews");
   await user.click(screen.getByRole("button", { name: "Open report" }));
   await advance(user, "Set up your own project", "Explore on your own");
@@ -178,8 +178,8 @@ it("reopens the correct panels when backtracking and resets sample changes on re
   const user = userEvent.setup();
   render(<ExampleProject onClose={() => {}} />);
   await next(user, "Skip to project");
-  await advance(user, "Attention");
-  await advance(user, "Working set");
+  await advance(user, "Needs you");
+  await advance(user, "The paper");
   await reachNotes(user);
   await advance(user, "Action items");
   await next(user, "Back");

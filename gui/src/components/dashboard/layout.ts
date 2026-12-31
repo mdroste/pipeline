@@ -6,31 +6,32 @@
  * keeps the size it was given. Only a fresh Today fits its contents. Layouts saved before sizes were
  * explicit let a lone half-width section fill its row; reading one marks
  * those sections wide once, so the page looks as it did. */
-import type { IconName } from "../../ui/icons";
 import { dashboardClient } from "../../lib/dashboardClient";
+import { plural } from "../../lib/format";
 import { storageClient } from "../../lib/storageClient";
 
+/** Every kind of section, by its name on screen. */
 export const modules = {
-  attention: ["Needs attention", "warning"],
-  schedule: ["Schedule", "clock"],
-  chats: ["Conversations", "assistant"],
-  actions: ["Action items", "check"],
-  commits: ["Commits", "history"],
-  usage: ["Usage", "activity"],
-  runs: ["Automations", "tasks"],
-  discovery: ["Research discovery", "search"],
-  projects: ["Projects", "folder"],
-  pipeline: ["Paper pipeline", "manuscript"],
-  writing: ["Writing progress", "notes"],
-  reading: ["Reading queue", "book"],
-  tasks: ["Tasks", "check"],
-  citations: ["Citations", "link"],
-  papers: ["New papers", "file"],
-  deadlines: ["Deadlines", "clock"],
-  code: ["Code runs", "code"],
-  capture: ["Quick capture", "plus"],
-  review: ["Weekly review", "history"],
-} satisfies Record<string, [string, IconName]>;
+  attention: "Needs you",
+  schedule: "Schedule",
+  chats: "Conversations",
+  actions: "Action items",
+  commits: "Commits",
+  usage: "Usage",
+  runs: "Automations",
+  discovery: "Research discovery",
+  projects: "Projects",
+  pipeline: "Papers by stage",
+  writing: "Writing progress",
+  reading: "Reading queue",
+  tasks: "Todoist and Trello",
+  citations: "Citations",
+  papers: "New papers",
+  deadlines: "Deadlines",
+  code: "Code runs",
+  capture: "Quick capture",
+  review: "Weekly review",
+} satisfies Record<string, string>;
 export type Kind = keyof typeof modules;
 export type Tile = {
   id: string;
@@ -76,15 +77,8 @@ export const rowsFor = (height: Height) => stored[height - 1];
 /** How many entries a section lists at its height. */
 export const limitOf = (item: Pick<Tile, "rows">) =>
   [3, 7, 12][heightOf(item) - 1];
-export const sizeLabel = (item: Pick<Tile, "rows" | "wide">) => {
-  const height = heightOf(item);
-  return (
-    (item.wide ? "Full width" : "Half width") +
-    " · " +
-    height +
-    (height === 1 ? " row" : " rows")
-  );
-};
+export const sizeLabel = (item: Pick<Tile, "rows" | "wide">) =>
+  `${item.wide ? "Full width" : "Half width"} · ${plural(heightOf(item), "row")}`;
 /** Starter views. A view saved under an older starter name, such as
  * Discovery, stays as the researcher left it and becomes their own view. */
 const starters: Record<string, [Kind, Height?, boolean?][]> = {

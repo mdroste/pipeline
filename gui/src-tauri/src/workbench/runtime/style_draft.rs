@@ -212,10 +212,8 @@ pub(crate) async fn draft_text(
     } else {
         let supervisor = codex::supervisor_manager().connect().await?;
         ensure_event_bridge(app, supervisor.clone());
-        let scratch = tempfile::Builder::new()
-            .prefix("pipeline-workbench-draft-")
-            .tempdir()
-            .map_err(|error| {
+        let scratch =
+            crate::private_temp::scratch("pipeline-workbench-draft-").map_err(|error| {
                 failed(
                     "storage_error",
                     format!("Could not create a scratch folder for the draft: {error}"),

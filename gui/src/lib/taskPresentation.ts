@@ -1,13 +1,10 @@
+import { dateTimeLabel } from "./time";
 import { workStatus } from "./workStatus";
-export const taskTime = (value: number | null) =>
-  value === null
-    ? "Waiting for input"
-    : new Date(value * 1000).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      });
+
+/** An automation's time, which its records keep in seconds. Empty when there
+ * is none, so leave out the row or the words around it. */
+export const taskTime = (seconds: number | null | undefined) =>
+  dateTimeLabel(seconds == null ? null : seconds * 1000);
 export function stateLabel(state: string) {
   return workStatus(state).label;
 }

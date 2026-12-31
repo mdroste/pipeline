@@ -7,11 +7,26 @@ import type { HTMLAttributes, Ref } from "react";
  * hand-built .file-pane-header, .manuscript-bar and .vc-bar rows, which draw
  * the same thing. Pass role="toolbar" only with arrow-key movement between
  * its controls; otherwise leave the role off.
+ *
+ * `plain` is the bar of a file viewer: muted 12px text, and the plain
+ * <button>s and checkboxes in it drawn as part of that text. A Button, Select
+ * or IconButton keeps its own look there. In a pane where people read or edit,
+ * the controls may take size="xs".
  */
 export default function PaneToolbar({
+  plain = false,
   className = "",
   ref,
   ...rest
-}: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
-  return <div ref={ref} className={`ui-pane-toolbar ${className}`} {...rest} />;
+}: HTMLAttributes<HTMLDivElement> & {
+  plain?: boolean;
+  ref?: Ref<HTMLDivElement>;
+}) {
+  return (
+    <div
+      ref={ref}
+      className={`ui-pane-toolbar ${plain ? "ui-pane-toolbar--plain" : ""} ${className}`}
+      {...rest}
+    />
+  );
 }

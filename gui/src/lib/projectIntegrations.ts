@@ -4,6 +4,18 @@ export type { CheckPolicy } from "./studioTypes";
 import type { DeskRecord } from "./deskClient";
 import type { ProjectRecord, ResearchTask } from "./projectClient";
 
+/** A check on a pull request, as GitHub reports it: a check run has a name and
+ * a conclusion, an older commit status has a context and a state. */
+export interface PullRequestCheck {
+  name?: string;
+  context?: string;
+  status?: string;
+  conclusion?: string;
+  state?: string;
+  detailsUrl?: string;
+  targetUrl?: string;
+}
+
 export interface GitHubSnapshot {
   repository: string;
   branch: string;
@@ -28,7 +40,8 @@ export interface GitHubSnapshot {
     headRefOid: string;
     baseRefName: string;
     headRefName: string;
-    statusCheckRollup: unknown[];
+    /** Null when GitHub has none for the pull request. */
+    statusCheckRollup: PullRequestCheck[] | null;
     comments: {
       id: string;
       body: string;

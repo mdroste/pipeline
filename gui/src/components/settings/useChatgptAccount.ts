@@ -1,7 +1,7 @@
 /**
- * Reads and changes the app-owned ChatGPT account. Settings shares one reader
- * between the OpenAI card's status pill and its account panel; Get started
- * uses its own while the guide is open. Polls, the account-changed event and
+ * Reads and changes the app-owned ChatGPT account. Settings hands its reader to
+ * the account panel, so a change of account also reaches the rest of the
+ * ChatGPT card; Get started uses its own while the guide is open. Polls, the account-changed event and
  * actions all read the status, and only the newest read may land, so a slow
  * one can't put back the state from before an action.
  */

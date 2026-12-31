@@ -56,7 +56,7 @@ it("keeps a closed-over title for conversations outside the loaded list", () => 
   expect(screen.getByText("Alpha renamed")).toBeInTheDocument();
 });
 
-it("reorders, closes and forgets tabs, including another project's", () => {
+it("reorders, closes and forgets tabs, including another project’s", () => {
   localStorage.setItem(
     "pipeline.workspace.openConversations.other",
     JSON.stringify([{ id: "x", title: "Elsewhere" }]),
@@ -74,7 +74,7 @@ it("reorders, closes and forgets tabs, including another project's", () => {
   expect(loadConversationTabs("other")).toEqual([]);
 });
 
-it("moves an open conversation's tab with it to another project", () => {
+it("moves an open conversation’s tab with it to another project", () => {
   localStorage.setItem(
     "pipeline.workspace.openConversations.other",
     JSON.stringify([{ id: "x", title: "Elsewhere" }]),
@@ -111,7 +111,7 @@ it("ignores damaged saved tabs", () => {
   expect(loadConversationTabs("project")).toEqual([]);
 });
 
-it("hands a closed tab's place to the next tab, else the previous one", () => {
+it("hands a closed tab’s place to the next tab, else the previous one", () => {
   expect(neighbourTab(sessions, "a")).toBe("b");
   expect(neighbourTab(sessions, "c")).toBe("b");
   expect(neighbourTab([sessions[0]], "a")).toBeNull();
@@ -142,8 +142,8 @@ it("selects, closes and reorders tabs from the keyboard and pointer", () => {
   ]);
   expect(tabs[1]).toHaveAttribute("aria-selected", "true");
   // Only the selected, replying conversation shows the working dot.
-  expect(document.querySelectorAll(".workspace-tab-working")).toHaveLength(1);
-  expect(tabs[1].querySelector(".workspace-tab-working")).not.toBeNull();
+  expect(document.querySelectorAll(".ui-status-dot")).toHaveLength(1);
+  expect(tabs[1].querySelector(".ui-status-dot")).not.toBeNull();
   fireEvent.click(tabs[2]);
   expect(select).toHaveBeenCalledWith("c");
   fireEvent.keyDown(tabs[1], { key: "Delete" });
@@ -179,7 +179,7 @@ it("keeps the selected tab usable while switching is unavailable", () => {
   expect(close).not.toHaveBeenCalled();
 });
 
-it("closes other tabs from a tab's right-click menu, opening the kept one first", () => {
+it("closes other tabs from a tab’s right-click menu, opening the kept one first", () => {
   const select = vi.fn();
   const close = vi.fn();
   const move = vi.fn();
@@ -243,11 +243,11 @@ it("marks every tab whose conversation is responding", () => {
     screen.getByRole("tablist", { name: "Open conversations" }),
   ).getAllByRole("tab");
   expect(
-    tabs.map((tab) => Boolean(tab.querySelector(".workspace-tab-working"))),
+    tabs.map((tab) => Boolean(tab.querySelector(".ui-status-dot"))),
   ).toEqual([true, false, true]);
 });
 
-it("offers the open conversation's own close button to the keyboard", () => {
+it("offers the open conversation’s own close button to the keyboard", () => {
   const close = vi.fn();
   render(
     <ConversationTabs

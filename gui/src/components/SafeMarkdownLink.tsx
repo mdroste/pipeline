@@ -7,7 +7,7 @@ import { open as openExternal } from "@tauri-apps/plugin-shell";
 import { notify } from "./DialogService";
 import { useFileNavigation } from "./file-workspace/FileNavigation";
 import { absoluteLocalFileLocation, resolveFileLink } from "../lib/fileLinks";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 import { keepsNativeMenu } from "../lib/nativeContextMenu";
 import { copyText } from "../lib/clipboard";
 import {
@@ -53,8 +53,8 @@ function openFromDesktop(
 ) {
   event.preventDefault();
   void openExternal(href).catch((error) => {
-    console.error("Could not open external Markdown link:", error);
-    notify(`Couldn't open the external link: ${workbenchErrorMessage(error)}`);
+    console.error("Couldn’t open external Markdown link:", error);
+    notify(couldnt("open the external link", error), "error");
   });
 }
 
@@ -172,7 +172,7 @@ export default function SafeMarkdownLink({
       const openFile = (event: ReactMouseEvent<HTMLAnchorElement>) => {
         event.preventDefault();
         void Promise.resolve(open(location)).catch((error) =>
-          notify(`Couldn't open this file: ${workbenchErrorMessage(error)}`),
+          notify(couldnt("open this file", error), "error"),
         );
       };
       return (
@@ -197,9 +197,7 @@ export default function SafeMarkdownLink({
                 <MenuItem
                   onSelect={() =>
                     void Promise.resolve(open(location)).catch((error) =>
-                      notify(
-                        `Couldn't open this file: ${workbenchErrorMessage(error)}`,
-                      ),
+                      notify(couldnt("open this file", error), "error"),
                     )
                   }
                 >
@@ -276,11 +274,7 @@ export default function SafeMarkdownLink({
             <MenuItem
               onSelect={() =>
                 void openExternal(externalHref).catch((error) =>
-                  notify(
-                    `Couldn't open the external link: ${workbenchErrorMessage(
-                      error,
-                    )}`,
-                  ),
+                  notify(couldnt("open the external link", error), "error"),
                 )
               }
             >

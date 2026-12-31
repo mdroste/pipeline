@@ -1,8 +1,11 @@
 import { useRef, useState } from "react";
 import type { QueuedRun } from "../../lib/reviewTypes";
 import Badge from "../../ui/Badge";
+import EmptyState from "../../ui/EmptyState";
 import { Icon } from "../../ui/icons";
 import Popover from "../../ui/Popover";
+import WorkStatus from "../../ui/WorkStatus";
+import { plural } from "../../lib/format";
 import ReviewRunList from "../ReviewRunList";
 import { useWaitingBanners } from "../app/bannerSlot";
 import { NavIcon } from "./NavRows";
@@ -70,7 +73,7 @@ export default function ActivityTray({
   } = props;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  // The approval banner is already "For you" below.
+  // The approval banner is already under "Needs you" below.
   const banners = useWaitingBanners();
   const notices = banners.waiting.filter(
     (banner) => banner.id !== "approval-waiting",
@@ -86,7 +89,7 @@ export default function ActivityTray({
     workspaceAttention && "Needs you",
     running > 0 && `${running} running`,
     queued > 0 && `${queued} queued`,
-    updates > 0 && `${updates} ${updates === 1 ? "update" : "updates"}`,
+    updates > 0 && plural(updates, "update"),
   ].filter((part): part is string => Boolean(part));
   const live = parts.length > 0;
   const summary = parts.join(" · ");
@@ -118,7 +121,7 @@ export default function ActivityTray({
             <span className="nav-icon-mark">
               <Badge
                 kind={attention ? "attention" : "running"}
-                label={attention ? "needs attention" : "running"}
+                label={attention ? "needs you" : "running"}
               />
             </span>
           )}
@@ -137,7 +140,7 @@ export default function ActivityTray({
         >
           {running > 0 ? (
             <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center">
-              <span aria-hidden="true" className="nav-spinner" />
+              <WorkStatus state="running" size="row" label="" />
             </span>
           ) : (
             <Icon name="activity" />
@@ -159,15 +162,15 @@ export default function ActivityTray({
         <div className="nav-activity-panel">
           {(workspaceAttention || tasksAttention) && (
             <>
-              <div className="nav-activity-label">For you</div>
+              <div className="nav-activity-label">Needs you</div>
               {workspaceAttention && (
                 <button
                   type="button"
                   className="nav-activity-item"
                   onClick={choose(onOpenConversations)}
                 >
-                  <Badge kind="attention" label="needs attention" />A
-                  conversation needs your approval
+                  <Badge kind="attention" label="needs you" />A conversation
+                  needs your approval
                 </button>
               )}
               {tasksAttention && (
@@ -192,7 +195,7 @@ export default function ActivityTray({
                   className="nav-activity-item"
                   onClick={choose(() => banners.show(notice.id))}
                 >
-                  <Icon name="info" className="h-4 w-4 shrink-0" />
+                  <Icon size="md" name="info" className="shrink-0" />
                   <span className="min-w-0 truncate">{notice.label}</span>
                 </button>
               ))}
@@ -213,7 +216,7 @@ export default function ActivityTray({
                         : onOpenConversations,
                     )}
                   >
-                    <span aria-hidden="true" className="nav-spinner" />
+                    <WorkStatus state="running" size="row" label="" />
                     <span className="min-w-0 truncate">
                       {turn.title
                         ? `Responding in “${turn.title}”`
@@ -227,7 +230,7 @@ export default function ActivityTray({
                   className="nav-activity-item"
                   onClick={choose(onOpenConversations)}
                 >
-                  <span aria-hidden="true" className="nav-spinner" />
+                  <WorkStatus state="running" size="row" label="" />
                   The assistant is responding
                 </button>
               )}
@@ -251,7 +254,9 @@ export default function ActivityTray({
             />
           )}
           {!live && !runs.length && (
-            <p className="nav-activity-empty">Nothing is running.</p>
+            <div className="px-1">
+              <EmptyState compact title="Nothing is running." />
+            </div>
           )}
           <button
             type="button"
@@ -259,7 +264,7 @@ export default function ActivityTray({
             onClick={choose(onActivity)}
           >
             All activity
-            <Icon name="arrow" className="h-3.5 w-3.5" />
+            <Icon size="sm" name="arrow" />
           </button>
         </div>
       </Popover>

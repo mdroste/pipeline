@@ -264,9 +264,7 @@ async fn call_codex_inner(
         .map(crate::pipeline::structured::prepare_codex_schema_file)
         .transpose()?
         .flatten();
-    let last_message_dir = tempfile::Builder::new()
-        .prefix("pipeline_codex_final_")
-        .tempdir()
+    let last_message_dir = crate::private_temp::dir("pipeline_codex_final_")
         .map_err(|error| format!("Failed to create Codex final-message directory: {error}"))?;
     let last_message_path = last_message_dir.path().join("final.txt");
     let (cmd_args, needs_write) = codex_exec_args(

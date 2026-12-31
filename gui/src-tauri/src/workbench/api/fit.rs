@@ -2,9 +2,10 @@
 //! refusal comes before any work, so sending the shorter turn repeats nothing.
 //!
 //! What goes first is what the model can get back: older tool results, then the
-//! images before the newest, then the oldest messages of the conversation. The
-//! newest results are cut only if that isn't enough. The instructions and the
-//! researcher's message always stay whole.
+//! images before the newest, then the oldest messages of the conversation. A
+//! summary of even older ones outlasts them. The newest results are cut only if
+//! that isn't enough. The instructions and the researcher's message always stay
+//! whole.
 use crate::agent_runtime::api::{context_budget::Overflow, wire};
 use crate::connections::ApiProvider;
 use crate::text::prefix;

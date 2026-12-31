@@ -1,4 +1,5 @@
 import type { FileStatus } from "../../lib/versionControlClient";
+import { Tooltip } from "../../ui";
 
 const STATUS: Record<FileStatus, { letter: string; label: string }> = {
   modified: { letter: "M", label: "Changed" },
@@ -13,10 +14,14 @@ const STATUS: Record<FileStatus, { letter: string; label: string }> = {
 export function StatusMark({ status }: { status: FileStatus }) {
   const { letter, label } = STATUS[status];
   return (
-    <span className={`vc-status is-${status}`} title={label}>
-      <span aria-hidden="true">{letter}</span>
-      <span className="sr-only">{label}</span>
-    </span>
+    <Tooltip label={label}>
+      <span
+        className={`vc-status${status === "conflicted" ? " is-conflicted" : ""}`}
+      >
+        <span aria-hidden="true">{letter}</span>
+        <span className="sr-only">{label}</span>
+      </span>
+    </Tooltip>
   );
 }
 

@@ -21,7 +21,7 @@
   margin-left: var(--ui-space-2);
   color: var(--ui-muted);
   font-variant-numeric: tabular-nums;
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
 }
 .review-history-filters {
   display: flex;
@@ -39,33 +39,7 @@
   gap: var(--ui-space-2);
   margin-bottom: var(--ui-space-4);
 }
-.review-history-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--ui-text-label);
-}
-.review-history-table th {
-  padding: 0 var(--ui-space-3) var(--ui-space-2);
-  border-bottom: 1px solid var(--ui-border);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-}
-.review-history-table td {
-  padding: var(--ui-row-padding) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border);
-  vertical-align: top;
-}
-.review-history-table tbody tr:not(.review-history-more):hover {
-  background: var(--ui-sunken);
-}
-.review-history-table .num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+/* On .ui-table (ui/layout.css); these are its own columns. */
 .review-history-table .review-history-muted {
   color: var(--ui-muted);
 }
@@ -74,7 +48,7 @@
   overflow-wrap: anywhere;
 }
 .review-history-open {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   text-align: left;
   color: var(--ui-text);
 }

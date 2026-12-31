@@ -296,7 +296,7 @@ it("keeps the retained draft of a file that is gone open in its tab", async () =
   ).toContain("Mine");
 });
 
-it("stops saying Opening when a file can't be read", async () => {
+it("stops saying Opening when a file can’t be read", async () => {
   restore("locked", ["a.py"], "a.py");
   const read = vi.fn(async () => {
     throw { message: "Permission denied", code: "storage" };
@@ -305,7 +305,7 @@ it("stops saying Opening when a file can't be read", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Permission denied",
   );
-  expect(await screen.findByText("Couldn't open a.py.")).toBeVisible();
+  expect(await screen.findByText("Couldn’t open a.py.")).toBeVisible();
   expect(screen.queryByText(/Opening/)).toBeNull();
   expect(screen.getByRole("tab", { name: "a.py" })).toBeVisible();
 });
@@ -328,7 +328,7 @@ it("closes every tab in a folder sent to the Trash", async () => {
   fireEvent.click(screen.getByRole("tab", { name: "two.txt" }));
   await editor("d/two.txt");
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "d" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash…" }));
   await waitFor(() => expect(adapter.trash).toHaveBeenCalledWith("d"));
   await waitFor(() => expect(screen.queryAllByRole("tab")).toEqual([]));
   expect(screen.queryByRole("alert")).toBeNull();
@@ -457,7 +457,7 @@ it("keeps Load more text with the file and version it came from", async () => {
     <FileWorkspace adapter={polled(read, () => stamp)} paths={["a.log"]} />,
   );
   await editor("a.log");
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   await waitFor(async () =>
     expect(await editor("a.log")).toHaveValue("head of a.log tail of a"),
   );
@@ -467,7 +467,7 @@ it("keeps Load more text with the file and version it came from", async () => {
   await waitFor(async () =>
     expect(await editor("a.log")).toHaveValue("head of a.log "),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   await waitFor(async () =>
     expect(await editor("a.log")).toHaveValue("head of a.log tail of a"),
   );

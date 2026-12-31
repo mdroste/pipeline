@@ -156,7 +156,7 @@ describe("table cells", () => {
     expect(md).toContain("| $E[Y\\vert X]$ | A \\| B, norm $\\|x\\|$ | p. 4 |");
   });
 
-  it("keep a generic table's rows whole", () => {
+  it("keep a generic table’s rows whole", () => {
     expect(renderGenericSurvey({ rows: [{ a: "x|y\nz" }] })).toContain(
       "| x\\|y z |",
     );

@@ -466,10 +466,10 @@ fn freshness(generated: &[&Exhibit]) -> Check {
             format!(
                 "{} Times are compared, not contents.",
                 if behind.len() == 1 {
-                    "1 exhibit is older than the code or data behind it.".to_owned()
+                    "1 table or figure is older than the code or data behind it.".to_owned()
                 } else {
                     format!(
-                        "{} exhibits are older than the code or data behind them.",
+                        "{} tables and figures are older than the code or data behind them.",
                         behind.len()
                     )
                 }
@@ -498,7 +498,7 @@ fn freshness(generated: &[&Exhibit]) -> Check {
                     .count();
                 format!(
                     "{} newer than the script that writes it and the data that script reads.{}",
-                    count(compared, "exhibit is", "exhibits are"),
+                    count(compared, "table or figure is", "tables and figures are"),
                     if not_compared > 0 {
                         format!(" {not_compared} could not be compared.")
                     } else {

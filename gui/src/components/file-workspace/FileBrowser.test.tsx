@@ -86,23 +86,23 @@ it("retries a failed first root listing from Refresh", async () => {
   const files = adapter();
   vi.mocked(files.list!).mockRejectedValueOnce(new Error("Offline"));
   render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
-  expect(await screen.findByText(/Couldn't list this folder/)).toBeVisible();
+  expect(await screen.findByText(/Couldn’t list this folder/)).toBeVisible();
   fireEvent.contextMenu(screen.getByRole("region", { name: "Project folder" }));
   await userEvent.click(screen.getByRole("menuitem", { name: "Refresh" }));
   expect(await screen.findByRole("treeitem", { name: "a.txt" })).toBeVisible();
-  expect(screen.queryByText(/Couldn't list this folder/)).toBeNull();
+  expect(screen.queryByText(/Couldn’t list this folder/)).toBeNull();
 });
 it("recovers an initial root failure on its next poll", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const files = adapter({ stat: async (paths) => stamped(paths) });
   vi.mocked(files.list!).mockRejectedValueOnce(new Error("Offline"));
   render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
-  await screen.findByText(/Couldn't list this folder/);
+  await screen.findByText(/Couldn’t list this folder/);
   await intervals(1);
   expect(screen.getByRole("treeitem", { name: "a.txt" })).toBeVisible();
-  expect(screen.queryByText(/Couldn't list this folder/)).toBeNull();
+  expect(screen.queryByText(/Couldn’t list this folder/)).toBeNull();
 });
-it("releases a removed folder's listing until its files return", async () => {
+it("releases a removed folder’s listing until its files return", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   localStorage.setItem("pipeline.files.tree.test", JSON.stringify(["code"]));
   let missing = false;
@@ -322,13 +322,13 @@ it("asks before the Trash and does nothing when declined", async () => {
   const row = await screen.findByRole("treeitem", { name: "a.txt" });
   fireEvent.contextMenu(row);
   await userEvent.click(
-    screen.getByRole("menuitem", { name: "Move to Trash" }),
+    screen.getByRole("menuitem", { name: "Move to Trash…" }),
   );
   await waitFor(() => expect(dialogs.confirmDialog).toHaveBeenCalled());
   expect(files.trash).not.toHaveBeenCalled();
   fireEvent.contextMenu(row);
   await userEvent.click(
-    screen.getByRole("menuitem", { name: "Move to Trash" }),
+    screen.getByRole("menuitem", { name: "Move to Trash…" }),
   );
   await waitFor(() => expect(files.trash).toHaveBeenCalledWith("a.txt"));
   await waitFor(() => expect(onTrashed).toHaveBeenCalledWith("a.txt"));
@@ -352,13 +352,13 @@ it("keeps a menu opened while the last one is handing focus back", async () => {
   });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
   fireEvent.contextMenu(row);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash…" }));
   await waitFor(() => expect(dialogs.confirmDialog).toHaveBeenCalled());
   await nextFrame();
   fireEvent.contextMenu(row);
   await nextFrame();
   await nextFrame();
-  expect(screen.getByRole("menuitem", { name: "Move to Trash" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Move to Trash…" })).toBeTruthy();
   vi.unstubAllGlobals();
 });
 
@@ -372,9 +372,9 @@ it("creates inside the selected folder and shows why a change failed", async () 
   render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
   await userEvent.click(await screen.findByRole("treeitem", { name: "code" }));
   await userEvent.click(
-    screen.getByRole("button", { name: "Add to this folder" }),
+    screen.getByRole("button", { name: "New or add files" }),
   );
-  await userEvent.click(screen.getByRole("menuitem", { name: "New file" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "New file…" }));
   await waitFor(() =>
     expect(files.createFile).toHaveBeenCalledWith("code/notes.md"),
   );
@@ -392,9 +392,7 @@ it("offers no changes to a read-only adapter and builds its tree from paths", as
     />,
   );
   await screen.findByRole("treeitem", { name: "report.md" });
-  expect(
-    screen.queryByRole("button", { name: "Add to this folder" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "New or add files" })).toBeNull();
   fireEvent.contextMenu(screen.getByRole("treeitem", { name: "report.md" }));
   // Only copying is left: nothing that changes, reveals or opens elsewhere.
   expect(
@@ -422,7 +420,7 @@ it("filters by name and searches inside files on request", async () => {
   );
   await screen.findByRole("treeitem", { name: "a.txt" });
   await userEvent.type(screen.getByLabelText("Find a file"), "wage");
-  expect(screen.getByText("No file names match.")).toBeVisible();
+  expect(screen.getByText("No matches.")).toBeVisible();
   await userEvent.click(
     screen.getByRole("button", { name: "Search inside files" }),
   );
@@ -447,7 +445,7 @@ it("opens the first name match on Enter and returns to the tree", async () => {
   ).toBeInTheDocument();
 });
 
-it("opens a row's menu from the keyboard and offers file actions", async () => {
+it("opens a row’s menu from the keyboard and offers file actions", async () => {
   const onAskFile = vi.fn();
   render(
     <FileBrowser
@@ -459,12 +457,10 @@ it("opens a row's menu from the keyboard and offers file actions", async () => {
   );
   const file = await screen.findByRole("treeitem", { name: "a.txt" });
   fireEvent.keyDown(file, { key: "ContextMenu" });
-  await userEvent.click(
-    screen.getByRole("menuitem", { name: "Ask about this" }),
-  );
+  await userEvent.click(screen.getByRole("menuitem", { name: "Ask" }));
   expect(onAskFile).toHaveBeenCalledWith("a.txt");
   fireEvent.contextMenu(screen.getByRole("treeitem", { name: "code" }));
-  expect(screen.queryByRole("menuitem", { name: "Ask about this" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Ask" })).toBeNull();
   expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeInTheDocument();
 });
 
@@ -592,7 +588,7 @@ it("says plainly when online-only files were not searched", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Search inside files" }));
   expect(
     await screen.findByText(
-      "3 online-only files were not searched; make them available offline to include them.",
+      "3 online-only files were not searched. Make them available offline to include them.",
     ),
   ).toBeVisible();
   expect(
@@ -608,7 +604,7 @@ it("names unsaved drafts inside a folder before it goes to the Trash", async () 
   });
   render(<FileBrowser adapter={adapter()} paths={[]} onOpen={vi.fn()} />);
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "code" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to Trash…" }));
   await waitFor(() => expect(dialogs.confirmDialog).toHaveBeenCalled());
   expect(dialogs.confirmDialog.mock.calls[0][0]).toBe(
     "Move code to the Trash? Everything inside it goes too. code/run.do has unsaved changes. Its draft stays open, but the file goes to the Trash.",
@@ -656,7 +652,7 @@ it("gives a file the same menu in the tree and in search results", async () => {
     "Copy name",
     "Rename…",
     "Move…",
-    "Move to Trash",
+    "Move to Trash…",
   ]);
   await userEvent.click(
     screen.getByRole("menuitem", { name: "Copy full path" }),
@@ -687,18 +683,16 @@ it("offers folder actions on folders and the top folder on empty space", async (
   render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "code" }));
   expect(menuItems()).toEqual([
-    "New file here…",
-    "New folder here…",
-    "Add files here…",
+    "New file…",
+    "New folder…",
+    "Add files…",
     "Copy path",
     "Copy name",
     "Rename…",
     "Move…",
-    "Move to Trash",
+    "Move to Trash…",
   ]);
-  await userEvent.click(
-    screen.getByRole("menuitem", { name: "New file here…" }),
-  );
+  await userEvent.click(screen.getByRole("menuitem", { name: "New file…" }));
   await waitFor(() =>
     expect(files.createFile).toHaveBeenCalledWith("code/notes.md"),
   );
@@ -752,14 +746,12 @@ it("locks a working folder from its row menu and shows the lock on its children"
     const file = await screen.findByText("run.do");
     fireEvent.contextMenu(file);
     expect(
-      screen.getByRole("menuitem", { name: "Locked by code" }),
+      screen.getByRole("menuitem", { name: "Locked by folder code" }),
     ).toBeDisabled();
-    expect(
-      within(row).getByRole("img", { name: "Locked for assistants" }),
-    ).toBeVisible();
+    expect(within(row).getByRole("img", { name: "Locked" })).toBeVisible();
     expect(
       screen.getByRole("img", {
-        name: "Locked for assistants by folder · code",
+        name: "Locked by folder code",
       }),
     ).toBeVisible();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
@@ -771,12 +763,44 @@ it("locks a working folder from its row menu and shows the lock on its children"
     expect(write).toHaveBeenLastCalledWith("trade", "code", false);
     await waitFor(() =>
       expect(
-        screen.queryByTitle("Locked for assistants by folder · code"),
+        screen.queryByRole("img", { name: "Locked by folder code" }),
       ).toBeNull(),
     );
   } finally {
     read.mockRestore();
     write.mockRestore();
+  }
+});
+
+it("offers to unlock a folder locked inside a locked folder", async () => {
+  const read = vi
+    .spyOn(projectClient, "agentLocks")
+    .mockResolvedValue(["code", "code/raw"]);
+  try {
+    render(
+      <FileBrowser
+        adapter={adapter({
+          reviewScope: { workspaceId: "trade" },
+          list: vi.fn(async (directory: string) => ({
+            directory,
+            entries:
+              directory === ""
+                ? [entry("code", "folder")]
+                : [entry("code/raw", "folder")],
+            truncated: false,
+          })),
+        })}
+        paths={[]}
+        onOpen={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByText("code"));
+    fireEvent.contextMenu(await screen.findByText("raw"));
+    expect(
+      await screen.findByRole("menuitem", { name: /Unlock this folder/ }),
+    ).toBeVisible();
+  } finally {
+    read.mockRestore();
   }
 });
 
@@ -804,12 +828,10 @@ it("keeps file and folder locks distinct in filename and content search", async 
     );
     await userEvent.type(screen.getByLabelText("Find a file"), "run");
     const file = await screen.findByRole("button", { name: "code/run.do" });
-    expect(file).toHaveAccessibleDescription(
-      "Locked for assistants by folder · code",
-    );
+    expect(file).toHaveAccessibleDescription("Locked by folder code");
     fireEvent.contextMenu(file);
     await userEvent.click(
-      screen.getByRole("menuitem", { name: /Remove direct lock/ }),
+      screen.getByRole("menuitem", { name: /Unlock this file/ }),
     );
     expect(write).toHaveBeenCalledWith("trade", "code/run.do", false);
     await userEvent.click(
@@ -819,11 +841,11 @@ it("keeps file and folder locks distinct in filename and content search", async 
       name: /code\/run\.do:1/,
     });
     expect(
-      within(result).getByTitle("Locked for assistants by folder · code"),
+      within(result).getByRole("img", { name: "Locked by folder code" }),
     ).toBeVisible();
     fireEvent.contextMenu(result);
     expect(
-      screen.getByRole("menuitem", { name: "Locked by code" }),
+      screen.getByRole("menuitem", { name: "Locked by folder code" }),
     ).toBeDisabled();
     expect(write).toHaveBeenCalledTimes(1);
   } finally {
@@ -866,7 +888,7 @@ it("toggles working files and folders, preserves the right-click selection and r
     expect(open).not.toHaveBeenCalled();
     fireEvent.contextMenu(target);
     expect(
-      screen.queryByRole("menuitem", { name: "Move to Trash" }),
+      screen.queryByRole("menuitem", { name: "Move to Trash…" }),
     ).toBeNull();
     fireEvent.click(
       screen.getByRole("menuitem", { name: "Lock selected for assistants" }),
@@ -887,7 +909,7 @@ it("toggles working files and folders, preserves the right-click selection and r
       ),
     );
     expect(
-      within(child).getByTitle("Locked for assistants by folder · code"),
+      within(child).getByRole("img", { name: "Locked by folder code" }),
     ).toBeVisible();
     fireEvent.contextMenu(folder);
     expect(screen.getAllByRole("treeitem", { selected: true })).toEqual([

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { choose } from "./selectTesting";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import Builder from "./Builder";
+import NewAutomation from "./NewAutomation";
 import { describeCondition, describeStep, STEP_KIND_LABELS } from "./language";
 import { modelFromCondition, modelToCondition } from "./ConditionEditor";
 import { template } from "../../lib/taskTemplates";
@@ -72,7 +72,7 @@ it("renders every template step as a plain-language sentence, never a kind id", 
   expect(sentences.join("\n")).toContain("Review");
 });
 
-it("describes and round-trips the template's stop condition", () => {
+it("describes and round-trips the template’s stop condition", () => {
   const chain = template("review", "Study X", "auto", 3);
   const repeat = chain.steps.find((step) => step.kind === "repeat");
   if (repeat?.kind !== "repeat") throw new Error("missing repeat");
@@ -88,14 +88,16 @@ it("describes and round-trips the template's stop condition", () => {
 it("composes the draft→review→revise loop from an empty outline and prepares it", async () => {
   const user = userEvent.setup();
   render(
-    <Builder
+    <NewAutomation
       initialSessionId="session"
       onStarted={() => {}}
+      onMissionStarted={() => {}}
+      onDiscoveryStarted={() => {}}
+      onDirtyChange={() => {}}
       onClose={() => {}}
     />,
   );
-  await screen.findByRole("button", { name: "Custom steps" });
-  await user.click(screen.getByRole("button", { name: "Custom steps" }));
+  await user.click(await screen.findByRole("button", { name: "Custom steps" }));
 
   const outline = () => screen.getByRole("list", { name: "Automation steps" });
   const add = async (kind: Step["kind"], listName = "Automation steps") => {
@@ -116,7 +118,7 @@ it("composes the draft→review→revise loop from an empty outline and prepares
   const saveThis = screen.getByRole("combobox", {
     name: /Save this for Save a version/,
   });
-  await choose(saveThis, "Ask the assistant — assistant reply text");
+  await choose(saveThis, "Ask the assistant: assistant reply text");
   await add("repeat");
   await add("review", "Steps inside Repeat until…");
   const reviewList = screen.getByRole("list", {
@@ -134,7 +136,7 @@ it("composes the draft→review→revise loop from an empty outline and prepares
   // No internal kind ids leak into the outline copy.
   expect(outline().textContent).not.toMatch(/\bworkspace\b|\bsnapshot\b/);
 
-  await user.click(screen.getByRole("button", { name: /Review automation/ }));
+  await user.click(screen.getByRole("button", { name: /Check setup/ }));
   expect(prepared).not.toBeNull();
   const kinds = prepared!.steps.map((step) => step.kind);
   expect(kinds).toEqual(["workspace", "snapshot", "repeat", "deliver"]);
@@ -155,9 +157,13 @@ it("composes the draft→review→revise loop from an empty outline and prepares
 it("keeps the review template editable and validates the edited chain", async () => {
   const user = userEvent.setup();
   render(
-    <Builder
+    <NewAutomation
       initialSessionId="session"
+      skipChooser
       onStarted={() => {}}
+      onMissionStarted={() => {}}
+      onDiscoveryStarted={() => {}}
+      onDirtyChange={() => {}}
       onClose={() => {}}
     />,
   );
@@ -169,7 +175,7 @@ it("keeps the review template editable and validates the edited chain", async ()
   await user.click(
     screen.getByRole("button", { name: /Remove Return the reviewed paper/ }),
   );
-  await user.click(screen.getByRole("button", { name: /Review automation/ }));
+  await user.click(screen.getByRole("button", { name: /Check setup/ }));
   expect(prepared).not.toBeNull();
   expect(prepared!.steps.some((step) => step.kind === "deliver")).toBe(false);
   expect(prepared!.steps.some((step) => step.kind === "repeat")).toBe(true);

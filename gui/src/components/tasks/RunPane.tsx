@@ -6,11 +6,10 @@ import type {
   AutomationDetail,
   AutomationRef,
 } from "../../lib/automationClient";
-import IconButton from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
 import Skeleton from "../../ui/Skeleton";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
+import { RunHeader } from "./RunParts";
 
 export type RunRequest = AutomationRef & {
   name?: string;
@@ -57,12 +56,12 @@ export function RunPane({
 }) {
   const pane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const header = pane.current?.querySelector(".task-section-heading");
+    const header = pane.current?.querySelector("header");
     // A slow read must not take focus back from a user who has moved on.
     if (
       keyboard &&
       (document.activeElement === document.body ||
-        document.activeElement?.matches(".task-list-row.is-selected"))
+        document.activeElement?.matches(".ui-list-row[data-selected]"))
     ) {
       header?.querySelector("h2")?.focus({ preventScroll: true });
     }
@@ -88,12 +87,7 @@ export function LoadingRun({
 }) {
   return (
     <section className="task-detail" aria-label="Opening automation">
-      <div className="task-section-heading">
-        <h2 tabIndex={-1}>{title}</h2>
-        <IconButton label="Close automation details" onClick={onClose}>
-          <Icon name="close" />
-        </IconButton>
-      </div>
+      <RunHeader title={title} onClose={onClose} />
       {error ? (
         <Notice
           tone="error"

@@ -1,18 +1,18 @@
-import AddToDashboard from "./dashboard/AddToDashboard";
 import SegmentedControl from "../ui/SegmentedControl";
 import { useState } from "react";
 import type { IndexedConversation } from "../hooks/useConversationIndex";
 import { appEvents } from "../lib/appEvents";
-import { projectDate, type ProjectIndexItem } from "../lib/projectIndex";
+import type { ProjectIndexItem } from "../lib/projectIndex";
+import { dateTimeLabel, relativeTime } from "../lib/time";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { newOperation } from "../lib/workspaceSessionState";
-import ReportIssueLink from "./ReportIssueLink";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
 import Skeleton from "../ui/Skeleton";
 import { MoveConversationDialog } from "./WorkspaceConversationActions";
+import WorkspaceMenu from "./WorkspaceMenu";
 import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../ui";
 
 export type ChatFilter = "all" | "unfiled" | "archived";
@@ -22,7 +22,8 @@ const FILTERS: Array<[ChatFilter, string]> = [
   ["archived", "Archived"],
 ];
 
-/** Chats share the Projects home, but project membership is always optional. */
+/** Chats share the Projects home, but project membership is always optional.
+ * A row's commands are in its "⋯" menu and in the same menu on right-click. */
 export default function ProjectChats({
   conversations,
   loadMore,
@@ -96,6 +97,31 @@ export default function ProjectChats({
       setMoving(false);
     }
   };
+  const items = (session: IndexedConversation["session"]) => (
+    <MenuGroups
+      groups={[
+        [
+          <MenuItem onSelect={() => void open(() => onOpen(session.id))}>
+            Open
+          </MenuItem>,
+          Boolean(session.workspaceId) && (
+            <MenuItem
+              onSelect={() =>
+                void open(() => onOpenProject(session.workspaceId!))
+              }
+            >
+              Open project
+            </MenuItem>
+          ),
+        ],
+        [
+          <MenuItem onSelect={() => startMove(session)}>
+            {session.workspaceId ? "Change project…" : "Move to project…"}
+          </MenuItem>,
+        ],
+      ]}
+    />
+  );
   return (
     <section className="project-index-chats" aria-label="Conversations">
       <div className="project-index-section-heading">
@@ -106,20 +132,10 @@ export default function ProjectChats({
           className="project-chat-filters"
           options={FILTERS.map(([value, label]) => ({ value, label }))}
         />
-
-        <AddToDashboard
-          item={{
-            kind: "chats",
-            scope: filter === "unfiled" ? "unfiled" : "all",
-            archived: filter === "archived",
-            query: search.trim(),
-          }}
-        />
       </div>
       {(error || actionError) && (
         <Notice role="alert" tone="error">
           {actionError ?? error}
-          <ReportIssueLink />
         </Notice>
       )}
       {loading && !visible.length && (
@@ -176,64 +192,35 @@ export default function ProjectChats({
               "Unfiled"
             )}
             {" · "}
-            {projectDate(session.updatedAt)}
+            <time
+              dateTime={session.updatedAt}
+              title={dateTimeLabel(session.updatedAt)}
+            >
+              {relativeTime(session.updatedAt)}
+            </time>
             {session.archivedAt ? " · Archived" : ""}
           </p>
-          <Button
-            size="sm"
-            className="project-chat-move"
-            aria-label={`Move ${session.title} to project`}
-            disabled={pending}
-            onClick={() => startMove(session)}
-          >
-            {session.workspaceId ? "Change project…" : "Move to project…"}
-          </Button>
+          <div className="project-chat-menu">
+            <WorkspaceMenu
+              size="sm"
+              label={`Actions for ${session.title}`}
+              disabled={pending}
+            >
+              {items(session)}
+            </WorkspaceMenu>
+          </div>
         </article>
       ))}
       <ContextMenu
         menu={rowMenu}
         label={`Actions for ${rowMenu.target?.title ?? "conversation"}`}
       >
-        {rowMenu.target && (
-          <MenuGroups
-            groups={[
-              [
-                <MenuItem
-                  onSelect={() => void open(() => onOpen(rowMenu.target!.id))}
-                >
-                  Open
-                </MenuItem>,
-                Boolean(rowMenu.target.workspaceId) && (
-                  <MenuItem
-                    onSelect={() =>
-                      void open(() =>
-                        onOpenProject(rowMenu.target!.workspaceId!),
-                      )
-                    }
-                  >
-                    Open project
-                  </MenuItem>
-                ),
-              ],
-              [
-                <MenuItem onSelect={() => startMove(rowMenu.target!)}>
-                  {rowMenu.target.workspaceId
-                    ? "Change project…"
-                    : "Move to project…"}
-                </MenuItem>,
-              ],
-            ]}
-          />
-        )}
+        {rowMenu.target && items(rowMenu.target)}
       </ContextMenu>
       {loadMore && (
-        <button
-          className="ui-page-button"
-          disabled={loading}
-          onClick={loadMore}
-        >
-          Load more conversations
-        </button>
+        <Button size="sm" disabled={loading} onClick={loadMore}>
+          Show more
+        </Button>
       )}
       {loadMore && loadMoreError && (
         <Notice role="alert" tone="error">

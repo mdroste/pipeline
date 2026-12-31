@@ -7,7 +7,6 @@ import {
   confirmationReasons,
   estimateHeadline,
   inputKindLabel,
-  modelSummary,
   subscriptionPlans,
 } from "./estimateSummary";
 
@@ -94,12 +93,6 @@ describe("estimate summaries", () => {
         entry({ provider: "antigravity", transport: "api" }),
       ]),
     ).toBe("your plan");
-    expect(
-      modelSummary([
-        entry({}),
-        entry({ stage: "fallback", provider: "claude" }),
-      ]),
-    ).toBe("ChatGPT gpt-5.2 (high)");
   });
 
   it("says how many requests an API reviewer may send against a call limit", () => {
@@ -119,11 +112,11 @@ describe("estimate summaries", () => {
     expect(
       confirmationReasons([
         plan({ usageEstimate: { ...estimate, exceedsCallLimit: true } }),
-        plan({ inputNotices: ["3 files won't fit."] }),
+        plan({ inputNotices: ["3 files won’t fit."] }),
       ]),
     ).toEqual([
       expect.stringMatching(/may exceed your limit/),
-      "3 files won't fit.",
+      "3 files won’t fit.",
     ]);
   });
 
@@ -137,7 +130,7 @@ describe("estimate summaries", () => {
   });
 });
 
-describe("a local model's time", () => {
+describe("a local model’s time", () => {
   const local = (low: number | null, high: number | null) =>
     estimateHeadline({
       ...estimate,

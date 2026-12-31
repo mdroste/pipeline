@@ -35,6 +35,12 @@ function groupOptions<T extends string>(options: SelectOption<T>[]) {
   return runs;
 }
 
+const SIZE_CLASS = {
+  xs: "ui-select-trigger--xs gap-1",
+  sm: "ui-select-trigger--sm gap-2",
+  md: "gap-2",
+} as const;
+
 function OptionBadge({ text }: { text?: string }) {
   return text ? <span className="ui-select-badge">{text}</span> : null;
 }
@@ -79,8 +85,9 @@ export default function Select<T extends string = string>({
   side?: Side;
   align?: Align;
   id?: string;
-  /** "sm" uses the small control height, like ui-button--sm. */
-  size?: "sm" | "md";
+  /** "sm" uses the small control height, like ui-button--sm; "xs" is only
+   *  for a pane's toolbar. */
+  size?: "xs" | "sm" | "md";
   /** Id of help or error text for the choice. */
   describedBy?: string;
   /** Explanation shown on hover and keyboard focus. Keep it the same while
@@ -164,7 +171,7 @@ export default function Select<T extends string = string>({
               setOpen(true);
             }
           }}
-          className={`ui-select-trigger ${size === "sm" ? "ui-select-trigger--sm" : ""} flex min-w-0 items-center justify-between gap-2 text-left ${className}`}
+          className={`ui-select-trigger ${SIZE_CLASS[size]} flex min-w-0 items-center justify-between text-left ${className}`}
         >
           <span className="flex min-w-0 flex-1 items-center gap-2">
             <span

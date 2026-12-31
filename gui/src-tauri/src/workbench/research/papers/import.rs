@@ -58,7 +58,8 @@ pub(crate) fn import_paper_with_source(
     } else {
         None
     };
-    let paper_id = match request.paper_id {
+    let new_paper = request.paper_id.is_none();
+    let mut paper_id = match request.paper_id {
         Some(id) => id,
         None => new_id("paper")?,
     };
@@ -79,6 +80,19 @@ pub(crate) fn import_paper_with_source(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| WorkbenchError::storage("Failed to start paper import", error))?;
+    if new_paper {
+        // The same request sent again is about the document it made the first time.
+        if let Some((paper, content)) =
+            imported_by(&transaction, &request.workspace_id, &request.operation_id)?
+        {
+            if content != captured.content_hash {
+                return Err(WorkbenchError::conflict(
+                    "This file changed after it was imported. Import it again to add the new version.",
+                ));
+            }
+            paper_id = paper;
+        }
+    }
     if let Some(expected) = expected_revision {
         let matches: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM papers JOIN paper_revisions r ON r.id=papers.current_revision_id WHERE papers.id=?1 AND papers.workspace_id=?2 AND r.id=?3 AND r.entrypoint=?4 AND r.input_kind IN ('docx','pptx') AND papers.title=?5 AND (COALESCE(?6, papers.document_type)=papers.document_type) AND papers.archived=0)",
@@ -197,6 +211,22 @@ pub(crate) fn import_paper_with_source(
     paper_with_revision(store, &request.workspace_id, &paper_id, Some(&revision_id))
 }
 
+/// The document and content that the import with this operation ID saved.
+fn imported_by(
+    transaction: &rusqlite::Transaction<'_>,
+    workspace_id: &str,
+    operation_id: &str,
+) -> WorkbenchResult<Option<(String, String)>> {
+    transaction
+        .query_row(
+            "SELECT p.id, r.content_hash FROM change_log c JOIN paper_revisions r ON r.id=c.entity_id JOIN papers p ON p.id=r.paper_id WHERE c.operation_id=?1 AND c.entity_type='paper_revision' AND p.workspace_id=?2",
+            params![operation_id, workspace_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to inspect paper import", error))
+}
+
 /// Points earlier records of this document at the copy just saved when theirs
 /// lacks a file, as after a restore from a backup that left some out. The
 /// content hash covers every name and byte, so the copies are the same.
@@ -239,3 +269,6 @@ fn reconnect_saved_files(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

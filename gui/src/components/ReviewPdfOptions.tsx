@@ -1,140 +1,79 @@
-import { useEffect, useId, useState } from "react";
-import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
-import type { RunModelOverrides } from "../lib/reviewModelTypes";
-import Select from "../ui/Select";
+import { useState } from "react";
+import { PDF_METHODS, REVIEW_PDF_METHODS } from "../lib/pdfMethods";
 import Button from "../ui/Button";
+import Fold from "../ui/Fold";
 import Notice from "../ui/Notice";
+import Select from "../ui/Select";
+import SettingRow from "../ui/SettingRow";
 import Spinner from "../ui/Spinner";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import type { PdfMethodChoice } from "./review-setup/usePdfMethod";
 
-const METHODS: { id: string; label: string; description: string }[] = [
-  {
-    id: "pdftotext",
-    label: "Text layer",
-    description: "Fast; uses the text already in the PDF",
-  },
-  {
-    id: "paddleocr-vl-full",
-    label: "Full Parser",
-    description: "Runs locally; reads scans and page layout",
-  },
-  {
-    id: "llm",
-    label: "AI model",
-    description: "Reads scans, equations, and tables",
-  },
-];
-
-/** The run's overrides without its own PDF choice, so the workflow's default shows through. */
-function withoutPdfMethod(value: RunModelOverrides | null) {
-  if (!value) return null;
-  // A Pangram price says nothing about how the PDF is read.
-  const { extraction_method: _ignored, pangram: _pangram, ...rest } = value;
-  return !rest.review && !rest.agents.length && !rest.merge_agent ? null : rest;
-}
-
+/** How this review reads its PDFs, folded away while it follows the default.
+ *  A failed check shows outside the fold. */
 export default function ReviewPdfOptions({
-  path,
+  pdf,
   multiple = false,
-  value,
-  onChange,
+  named = false,
   disabled,
-  refreshKey,
   localOnly = false,
 }: {
-  path: string;
+  pdf: PdfMethodChoice;
   multiple?: boolean;
+  /** The file row already names a method that isn't the default. */
+  named?: boolean;
   /** The workflow reads PDFs on this computer, never with a model. */
   localOnly?: boolean;
-  value: RunModelOverrides | null;
-  onChange: (value: RunModelOverrides | null) => void;
   disabled: boolean;
-  refreshKey: number;
 }) {
-  const [options, setOptions] = useState<{ method: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const environment = useReviewSetupEnvironment();
-  const labelId = useId();
-  const base = withoutPdfMethod(value);
-  const baseKey = JSON.stringify(base);
-  useEffect(() => {
-    let active = true;
-    setOptions(null);
-    setError(null);
-    void environment
-      .pdfOptions({
-        runParallelOverrides: base,
-      })
-      .then((result) => {
-        if (active) setOptions(result);
-      })
-      .catch((cause) => {
-        if (active) setError(workbenchErrorMessage(cause));
-      });
-    return () => {
-      active = false;
-    };
-    // `base` is captured through `baseKey`; picking a PDF method doesn't refetch.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseKey, path, refreshKey, attempt, environment]);
-  const defaultMethod = options?.method;
-  const choose = (method: string) => {
-    const next = {
-      ...(value ?? {
-        agents: [],
-        model_overrides: {},
-        effort_overrides: {},
-      }),
-      // Choosing the workflow's own default follows the workflow again.
-      extraction_method: method === defaultMethod ? undefined : method,
-    };
-    onChange(
-      !next.review &&
-        !next.agents.length &&
-        !next.merge_agent &&
-        !next.extraction_method
-        ? null
-        : next,
-    );
-  };
+  // Going back to the default leaves the fold open under the pointer.
+  const [open] = useState(!!pdf.own);
+  const label = multiple ? "Read these PDFs with" : "Read this PDF with";
   return (
-    <div className="review-pdf-options">
-      <div className="review-pdf-options-row">
-        <span id={labelId}>
-          {multiple ? "Read these PDFs with" : "Read this PDF with"}
-        </span>
-        <Select
-          labelledBy={labelId}
-          value={value?.extraction_method ?? defaultMethod ?? ""}
-          placeholder="Workflow’s default"
-          disabled={disabled}
-          align="end"
-          className="w-full"
-          options={METHODS.filter(
-            (method) => !localOnly || method.id !== "llm",
-          ).map((method) => ({
-            value: method.id,
-            label: method.label,
-            description: method.description,
-            badge: method.id === defaultMethod ? "Default" : undefined,
-          }))}
-          onChange={choose}
-        />
-      </div>
-      {!options && !error && <Spinner inline label="Checking PDF method…" />}
-      {error && (
+    <div className="review-more-options">
+      <Fold
+        title="More options"
+        detail={named ? undefined : pdf.own}
+        open={open}
+      >
+        <SettingRow
+          label={label}
+          description={
+            pdf.loading && <Spinner inline label="Checking PDF method…" />
+          }
+        >
+          <div className="review-row-control">
+            <Select
+              label={label}
+              value={pdf.method}
+              placeholder="Workflow’s default"
+              disabled={disabled}
+              align="end"
+              className="min-w-0 flex-1"
+              options={REVIEW_PDF_METHODS.filter(
+                (method) =>
+                  !localOnly || method.value !== PDF_METHODS.model.value,
+              ).map((method) => ({
+                ...method,
+                badge:
+                  method.value === pdf.defaultMethod ? "Default" : undefined,
+              }))}
+              onChange={pdf.choose}
+            />
+          </div>
+        </SettingRow>
+      </Fold>
+      {pdf.error && (
         <Notice
           role="alert"
           tone="error"
-          title="Couldn't check the PDF method."
+          title="Couldn’t check the PDF method."
           action={
-            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            <Button size="sm" onClick={pdf.retry}>
               Retry
             </Button>
           }
         >
-          <p>{error}</p>
+          <p>{pdf.error}</p>
         </Notice>
       )}
     </div>

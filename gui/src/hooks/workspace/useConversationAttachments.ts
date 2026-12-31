@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import type { SourceSummary } from "../../components/workspace/ConversationEmptyState";
 import useComposerFileDrop from "../useComposerFileDrop";
 import type { WorkspacePageController } from "../useWorkspacePageController";
 
@@ -40,10 +39,10 @@ export default function useConversationAttachments({
       if (sessionId) setWaiting({ sessionId, paths, view: "import" });
     },
   });
-  // The open conversation's sources, as its tray names them.
+  // The roles of the open conversation's sources, for its starting points.
   const [sources, setSources] = useState<{
     sessionId: string;
-    items: SourceSummary[];
+    roles: string[];
   } | null>(null);
   return {
     /** The part of the page that takes dropped files. */
@@ -61,9 +60,9 @@ export default function useConversationAttachments({
         view,
       })),
     clearWaiting: () => setWaiting(null),
-    sources: sources?.sessionId === sessionId ? sources.items : undefined,
-    reportSources: (session: string, items: SourceSummary[]) =>
-      setSources({ sessionId: session, items }),
+    sourceRoles: sources?.sessionId === sessionId ? sources.roles : undefined,
+    reportRoles: (session: string, roles: string[]) =>
+      setSources({ sessionId: session, roles }),
   };
 }
 export type ConversationAttachments = ReturnType<

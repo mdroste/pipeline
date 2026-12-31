@@ -66,7 +66,7 @@ describe("ResizeHandle", () => {
     expect(onResize).toHaveBeenCalledWith(200);
   });
 
-  it("moves a right-hand panel's left edge in the keyboard direction", () => {
+  it("moves a right-hand panel’s left edge in the keyboard direction", () => {
     const onResize = vi.fn();
     render(
       <div>

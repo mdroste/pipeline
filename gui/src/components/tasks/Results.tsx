@@ -1,10 +1,10 @@
 /**
- * The Results block, directly under the status line of every automation
- * detail pane: what the automation produced, each with Open, Save as… or
+ * The Results block, under the controls of every automation's pane: what the automation produced, each with Open, Save as… or
  * Show in project as it applies. Each type supplies its own items; per-step
  * output stays in Activity.
  */
 import Button from "../../ui/Button";
+import { plural } from "../../lib/format";
 import { router } from "../../lib/router";
 import { taskClient } from "../../lib/taskClient";
 import type { Step, TaskRun } from "../../lib/taskTypes";
@@ -12,6 +12,9 @@ import type { WorkspaceDestination } from "../../lib/workspaceNavigation";
 import { flattenSteps } from "./language";
 import { outputParts } from "./Output";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+
+/** Under a row of edits that wait for the researcher. */
+export const EDITS_WAITING = "Accept or discard them in Assistant edits";
 
 export interface ResultItem {
   key: string;
@@ -40,11 +43,9 @@ export default function Results({
           <li key={item.key}>
             <div>
               <strong>{item.name}</strong>
-              {item.detail && (
-                <small className="task-muted">{item.detail}</small>
-              )}
+              {item.detail && <small className="ui-muted">{item.detail}</small>}
             </div>
-            <div className="task-actions">
+            <div className="ui-actions">
               {item.open && (
                 <Button size="sm" onClick={item.open}>
                   {item.openLabel ?? "Open"}
@@ -117,14 +118,14 @@ const paperCount = (count: number, more: boolean) =>
     ? "The 40 newest papers. More matched."
     : count >= PREVIEW_ITEMS
       ? `${count} or more papers found`
-      : `${count} paper${count === 1 ? "" : "s"} found`;
+      : `${plural(count, "paper")} found`;
 const excerpt = (text: string, max = 280) => {
   const plain = text.replace(/\s+/g, " ").trim();
   return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
 };
 
 /** What each step of a step automation produced: its reply, the papers it
- *  found, whether its check passed, its final file and its review. A step that
+ *  found, whether its command passed, its final file and its review. A step that
  *  ran in a loop keeps only its latest result. Versions of one file, and a
  *  review that a later step passed on, are one row. The final file is first. */
 export function taskResults(
@@ -191,7 +192,7 @@ export function taskResults(
       items.push({
         key: `${receipt.operation}:edits`,
         name: "Edits to the paper",
-        detail: "Accept or discard them in Assistant edits",
+        detail: EDITS_WAITING,
         showIn: "edits",
       });
     if (parts.saved) {

@@ -221,7 +221,7 @@ export function usePipeline(selectedKey: string | null = null) {
       console.error("Failed to register Tauri event listeners:", e);
       setSetupError({
         message:
-          "Could not receive review updates. Reload the window to reconnect.",
+          "Couldn’t receive review updates. Reload the window to reconnect.",
         details: message,
       });
     });

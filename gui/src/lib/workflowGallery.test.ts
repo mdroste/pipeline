@@ -62,7 +62,7 @@ describe("Paper and Code Check gallery entry", () => {
     });
   });
 
-  it("fills each model step's prompt from the shared prompt files", () => {
+  it("fills each model step’s prompt from the shared prompt files", () => {
     expect(step("orient").prompt).toContain("{step:map#/orientation}");
     expect(step("compare").prompt).toContain("{item}");
     expect(step("combine").prompt).toContain("{step:compare}");

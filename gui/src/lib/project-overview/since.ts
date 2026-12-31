@@ -121,7 +121,7 @@ export function sinceBlock(
       id: `automation-${task.id}`,
       text: `Automation ${
         task.state === "attention"
-          ? "needs attention"
+          ? "needs you"
           : task.state === "finished"
             ? "finished"
             : task.state === "failed"

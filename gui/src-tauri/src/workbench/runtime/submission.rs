@@ -6,6 +6,7 @@ use super::{
     close_active_connection, conversation_available, finish_turn_setup, with_turn, Busy,
     RuntimeCommandError, SendTurnRequest, SendTurnResult, TurnAdmission, TurnOrigin,
 };
+use crate::agent_runtime::claude::readable;
 use crate::agent_runtime::codex::CHATGPT_UNREACHABLE;
 use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::codex::AppServerSupervisor;
@@ -225,6 +226,7 @@ async fn settle(
         if let Err(error) = result {
             outage = origin == TurnOrigin::Automation && error.code == CHATGPT_UNREACHABLE;
             error.code = TURN_NOT_SENT.into();
+            error.message = readable(&error.message);
         }
     }
     // An unacknowledged dispatch retains ownership until its connection is reaped.

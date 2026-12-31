@@ -41,7 +41,7 @@ pub(super) fn pull(
         .is_some_and(|status| status.upstream.is_some());
     if !has_upstream {
         return Err(WorkbenchError::invalid(
-            "Select and check an existing destination branch first.",
+            "Select and check an existing branch on the remote first.",
         ));
     }
     let remote = context.remote_name()?;
@@ -155,7 +155,7 @@ fn destination_branch(
                 Some(tracked) if publishing && tracked != current => {
                     return Err(WorkbenchError::invalid(format!(
                         "This branch tracks {remote}/{tracked}, which has a different name. \
-                         Under Remote destinations, select {remote}/{current} to publish it as \
+                         Under Remotes, select {remote}/{current} to publish it as \
                          {current}, or {remote}/{tracked} to publish it there."
                     )));
                 }

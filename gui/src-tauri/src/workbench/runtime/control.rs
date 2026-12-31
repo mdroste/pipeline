@@ -2,7 +2,11 @@
 //! flight, its owner must await acknowledgement and interrupt the accepted turn.
 use super::RuntimeCommandError;
 use std::future::Future;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::task::Poll;
 use tokio::sync::watch;
+
+const PANICKED: &str = "The turn stopped because of an internal error.";
 
 #[derive(Clone, Default)]
 pub(crate) struct Control(pub Option<watch::Receiver<bool>>);
@@ -57,7 +61,15 @@ impl Control {
         result
     }
 
+    /// Runs a turn's work. A panic in it fails the turn, so that its owner
+    /// still ends it and the conversation is free for the next message.
     pub async fn run<T>(&self, work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+        tokio::pin!(work);
+        // The work is dropped after a panic, never polled again.
+        let work = std::future::poll_fn(|task| {
+            catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(task)))
+                .unwrap_or_else(|_| Poll::Ready(Err(PANICKED.into())))
+        });
         tokio::select! {
             biased;
             _ = self.stopped() => Err("interrupted".into()),
@@ -118,6 +130,20 @@ mod tests {
             .run(async { panic!("provider prompt must not be sent") })
             .await;
         assert_eq!(result, Err::<(), _>("interrupted".into()));
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_the_work_fails_the_turn() {
+        let result = Control::default()
+            .run(async {
+                tokio::task::yield_now().await;
+                if true {
+                    panic!("a fault in the turn's work");
+                }
+                Ok(())
+            })
+            .await;
+        assert_eq!(result, Err(PANICKED.into()));
     }
 
     #[tokio::test]

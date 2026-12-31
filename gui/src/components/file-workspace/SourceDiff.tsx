@@ -1,23 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+// Two versions of a file, as one list of removed and added lines. With
+// `onAccept`, each change has a checkbox in the margin, and the chosen ones are
+// written together.
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { applyFileHunks, type FileHunk } from "../../lib/fileDiff";
 import { startFileDiff } from "../../lib/fileDiffClient";
-import { fileLanguage } from "../../lib/fileLanguages";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { plural } from "../../lib/format";
+import { couldnt } from "../../lib/workbenchError";
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Notice,
+  PaneToolbar,
+  Spinner,
+} from "../../ui";
+import { Icon } from "../../ui/icons";
 import DiffPreview from "./DiffPreview";
-import ReportIssueLink from "../ReportIssueLink";
-import Checkbox from "../../ui/Checkbox";
-import Notice from "../../ui/Notice";
+import { DiffRow, DiffTable } from "./DiffRows";
+import { placeHunks } from "./hunkRows";
+import { ViewerToolbar } from "./PaneTools";
 const EMPTY_HUNKS: FileHunk[] = [];
 const HUNKS_PER_PAGE = 40;
 export default function SourceDiff({
   before,
   after,
-  path,
   onAccept,
 }: {
   before: string;
   after: string;
-  path: string;
   onAccept?: (content: string) => Promise<void>;
 }) {
   const [comparison, setComparison] = useState<{
@@ -45,10 +55,7 @@ export default function SourceDiff({
         setComparison({ before, after, hunks });
       })
       .catch((error) => {
-        if (live)
-          setError(
-            `Couldn't compare the versions. ${workbenchErrorMessage(error)}`,
-          );
+        if (live) setError(couldnt("compare the versions", error));
       });
     return () => {
       live = false;
@@ -65,145 +72,167 @@ export default function SourceDiff({
     const next = Math.max(0, Math.min(hunks.length - 1, index));
     setCurrent(next);
   };
+  const places = useMemo(
+    () => placeHunks(before, hunks, pageStart, pageStart + HUNKS_PER_PAGE),
+    [before, hunks, pageStart],
+  );
+  const accept = async (save: (content: string) => Promise<void>) => {
+    const count = selected.length;
+    setBusy(true);
+    setError("");
+    setAccepted("");
+    try {
+      await save(applyFileHunks(before, hunks, selected));
+      setSelected([]);
+      setAccepted(`Accepted ${plural(count, "change")}.`);
+    } catch (cause) {
+      setError(couldnt("accept the changes", cause));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div ref={root}>
-      <div className="file-toolbar">
-        <span>
-          {ready
-            ? `${hunks.length} change${hunks.length === 1 ? "" : "s"}`
-            : "Comparing…"}
-        </span>
-        {(!onAccept || hunks.length > 1) && (
+      <ViewerToolbar label="Changes">
+        {ready ? (
+          <span>{plural(hunks.length, "change")}</span>
+        ) : (
+          !error && <Spinner inline label="Comparing…" />
+        )}
+        {hunks.length > 1 && (
           <>
-            <button disabled={current <= 0} onClick={() => go(current - 1)}>
-              Previous change
-            </button>
-            <button
+            <IconButton
+              size="xs"
+              label="Previous change"
+              disabled={current <= 0}
+              onClick={() => go(current - 1)}
+            >
+              <Icon name="arrow-up" />
+            </IconButton>
+            <IconButton
+              size="xs"
+              label="Next change"
               disabled={current >= hunks.length - 1}
               onClick={() => go(current + 1)}
             >
-              Next change
-            </button>
+              <Icon name="arrow-down" />
+            </IconButton>
           </>
         )}
         {onAccept && (
           <>
             {hunks.length > 1 && selected.length < hunks.length && (
-              <button
+              <Button
+                size="xs"
+                variant="quiet"
                 disabled={!ready || busy}
                 onClick={() => setSelected(hunks.map((h) => h.id))}
               >
                 Select all changes
-              </button>
+              </Button>
             )}
             {hunks.length > 1 && selected.length > 0 && (
-              <button disabled={busy} onClick={() => setSelected([])}>
+              <Button
+                size="xs"
+                variant="quiet"
+                disabled={busy}
+                onClick={() => setSelected([])}
+              >
                 Clear changes
-              </button>
+              </Button>
             )}
             {ready && selected.length > 0 && (
-              <button
+              <Button
+                size="xs"
                 disabled={busy}
-                onClick={() => {
-                  const count = selected.length;
-                  setBusy(true);
-                  setError("");
-                  setAccepted("");
-                  void Promise.resolve()
-                    .then(() =>
-                      onAccept(applyFileHunks(before, hunks, selected)),
-                    )
-                    .then(() => {
-                      setSelected([]);
-                      setAccepted(
-                        `Accepted ${count} change${count === 1 ? "" : "s"}.`,
-                      );
-                    })
-                    .catch((e) =>
-                      setError(
-                        `Couldn't accept the changes. ${workbenchErrorMessage(e)}`,
-                      ),
-                    )
-                    .finally(() => setBusy(false));
-                }}
+                onClick={() => void accept(onAccept)}
               >
-                Accept {selected.length} selected change
-                {selected.length === 1 ? "" : "s"}
-              </button>
+                Accept {plural(selected.length, "selected change")}
+              </Button>
             )}
             {accepted && <span role="status">{accepted}</span>}
           </>
         )}
-      </div>
+      </ViewerToolbar>
       {error && (
         <Notice tone="error" role="alert" className="file-pane-notice">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {hunks.length > HUNKS_PER_PAGE && (
-        <div className="file-toolbar">
-          <button
+        <PaneToolbar plain>
+          <Button
+            size="xs"
+            variant="quiet"
             disabled={pageStart === 0}
             onClick={() => go(pageStart - HUNKS_PER_PAGE)}
           >
             Previous changes
-          </button>
+          </Button>
           <span>
             Showing {pageStart + 1}–
             {Math.min(pageStart + HUNKS_PER_PAGE, hunks.length)} of{" "}
             {hunks.length}
           </span>
-          <button
+          <Button
+            size="xs"
+            variant="quiet"
             disabled={pageStart + HUNKS_PER_PAGE >= hunks.length}
             onClick={() => go(pageStart + HUNKS_PER_PAGE)}
           >
             Next changes
-          </button>
-        </div>
+          </Button>
+        </PaneToolbar>
       )}
-      {hunks.slice(pageStart, pageStart + HUNKS_PER_PAGE).map((h) => (
-        <section
-          key={h.id}
-          data-hunk={h.id}
-          className="mb-4 rounded border p-2"
-        >
-          <div className="file-toolbar">
-            {onAccept && (
+      {places.length > 0 && (
+        <DiffTable margin={Boolean(onAccept)}>
+          {places.map(({ hunk, above, below, newLine }) => {
+            const check = onAccept && (
               <Checkbox
                 hideLabel
-                label={`Accept change at line ${h.line}`}
-                checked={selected.includes(h.id)}
+                label={`Accept change at line ${hunk.line}`}
+                checked={selected.includes(hunk.id)}
                 disabled={busy}
                 onChange={(checked) =>
                   setSelected((old) =>
-                    checked ? [...old, h.id] : old.filter((id) => id !== h.id),
+                    checked
+                      ? [...old, hunk.id]
+                      : old.filter((id) => id !== hunk.id),
                   )
                 }
               />
-            )}
-            <span>Line {h.line}</span>
-          </div>
-          <div className="grid gap-2 lg:grid-cols-2">
-            <div>
-              <span className="text-xs text-ink-muted">Before</span>
-              <DiffPreview
-                text={h.before}
-                language={fileLanguage(path)}
-                label={`Line ${h.line} before`}
-              />
-            </div>
-            <div>
-              <span className="text-xs text-ink-muted">After</span>
-              <DiffPreview
-                text={h.after}
-                language={fileLanguage(path)}
-                label={`Line ${h.line} after`}
-              />
-            </div>
-          </div>
-        </section>
-      ))}
+            );
+            return (
+              <Fragment key={hunk.id}>
+                {above.map((row, index) => (
+                  <DiffRow key={index} row={row} />
+                ))}
+                <div role="rowgroup" data-hunk={hunk.id}>
+                  <DiffPreview
+                    kind="del"
+                    text={hunk.before}
+                    other={hunk.after}
+                    line={hunk.line}
+                    label={`Line ${hunk.line} before`}
+                    margin={hunk.before ? check : undefined}
+                  />
+                  <DiffPreview
+                    kind="add"
+                    text={hunk.after}
+                    other={hunk.before}
+                    line={newLine}
+                    label={`Line ${hunk.line} after`}
+                    margin={hunk.before ? undefined : check}
+                  />
+                </div>
+                {below.map((row, index) => (
+                  <DiffRow key={index} row={row} />
+                ))}
+              </Fragment>
+            );
+          })}
+        </DiffTable>
+      )}
     </div>
   );
 }

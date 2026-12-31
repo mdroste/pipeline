@@ -82,6 +82,22 @@ pub(in crate::workbench::release) fn portable_component(name: &str) -> bool {
         && !device
 }
 
+/// The last name of a path that says where a file is on some computer: a path
+/// from a root, a Windows share, or a drive, which is a letter, a colon and a
+/// separator. None for a relative path. Told by its text, so every computer
+/// agrees. A colon anywhere else is part of a name, as in `Draft 12:30.pdf` on
+/// a Mac.
+pub(in crate::workbench) fn place_name(path: &str) -> Option<&str> {
+    let drive = matches!(
+        path.as_bytes(),
+        [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic()
+    );
+    if !drive && !path.starts_with('/') && !path.starts_with("\\\\") {
+        return None;
+    }
+    path.rsplit(['/', '\\']).next()
+}
+
 #[derive(Default)]
 pub(in crate::workbench::release) struct PortablePaths {
     paths: FoldedPaths,
@@ -177,6 +193,22 @@ mod tests {
         PortablePaths::default()
             .insert("conversation-files/session/β result.csv")
             .unwrap();
+    }
+
+    #[test]
+    fn only_a_path_that_says_where_a_file_is_gives_a_place_name() {
+        for place in [
+            "/Users/a/p.pdf",
+            r"C:\Users\a\p.pdf",
+            "c:/Users/a/p.pdf",
+            r"\\server\share\p.pdf",
+            r"\\?\C:\Users\a\p.pdf",
+        ] {
+            assert_eq!(place_name(place), Some("p.pdf"), "{place}");
+        }
+        for name in ["", "p.pdf", "Draft 12:30.pdf", "a:b", "draft/main.tex"] {
+            assert_eq!(place_name(name), None, "{name}");
+        }
     }
 
     #[test]

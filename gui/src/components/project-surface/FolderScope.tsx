@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { appEvents } from "../../lib/appEvents";
-import type { ProjectFolder } from "../../lib/projectFolders";
+import { NOT_SET_UP_HERE, type ProjectFolder } from "../../lib/projectFolders";
 import { workspaceClient } from "../../lib/workbench/workspaceClient";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
@@ -52,9 +52,7 @@ export function FolderBar({
         options={folders.map((folder) => ({
           value: folder.id,
           label: folder.name,
-          description: folder.root
-            ? displayPath(folder.root)
-            : "Not set up on this computer",
+          description: folder.root ? displayPath(folder.root) : NOT_SET_UP_HERE,
           badge:
             edits && folder.editsToReview
               ? `${folder.editsToReview} to review`
@@ -80,7 +78,7 @@ export default function FolderScope({
   if (!folder.root)
     return (
       <EmptyState
-        title={`${folder.name} isn't set up on this computer.`}
+        title={`${folder.name} isn’t set up on this computer.`}
         action={
           <Button
             onClick={() =>
@@ -113,7 +111,7 @@ function LoadedFolder({
         <Notice
           tone="error"
           role="alert"
-          title={`Couldn't open ${folder.name}.`}
+          title={`Couldn’t open ${folder.name}.`}
           action={
             <Button
               size="sm"

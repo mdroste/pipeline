@@ -10,7 +10,7 @@ use super::conflicts::{taken, write_taken};
 use super::import_plan::{
     conflicts_unchanged, media_kind, plan, remap_artifacts_by_hash, rewrite_ids, Plan,
 };
-use super::import_records::{insert, Blobs, Import};
+use super::import_records::{insert, Blobs, Import, KINDS};
 use super::package::extract_blobs_into;
 use super::types::{BlobEntry, ExchangeTarget, ImportExchangeRequest, ImportReport};
 use super::{err, fingerprint, hash_file, now, random_id};
@@ -87,7 +87,7 @@ fn apply(
             let w = store.workspace(workspace_id)?;
             if w.archived_at.is_some() {
                 return Err(WorkbenchError::invalid(
-                    "This project is in Deleted projects. Restore it before importing into it.",
+                    "This project is in Trash. Restore it before importing into it.",
                 ));
             }
             (workspace_id.clone(), None)
@@ -178,29 +178,6 @@ fn apply(
     let import_id = random_id("exchange")?;
     let timestamp = now();
     tx.execute("INSERT INTO exchange_imports(id,workspace_id,package_hash,source_namespace,manifest_json,decisions_json,summary_json,imported_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![import_id, workspace_id, x.package_hash, x.manifest.source_namespace, serde_json::to_string(&x.manifest).map_err(err)?, serde_json::to_string(&decisions).map_err(err)?, json!({"outcome":"in_progress"}).to_string(), timestamp]).map_err(err)?;
-    let order = [
-        "paper",
-        "source",
-        "execution",
-        "claim",
-        "evidence",
-        "note",
-        "anchor",
-        "task",
-        "checkpoint",
-        "application",
-        "build",
-        "response",
-        "experiment",
-        "specification",
-        "series",
-        "binding",
-        "bibliography",
-        "literature",
-        "theory",
-        "check",
-        "direction",
-    ];
     let mut conflicts = 0usize;
     // Every packaged artifact gets its row before any object points at it,
     // and the sender's ID maps to it, so evidence targets, series records
@@ -217,7 +194,8 @@ fn apply(
         used: registered.clone().into_iter().collect(),
         paths: blob_paths,
     };
-    for kind in order {
+    let mut written: HashMap<&str, usize> = HashMap::new();
+    for kind in KINDS {
         for d in decisions.iter().filter(|d| d.kind == kind) {
             let mut value = x.object(&d.kind, &d.id)?;
             rewrite_ids(&mut value, &map);
@@ -309,6 +287,7 @@ fn apply(
             if !insert(&import, &mut blobs, kind, &id, &value)? {
                 continue;
             }
+            *written.entry(d.outcome.as_str()).or_default() += 1;
             tx.execute("INSERT INTO exchange_bases(workspace_id,source_namespace,kind,source_id,local_id,value_json) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(workspace_id,source_namespace,kind,source_id) DO UPDATE SET value_json=excluded.value_json,local_id=excluded.local_id",params![workspace_id,x.manifest.source_namespace,d.kind,d.id,id,value.to_string()]).map_err(err)?;
         }
     }
@@ -330,7 +309,8 @@ fn apply(
         tx.execute("INSERT OR IGNORE INTO retained_blobs(storage_reference,reference_type,reference_id,reason,recorded_at) VALUES(?1,'exchange_import',?2,?3,?4)", params![path, import_id, format!("imported from exchange package {}", &x.package_hash[..12]), timestamp]).map_err(err)?;
     }
     let count = |o: &str| decisions.iter().filter(|d| d.outcome == o).count();
-    let summary = json!({"new":count("new"),"identical":count("identical"),"updated":count("updated"),"remapped":count("remapped"),"conflicts":conflicts,"blobs":blobs.used.len(),"createdWorkspace":created});
+    let added = |o: &str| written.get(o).copied().unwrap_or(0);
+    let summary = json!({"new":added("new"),"identical":count("identical"),"updated":count("updated"),"remapped":added("remapped"),"conflicts":conflicts,"blobs":blobs.used.len(),"createdWorkspace":created});
     tx.execute(
         "UPDATE exchange_imports SET summary_json=?2 WHERE id=?1",
         params![import_id, summary.to_string()],
@@ -357,10 +337,10 @@ fn apply(
     Ok(ImportReport {
         import_id,
         workspace_id,
-        new: count("new"),
+        new: added("new"),
         identical: count("identical"),
         updated: count("updated"),
-        remapped: count("remapped"),
+        remapped: added("remapped"),
         conflicts,
         blobs: blobs.used.len(),
         limitations: x.manifest.limitations,

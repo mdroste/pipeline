@@ -40,8 +40,8 @@ pub use folder::{ingest_folder_async, ingest_none};
 #[cfg(test)]
 pub(crate) use folder_snapshot::FolderOmissions;
 pub(crate) use folder_snapshot::{
-    folder_omissions, plan_folder_copy, slow_scan_notice, FOLDER_OMISSIONS_FILE, GENERATED_DIRS,
-    MAX_FOLDER_COPY_BYTES, MAX_FOLDER_COPY_FILES, MAX_FOLDER_COPY_FILE_BYTES,
+    folder_omissions, is_code, plan_folder_copy, slow_scan_notice, FOLDER_OMISSIONS_FILE,
+    GENERATED_DIRS, MAX_FOLDER_COPY_BYTES, MAX_FOLDER_COPY_FILES, MAX_FOLDER_COPY_FILE_BYTES,
 };
 pub(crate) use latex::stage_selected_source;
 pub(crate) use latex_files::{latex_files, latex_reading_order};

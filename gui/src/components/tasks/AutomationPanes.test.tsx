@@ -117,9 +117,9 @@ it("asks before Stop, names the automation, and stops only when confirmed", asyn
   fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
   await waitFor(() =>
     expect(mocks.confirmDialog).toHaveBeenCalledWith(
-      expect.stringContaining("can't be resumed"),
+      expect.stringContaining("can’t be resumed"),
       expect.objectContaining({
-        title: "Stop Follow-up?",
+        title: "Stop “Follow-up”?",
         confirmLabel: "Stop automation",
         destructive: true,
       }),
@@ -165,17 +165,17 @@ it("groups Active by what each automation needs and shows when it last changed",
       : implementation(command, args),
   );
   render(<TasksPage />);
-  const needs = await screen.findByRole("group", { name: "Needs you · 1" });
+  const needs = await screen.findByRole("group", { name: "Needs you" });
   expect(needs).toHaveTextContent("Automation c");
   expect(needs).toHaveTextContent("Waiting for your answer");
-  expect(screen.getByRole("group", { name: "Running · 1" })).toHaveTextContent(
+  expect(screen.getByRole("group", { name: "Running" })).toHaveTextContent(
     "Automation a",
   );
   const waiting = screen.getByRole("group", {
-    name: "Waiting and scheduled · 1",
+    name: "Waiting",
   });
   expect(waiting).toHaveTextContent(/Starts /);
-  const ready = screen.getByRole("group", { name: "Ready to start · 1" });
+  const ready = screen.getByRole("group", { name: "Ready to start" });
   expect(ready).toHaveTextContent("Automation b");
   expect(ready).toHaveTextContent("2 min ago");
   // Rows never invent a reason.
@@ -183,12 +183,7 @@ it("groups Active by what each automation needs and shows when it last changed",
   const order = screen
     .getAllByRole("group")
     .map((group) => group.getAttribute("aria-label"));
-  expect(order).toEqual([
-    "Needs you · 1",
-    "Running · 1",
-    "Waiting and scheduled · 1",
-    "Ready to start · 1",
-  ]);
+  expect(order).toEqual(["Needs you", "Running", "Waiting", "Ready to start"]);
 });
 
 it("lists the final paper once, first, with its one review", async () => {
@@ -261,10 +256,10 @@ it("returns from review to setup and reuses the prepared draft when nothing chan
   fireEvent.change(screen.getByLabelText("Idea or instructions"), {
     target: { value: "An idea" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit setup" }));
   expect(screen.getByLabelText("Idea or instructions")).toHaveValue("An idea");
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   await screen.findByRole("button", { name: "Start automation" });
   expect(
     mocks.invoke.mock.calls.filter(([command]) => command === "task_prepare"),
@@ -333,10 +328,10 @@ it("clears away the draft that an edited setup replaced", async () => {
   await screen.findByText("Research idea");
   const idea = () => screen.getByLabelText("Idea or instructions");
   fireEvent.change(idea(), { target: { value: "An idea" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit setup" }));
   fireEvent.change(idea(), { target: { value: "A better idea" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   await screen.findByRole("button", { name: "Start automation" });
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("automation_delete", {

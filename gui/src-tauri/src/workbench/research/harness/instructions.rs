@@ -327,6 +327,6 @@ fn project_access(setup: &Setup) -> &'static str {
     } else if edits {
         "Use project_read, project_edit and project_create for project file changes. They preserve recovery and detect concurrent edits. Shell commands can read the project; shell writes require an isolated working copy. Use authorized research execution tools for tested local jobs."
     } else {
-        "Project access is Read only: read files and explain findings. If a request needs file changes, tell the researcher to choose Allow edits, either for the whole project under Assistants in Project settings or for this conversation under Access mode in Assistant settings (the gear beside the model picker)."
+        "Project access is Read only: read files and explain findings. If a request needs file changes, tell the researcher to set File changes allowed to Yes, either for the whole project under Assistants in Project settings or for this conversation in Assistant settings (the gear beside the model picker)."
     }
 }

@@ -20,8 +20,10 @@ vi.mock("./PaperSelector", () => ({
   ),
 }));
 vi.mock("./WorkflowPanel", () => ({ default: () => <p>Workflow selector</p> }));
-vi.mock("./RunPlanPreview", () => ({ default: () => null }));
 vi.mock("./ReviewPdfOptions", () => ({ default: () => null }));
+vi.mock("./review-setup/usePdfMethod", () => ({
+  usePdfMethod: () => ({ own: null }),
+}));
 vi.mock("./RunModelChoice", () => ({
   default: () => <p>Model choices</p>,
 }));
@@ -294,10 +296,10 @@ describe("RunSetupPanel", () => {
 
   it("reports a refused launch without blocking another attempt", () => {
     renderPanel({
-      launchError: "Couldn't prepare the review. code is invalid",
+      launchError: "Couldn’t prepare the review. code is invalid",
     });
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't prepare the review.");
+    expect(alert).toHaveTextContent("Couldn’t prepare the review.");
     expect(alert).toHaveTextContent("code is invalid");
     expect(alert).not.toHaveTextContent("could not be loaded");
     expect(
@@ -399,12 +401,12 @@ it("keeps review updates errors separate from workflow errors and retains diagno
     listenersReady: false,
     configError: {
       message:
-        "Could not receive review updates. Reload the window to reconnect.",
+        "Couldn’t receive review updates. Reload the window to reconnect.",
       details: "event permission denied",
     },
   });
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Could not receive review updates",
+    "Couldn’t receive review updates",
   );
   expect(screen.getByRole("button", { name: /Start review/ })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Retry workflow" })).toBeNull();
@@ -426,15 +428,15 @@ describe("summary bar", () => {
     ).toHaveTextContent("Estimate excludes 2 optional documents");
   });
 
-  it("states the estimate, models and limits, and starts from the bar", () => {
+  it("states the estimate and any limits, and starts from the bar", () => {
     const onStart = vi.fn();
     renderPanel({ summary: summary({ prepared }), onStart });
     const bar = screen.getByRole("region", { name: "This review" });
     expect(bar).toHaveTextContent(
       "About 18–30 model calls · counts toward your ChatGPT plan",
     );
-    expect(bar).toHaveTextContent("ChatGPT gpt-5.2 (high)");
     expect(bar).toHaveTextContent("Limits: $5.00 · 60 minutes");
+    expect(bar).toHaveTextContent("Nothing is sent until you start");
     within(bar)
       .getByRole("button", { name: /Start review/ })
       .click();
@@ -489,7 +491,7 @@ describe("summary bar", () => {
     expect(onStartPrepared).toHaveBeenCalled();
   });
 
-  it("shows the workflow's steps in Details before a plan is ready", () => {
+  it("shows the workflow’s steps in Details before a plan is ready", () => {
     renderPanel({
       inputSelection: null,
       paperPath: null,

@@ -24,15 +24,6 @@
   align-items: center;
   gap: var(--ui-space-1-5);
 }
-.split-view-toolbar > button {
-  min-height: var(--ui-control-height-sm);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: var(--ui-radius-sm);
-  padding: var(--ui-space-1) var(--ui-space-2);
-}
-.split-view-toolbar > button[aria-pressed="true"] {
-  background: var(--ui-sunken);
-}
 .split-view-body {
   display: flex;
   flex: 1;

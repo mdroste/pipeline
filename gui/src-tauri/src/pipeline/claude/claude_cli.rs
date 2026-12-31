@@ -281,9 +281,7 @@ async fn call_claude_inner(
     let _private_cwd = match workspace.cwd {
         Some(_) => None,
         None => {
-            let folder = tempfile::Builder::new()
-                .prefix("pipeline_claude_call_")
-                .tempdir()
+            let folder = crate::private_temp::scratch("pipeline_claude_call_")
                 .map_err(|e| format!("Failed to create a private Claude folder: {e}"))?;
             workspace.cwd = Some(
                 normalize_cli_root(&folder.path().to_string_lossy())

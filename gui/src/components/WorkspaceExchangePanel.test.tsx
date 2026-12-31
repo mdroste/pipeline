@@ -95,10 +95,53 @@ it("previews a package with the selected kinds and all papers, never conversatio
   expect(selection).toMatchObject({ allPapers: true, allCompletedRuns: false });
   expect(selection.includeNotes).toBe(true);
   expect(Object.keys(selection)).not.toContain("sessionIds");
-  await screen.findByText("Tasks: 1");
+  await screen.findByText("Action items: 1");
   expect(
     screen.getByText("Execution receipts are historical evidence"),
   ).toBeInTheDocument();
+});
+
+it("chooses items by group and shows a partly chosen group as mixed", async () => {
+  mocks.previewProjectExchange.mockResolvedValue({
+    objects: [],
+    blobCount: 0,
+    blobBytes: 0,
+    exclusions: [],
+    externalReferences: [],
+    limitations: [],
+  });
+  render(<WorkspaceExchangePanel {...props()} />);
+  await screen.findByText("Done task");
+  const notes = screen.getByLabelText("Notes and sources");
+  const results = screen.getByLabelText("Results");
+  expect(notes).toBeChecked();
+  // Completed runs are left out unless asked for.
+  expect(results).toBePartiallyChecked();
+  fireEvent.click(results);
+  expect(screen.getByLabelText("All completed runs")).toBeChecked();
+  fireEvent.click(notes);
+  expect(screen.getByLabelText("Sources")).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText("Action items"));
+  expect(notes).toBePartiallyChecked();
+  fireEvent.click(screen.getByText("Preview package"));
+  await waitFor(() => expect(mocks.previewProjectExchange).toHaveBeenCalled());
+  const [, selection] = mocks.previewProjectExchange.mock.calls[0];
+  expect(selection).toMatchObject({
+    includeNotes: false,
+    includeSources: false,
+    includeLedger: false,
+    allPapers: true,
+    includeCompiledPdfs: true,
+    allCompletedRuns: true,
+  });
+  expect(selection.recordKinds).toEqual(
+    expect.arrayContaining(["task", "response", "series", "build"]),
+  );
+  expect(selection.recordKinds).not.toContain("literature");
+  // Any change makes the preview out of date.
+  await screen.findByText(/0 records including linked material/);
+  fireEvent.click(screen.getByLabelText("Paper files"));
+  expect(screen.queryByText(/including linked material/)).toBeNull();
 });
 
 function mockPackage(importedInto: string[] = []) {
@@ -186,7 +229,7 @@ it("defaults an import to a new separate project and records conflicts for revie
   fireEvent.click(screen.getByText("Import"));
   await waitFor(() => expect(mocks.importProjectExchange).toHaveBeenCalled());
   expect(await screen.findByRole("status")).toHaveTextContent(
-    "Imported 2 new item(s) into “Coauthor (imported)”",
+    "Imported 2 new items into “Coauthor (imported)”",
   );
   // The sidebar learns of the new project, and the imported package is not
   // offered again for a second copy.
@@ -303,7 +346,9 @@ it("merges by default a package from a sender this project imported before", asy
       "reviewed",
     ),
   );
-  expect(await screen.findByRole("status")).toHaveTextContent("1 updated");
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    /Updated 1 item\. Skipped 1 identical item\.$/,
+  );
 });
 
 it("keeps a new project the default when another project imported from the sender", async () => {
@@ -335,7 +380,7 @@ it("resolves an open conflict either way through the client", async () => {
   ]);
   mocks.resolveExchangeConflict.mockResolvedValue({});
   render(<WorkspaceExchangePanel {...props()} />);
-  fireEvent.click(await screen.findByText("Take imported"));
+  fireEvent.click(await screen.findByText("Use theirs"));
   await waitFor(() =>
     expect(mocks.resolveExchangeConflict).toHaveBeenCalledWith(
       "ws",
@@ -371,10 +416,10 @@ it("lists open questions by title with a readable comparison and folds settled o
   expect(
     screen.getByText(/Changed here and by the sender/),
   ).toBeInTheDocument();
-  expect(screen.getAllByText("Take imported")).toHaveLength(1);
-  expect(screen.getByText("Earlier import decisions (1)")).toBeInTheDocument();
+  expect(screen.getAllByText("Use theirs")).toHaveLength(1);
+  expect(screen.getByText("Earlier import decisions")).toBeInTheDocument();
   expect(
-    screen.getByText("Research note: Earlier note · Kept yours"),
+    screen.getByText("Research note: Earlier note · Kept mine"),
   ).not.toBeVisible();
   fireEvent.click(screen.getByText("Compare"));
   expect(screen.getByRole("rowheader", { name: "Text" })).toBeInTheDocument();
@@ -392,12 +437,12 @@ it("labels an older imported copy and asks before taking it", async () => {
   await screen.findByText(
     /Older than the version you last received from this sender/,
   );
-  fireEvent.click(screen.getByText("Take imported"));
+  fireEvent.click(screen.getByText("Use theirs"));
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalled());
   expect(mocks.resolveExchangeConflict).not.toHaveBeenCalled();
   mocks.confirmDialog.mockResolvedValueOnce(true);
   mocks.resolveExchangeConflict.mockResolvedValue({});
-  fireEvent.click(screen.getByText("Take imported"));
+  fireEvent.click(screen.getByText("Use theirs"));
   await waitFor(() =>
     expect(mocks.resolveExchangeConflict).toHaveBeenCalledWith(
       "ws",
@@ -407,16 +452,16 @@ it("labels an older imported copy and asks before taking it", async () => {
   );
 });
 
-it("offers only Keep local for a paper, with the reason", async () => {
+it("offers only Keep mine for a paper, with the reason", async () => {
   mocks.listExchangeConflicts.mockResolvedValue([
     conflict({ objectKind: "paper", title: "Main", canTake: false }),
   ]);
   render(<WorkspaceExchangePanel {...props()} />);
   await screen.findByText("Paper: Main");
-  const take = screen.getByText("Take imported");
+  const take = screen.getByText("Use theirs");
   expect(take).toBeDisabled();
-  expect(take).toHaveAccessibleDescription(/can't be replaced/);
-  expect(screen.getByText("Keep local")).toBeEnabled();
+  expect(take).toHaveAccessibleDescription(/can’t be replaced/);
+  expect(screen.getByText("Keep mine")).toBeEnabled();
 });
 
 it("clears an export preview when the selection changes", async () => {
@@ -436,7 +481,7 @@ it("clears an export preview when the selection changes", async () => {
   expect(screen.queryByText("Research notes: 1")).toBeNull();
 });
 
-it("merges by default a package from the same project on the sender's other computer", async () => {
+it("merges by default a package from the same project on the sender’s other computer", async () => {
   mockPackage();
   mocks.inspectProjectExchange.mockResolvedValue({
     ...(await mocks.inspectProjectExchange()),
@@ -450,7 +495,7 @@ it("merges by default a package from the same project on the sender's other comp
     "existingWorkspace",
   );
   expect(
-    screen.getByText(/another of the sender's computers/),
+    screen.getByText(/another of the sender’s computers/),
   ).toBeInTheDocument();
 });
 
@@ -517,9 +562,9 @@ it("drafts a workflow only from completed steps and saves it as a file", async (
   render(<WorkspaceExchangePanel {...props()} />);
   await screen.findByText("Done task");
   expect(screen.queryByText("Open task")).toBeNull();
-  expect(screen.getByText("Draft review")).toBeDisabled();
+  expect(screen.getByText("Draft workflow")).toBeDisabled();
   fireEvent.click(screen.getByLabelText("Done task", { exact: false }));
-  fireEvent.click(screen.getByText("Draft review"));
+  fireEvent.click(screen.getByText("Draft workflow"));
   await waitFor(() =>
     expect(mocks.draftWorkflow).toHaveBeenCalledWith({
       workspaceId: "ws",
@@ -562,7 +607,7 @@ it("drops step choices from another conversation before drafting a review", asyn
   view.rerender(<WorkspaceExchangePanel {...props()} sessionId="s2" />);
   await waitFor(() => expect(mocks.listRecipeRuns).toHaveBeenCalledWith("s2"));
   await waitFor(() => expect(screen.queryByText("Step from A")).toBeNull());
-  fireEvent.click(screen.getByText("Draft review"));
+  fireEvent.click(screen.getByText("Draft workflow"));
   await waitFor(() =>
     expect(mocks.draftWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({ recipeRunIds: [], taskIds: ["t1"] }),

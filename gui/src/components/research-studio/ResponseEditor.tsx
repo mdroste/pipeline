@@ -7,18 +7,29 @@ import {
   type ResponseRecord,
   type ResponseDecision,
 } from "../../lib/studioClient";
+import {
+  RESPONSE_STATUSES,
+  responseStatusLabel,
+} from "../../lib/project-map/responses";
 import { plainLabel } from "../research-panel/format";
 import { dateTimeLabel } from "../../lib/time";
 import {
   Button,
   Checkbox,
   EmptyState,
+  Fact,
+  Facts,
   Fold,
   TextField,
   Select as Choice,
   Notice,
 } from "../../ui";
-import { Text, Select, Inspect, type StudioProps } from "./shared";
+import {
+  CopyDetails,
+  HOW_TO_SAVE_PASSAGES,
+  Select,
+  type StudioProps,
+} from "./shared";
 import { useStudioAction } from "./useStudioAction";
 import ResponseLinks from "./ResponseLinks";
 const categories = [
@@ -31,6 +42,12 @@ const categories = [
 ];
 
 type Saved = ProjectRecord<ResponseRecord>;
+/** One saved version of a response, as the project's history returns it. */
+interface Earlier {
+  revision: number;
+  updatedAt: string;
+  body: ResponseRecord;
+}
 export default function ResponseEditor({
   workspaceId,
   data,
@@ -61,7 +78,7 @@ export default function ResponseEditor({
   onSaved: (value: Saved) => void;
 }) {
   const { error, busy, run } = useStudioAction();
-  const [history, setHistory] = useState<unknown[] | null>(null);
+  const [history, setHistory] = useState<Earlier[] | null>(null);
   const [saved, setSaved] = useState(false);
   const set = <K extends keyof ResponseDecision>(
     key: K,
@@ -72,6 +89,9 @@ export default function ResponseEditor({
   };
   const source = current.body.source;
   const text = source.comment?.text ?? source.finding?.body;
+  const report = source.revisionId
+    ? data.papers.find((p) => p.revision?.id === source.revisionId)
+    : undefined;
   const flags = current.body.flags;
   const toggle = (ids: string[], id: string) =>
     ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id];
@@ -85,17 +105,14 @@ export default function ResponseEditor({
           </span>
         </h3>
         <Choice
-          size="sm"
-          label="Disposition"
+          size="xs"
+          label="Status"
           value={decision.disposition}
           onChange={(s) => set("disposition", s)}
-          options={[
-            "open",
-            "investigating",
-            "deferred",
-            "rejected",
-            "addressed",
-          ].map((v) => ({ value: v, label: plainLabel(v) }))}
+          options={RESPONSE_STATUSES.map((v) => ({
+            value: v,
+            label: responseStatusLabel(v, decision.draft),
+          }))}
         />
       </header>
       <div className="response-original">
@@ -107,8 +124,9 @@ export default function ResponseEditor({
         )}
       </div>
       {flags.length > 0 && (
-        <div
-          className="text-ui-meta text-warning"
+        <Notice
+          tone="warning"
+          variant="inline"
           role="note"
           aria-label="Export flags"
         >
@@ -118,7 +136,7 @@ export default function ResponseEditor({
               {flag}
             </p>
           ))}
-        </div>
+        </Notice>
       )}
       <TextField
         multiline
@@ -171,10 +189,10 @@ export default function ResponseEditor({
       <div>
         <Fold title="Comment details and rationale">
           <div className="response-fields">
-            <Text
+            <TextField
               label="Comment number"
               value={decision.number}
-              onChange={(s) => set("number", s)}
+              onChange={(e) => set("number", e.target.value)}
             />
             <Select
               label="Category"
@@ -195,36 +213,41 @@ export default function ResponseEditor({
               }))}
             />
           </div>
-          <Text
+          <TextField
             label="Intended response / interpretation"
             multiline
+            rows={3}
             value={decision.intendedResponse}
-            onChange={(s) => set("intendedResponse", s)}
+            onChange={(e) => set("intendedResponse", e.target.value)}
           />
-          <Text
+          <TextField
             label="Decision rationale"
             multiline
+            rows={3}
             value={decision.rationale}
-            onChange={(s) => set("rationale", s)}
+            onChange={(e) => set("rationale", e.target.value)}
           />
 
-          <Text
+          <TextField
             label="Disputed premise"
             multiline
+            rows={3}
             value={decision.disputedPremise}
-            onChange={(s) => set("disputedPremise", s)}
+            onChange={(e) => set("disputedPremise", e.target.value)}
           />
-          <Text
+          <TextField
             label="Counterargument"
             multiline
+            rows={3}
             value={decision.counterargument}
-            onChange={(s) => set("counterargument", s)}
+            onChange={(e) => set("counterargument", e.target.value)}
           />
-          <Text
+          <TextField
             label="Possible resolving check"
             multiline
+            rows={3}
             value={decision.resolvingCheck}
-            onChange={(s) => set("resolvingCheck", s)}
+            onChange={(e) => set("resolvingCheck", e.target.value)}
           />
         </Fold>
         <Fold title="Evidence and linked work">
@@ -239,7 +262,7 @@ export default function ResponseEditor({
             onSaved={onSaved}
           />
           <Select
-            label="Revision task"
+            label="Action item"
             value={decision.taskId ?? ""}
             onChange={(s) => set("taskId", s || null)}
             options={data.tasks.map((t) => ({
@@ -306,34 +329,67 @@ export default function ResponseEditor({
                 <EmptyState
                   compact
                   title="No saved passages yet."
-                  description="Select text in a document to save a passage."
+                  description={HOW_TO_SAVE_PASSAGES}
                 />
               )}
             </div>
           </fieldset>
         </Fold>
         <Fold title="Source and decision history">
-          <Inspect value={current.body.source} label="Imported source" />
+          <Facts>
+            <Fact label="Imported from">
+              {source.finding ? "Review" : (report?.paper.title ?? "Report")}
+            </Fact>
+            {source.comment && (
+              <Fact label="Original number">{source.comment.number}</Fact>
+            )}
+            <Fact label="Last saved">{dateTimeLabel(current.updatedAt)}</Fact>
+          </Facts>
+          <CopyDetails value={source} />
           <Button
             onClick={() =>
               void run(async () =>
-                setHistory(await studioClient.history(workspaceId, current.id)),
+                setHistory(
+                  (await studioClient.history(
+                    workspaceId,
+                    current.id,
+                  )) as Earlier[],
+                ),
               )
             }
           >
             Load decision history
           </Button>
           {history && history.length > 0 && (
-            <Inspect
-              value={history}
-              label="Prior source versions and decisions"
-            />
+            <>
+              <table className="ui-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Saved</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Rationale</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map(({ revision, updatedAt, body }) => (
+                    <tr key={revision}>
+                      <td>{dateTimeLabel(updatedAt)}</td>
+                      <td>
+                        {responseStatusLabel(
+                          body.decision.disposition,
+                          body.decision.draft,
+                        )}
+                      </td>
+                      <td>{body.decision.rationale}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <CopyDetails value={history} />
+            </>
           )}
-
           {history?.length === 0 && (
-            <p className="text-ui-label text-ink-muted">
-              No earlier decisions.
-            </p>
+            <EmptyState compact title="No earlier decisions." />
           )}
         </Fold>
       </div>

@@ -120,7 +120,7 @@ describe("entering a project at a named destination", () => {
     ),
   );
 
-  it("clears a saved research item so it can't cover the destination", async () => {
+  it("clears a saved research item so it can’t cover the destination", async () => {
     const heard = vi.fn();
     const off = appEvents.on("workspace-destination", heard);
     render(<WorkspacePage entryRequest={1} entryTarget={target} />);
@@ -233,7 +233,7 @@ it("types in the composer without rendering the project pane again", async () =>
   expect(mocks.surfaceRender).toHaveBeenCalledTimes(renders);
 });
 
-it("types in the composer without drawing the project's Conversations list again", async () => {
+it("types in the composer without drawing the project’s Conversations list again", async () => {
   localStorage.setItem("pipeline.workspace.workspaceId", workspace.id);
   localStorage.setItem("pipeline.workspace.sessionId", "conversation");
   render(
@@ -289,7 +289,7 @@ it("marks a deleted project opened from a link and keeps sending off until it is
   await screen.findByRole("heading", { name: "Policy discussion" });
   expect(
     await screen.findByText(
-      "This project is deleted. Restore it to continue its conversations.",
+      "This project is in Trash. Restore it to continue its conversations.",
     ),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
@@ -297,7 +297,7 @@ it("marks a deleted project opened from a link and keeps sending off until it is
   fireEvent.click(screen.getByRole("button", { name: "Restore" }));
   await waitFor(() =>
     expect(
-      screen.queryByText(/This project is deleted/),
+      screen.queryByText(/This project is in Trash/),
     ).not.toBeInTheDocument(),
   );
   expect(updateWorkspace).toHaveBeenCalledWith(

@@ -1,38 +1,69 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { settingsClient } from "../lib/settingsClient";
 import type { Settings } from "../lib/settingsTypes";
-import type { ModelCatalog } from "../lib/reviewModelTypes";
-import { unsetModel, modelDisplayName } from "../lib/modelChoice";
+import type { ModelCatalog, ReviewModelChoice } from "../lib/reviewModelTypes";
+import { unsetModel, withoutDefaultModel } from "../lib/modelChoice";
 import {
-  connectionDescription,
-  reviewConnectionId,
+  API_BILLING,
   connectionAvailability,
+  connectionDescription,
+  connections,
+  reviewConnectionId,
+  type ConnectionId,
 } from "../lib/connections";
-import DefaultModelSettings from "./settings/DefaultModelSettings";
-import Button from "../ui/Button";
+import {
+  connectionPresentation,
+  missingConnectionState,
+} from "../lib/connectionStatus";
+import {
+  PROVIDERS,
+  withDefaultConnection,
+  type Provider,
+} from "../lib/providers";
+import { fitThinking } from "../lib/reviewThinking";
 import { workbenchErrorMessage } from "../lib/workbenchError";
+import Button from "../ui/Button";
+import Field from "../ui/Field";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
+import ReviewModelPicker from "./review-setup/ReviewModelPicker";
+
 export interface ComparisonModel {
   provider: string;
   model: string;
   effort: string;
   accessMode: string;
 }
-export default function ComparisonModelControl({
-  onChange,
-  disabled = false,
-}: {
-  onChange: (choice: ComparisonModel | null) => void;
-  disabled?: boolean;
-}) {
+
+/** The settings, and the model list of each connection a comparison can use.
+ *  A list belongs to a connection, not to a provider: a plan and an API key
+ *  offer different models. */
+function useComparisonModels() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [error, setError] = useState("");
+  const [lists, setLists] = useState<Record<string, ModelCatalog>>({});
+  const [failed, setFailed] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const requested = useRef(new Set<ConnectionId>());
+  const load = useCallback(
+    (from: Settings, provider: string, refresh: boolean) => {
+      const id = reviewConnectionId(from, provider);
+      requested.current.add(id);
+      void settingsClient
+        .modelCatalog({ provider, settings: from, refresh })
+        .then(
+          (catalog) => setLists((now) => ({ ...now, [id]: catalog })),
+          (cause) =>
+            setFailed((now) => ({
+              ...now,
+              [id]: workbenchErrorMessage(cause),
+            })),
+        );
+    },
+    [],
+  );
   useEffect(() => {
-    if (settings) return;
     let live = true;
-    setLoading(true);
     setError("");
     void settingsClient
       .load()
@@ -41,149 +72,198 @@ export default function ComparisonModelControl({
         if (live) setSettings(value.settings);
       })
       .catch((cause) => {
-        if (live) {
-          setError(workbenchErrorMessage(cause));
-          setLoading(false);
-        }
+        if (live) setError(workbenchErrorMessage(cause));
       });
     return () => {
       live = false;
     };
   }, [attempt]);
-  const provider = settings?.preferred_provider;
-  const access = settings
-    ? connectionDescription(
-        reviewConnectionId(settings, settings.preferred_provider),
-      ).access
-    : "";
+  const providers = useMemo(
+    () =>
+      settings
+        ? (PROVIDERS as readonly Provider[]).filter(
+            (provider) => provider !== "local" || settings.local_model?.trim(),
+          )
+        : [],
+    [settings],
+  );
   useEffect(() => {
     if (!settings) return;
-    let live = true;
-    setLoading(true);
-    setCatalog(null);
-    setError("");
-    void settingsClient
-      .modelCatalog({
+    for (const provider of [settings.preferred_provider, ...providers])
+      if (!requested.current.has(reviewConnectionId(settings, provider)))
+        load(settings, provider, false);
+  }, [settings, providers, load]);
+  const catalogs = useMemo(
+    () =>
+      Object.fromEntries(
+        PROVIDERS.flatMap((provider) => {
+          const list =
+            settings && lists[reviewConnectionId(settings, provider)];
+          return list ? [[provider, list]] : [];
+        }),
+      ) as Record<string, ModelCatalog>,
+    [settings, lists],
+  );
+  return {
+    settings,
+    error,
+    providers,
+    catalogs,
+    failed,
+    /** Uses another connection here. Settings keeps its own. */
+    connect: (id: ConnectionId) => {
+      if (settings) setSettings(withDefaultConnection(settings, id));
+    },
+    /** Checks one provider's connection again, or loads the settings. */
+    retry: (provider?: string) => {
+      if (!settings || !provider) {
+        setAttempt((count) => count + 1);
+        return;
+      }
+      const id = reviewConnectionId(settings, provider);
+      const without = <T,>(all: Record<string, T>): Record<string, T> =>
+        Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
+      setLists(without);
+      setFailed(without);
+      load(settings, provider, true);
+    },
+  };
+}
+
+/** What a connection that isn't set up needs. */
+const needs = (id: ConnectionId, settings: Settings) =>
+  connectionPresentation(missingConnectionState(id, settings, null)).label;
+
+/** The model that compares two reviews: the default one until another is chosen
+ *  here, for this comparison only. */
+export default function ComparisonModelControl({
+  onChange,
+  disabled = false,
+}: {
+  onChange: (choice: ComparisonModel | null) => void;
+  disabled?: boolean;
+}) {
+  const { settings, error, providers, catalogs, failed, connect, retry } =
+    useComparisonModels();
+  const [chosen, setChosen] = useState<ReviewModelChoice | null>(null);
+  const choice = useMemo<ReviewModelChoice | null>(
+    () =>
+      chosen ??
+      (settings && {
         provider: settings.preferred_provider,
-        settings,
-        refresh: attempt > 0,
-      })
-      .then(
-        (value) => {
-          if (live) setCatalog(value);
-        },
-        (cause) => {
-          if (live) setError(workbenchErrorMessage(cause));
-        },
-      )
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [provider, access, attempt]);
-  const resolved = settings
-    ? (settings.preferred_provider === "local"
-        ? settings.local_model
-        : settings.default_model) ||
-      unsetModel(settings, settings.preferred_provider, catalog ?? undefined)
-        .id ||
-      ""
-    : "";
-  const missing =
-    settings &&
-    connectionAvailability(
-      reviewConnectionId(settings, settings.preferred_provider),
-      settings,
-      null,
-    ) === "missing";
+        model:
+          settings.preferred_provider === "local"
+            ? (settings.local_model ?? "")
+            : (settings.default_model ?? ""),
+        effort: settings.default_effort || "",
+      }),
+    [chosen, settings],
+  );
+  const connection =
+    settings && choice
+      ? connectionDescription(reviewConnectionId(settings, choice.provider))
+      : null;
+  const catalog = choice ? catalogs[choice.provider] : undefined;
+  const failure = error || (connection ? failed[connection.id] : "");
+  const resolved =
+    (settings &&
+      choice &&
+      (choice.model ||
+        unsetModel(withoutDefaultModel(settings), choice.provider, catalog)
+          .id)) ||
+    "";
   const connectionError =
     catalog?.warning ||
     (catalog?.stale
       ? "Model availability needs a fresh connection check."
       : "");
-  const reason = loading
-    ? "Loading comparison models…"
-    : error
-      ? "Couldn't load comparison models."
+  const reason = failure
+    ? "Couldn’t load comparison models."
+    : !settings || !connection || !catalog
+      ? "Loading comparison models…"
       : connectionError
-        ? "Couldn't verify the comparison connection."
-        : missing
+        ? "Couldn’t verify the comparison connection."
+        : connectionAvailability(connection.id, settings, null) === "missing"
           ? "Connect this model in Settings to compare."
-          : !resolved ||
-              !catalog?.models.some(
+          : !catalog.models.some(
                 (item) => item.id === resolved && !item.deprecated,
               )
             ? "Choose an available model to compare."
             : "";
+  const problem = failure || connectionError;
+  const { provider, effort } = choice ?? { provider: "", effort: "" };
+  const access = connection?.access ?? "";
   useEffect(() => {
     onChange(
-      !settings || reason
-        ? null
-        : {
-            provider: settings.preferred_provider,
-            model: resolved,
-            effort: settings.default_effort || "",
-            accessMode: access,
-          },
+      reason ? null : { provider, model: resolved, effort, accessMode: access },
     );
-  }, [settings, resolved, reason, access, onChange]);
+  }, [provider, resolved, effort, access, reason, onChange]);
   return (
-    <div className="min-w-0 text-ui-label">
-      <details>
-        <summary className="cursor-pointer">
-          Compare with{" "}
-          {settings
-            ? connectionDescription(
-                reviewConnectionId(settings, settings.preferred_provider),
-              ).label
-            : "…"}
-          {resolved
-            ? ` · ${modelDisplayName(catalog ?? undefined, resolved)}`
-            : ""}
-        </summary>
-        <div className="mt-2 max-w-2xl rounded border border-line p-3">
-          <fieldset disabled={disabled}>
-            {settings && (
-              <DefaultModelSettings
-                comparison
-                settings={{ ...settings, default_model_chosen: true }}
-                setSettings={(value) => {
-                  if (!disabled) setSettings(value);
+    <div className="grid min-w-0 gap-2">
+      {settings && choice && connection && (
+        <>
+          <div className="grid gap-1">
+            <span className="ui-field-label">Compare with</span>
+            <ReviewModelPicker
+              label="Compare with"
+              value={choice}
+              source={{ settings, catalogs, providers, dependencies: null }}
+              disabled={disabled}
+              onChange={(next) =>
+                setChosen(fitThinking(next, null, catalogs[next.provider]))
+              }
+            />
+          </div>
+          <Field label="Connection">
+            {(field) => (
+              <Select<ConnectionId>
+                id={field.id}
+                labelledBy={field.labelId}
+                value={connection.id}
+                disabled={disabled}
+                onChange={(id) => {
+                  connect(id);
+                  setChosen({
+                    provider: connectionDescription(id).family,
+                    model: "",
+                    effort: "",
+                  });
                 }}
-                catalogs={catalog ? { [catalog.provider]: catalog } : {}}
-                catalogBlocked={{}}
+                options={connections.map(({ id, label }) => ({
+                  value: id,
+                  label:
+                    connectionAvailability(id, settings, null) === "missing"
+                      ? `${label} · ${needs(id, settings)}`
+                      : label,
+                }))}
               />
             )}
-          </fieldset>
-          <p className="mt-2 text-ui-meta text-ink-muted">
-            Applies only to this comparison.
-          </p>
-        </div>
-      </details>
-      {reason && (
-        <p
-          role={error || connectionError ? "alert" : "status"}
-          className="mt-1 text-ui-meta text-ink-muted"
-        >
-          {reason}
-          {connectionError && <span className="ml-1">{connectionError}</span>}
-          {(error || connectionError) && (
-            <Button
-              variant="link"
-              size="sm"
-              className="ml-2"
-              onClick={() => setAttempt((v) => v + 1)}
-            >
-              Retry
-            </Button>
-          )}
-        </p>
+          </Field>
+        </>
       )}
-      <p className="mt-1 text-ui-meta text-ink-muted">
+      {reason && (
+        <Notice
+          variant="inline"
+          tone={problem ? "error" : "info"}
+          role={problem ? "alert" : "status"}
+          action={
+            problem && (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => retry(settings ? provider : undefined)}
+              >
+                Retry
+              </Button>
+            )
+          }
+        >
+          {[reason, connectionError].filter(Boolean).join(" ")}
+        </Notice>
+      )}
+      <p className="text-ui-meta text-ink-muted">
         Sends both reports and saved model outputs. Uses one additional model
-        call. API charges may apply.
+        call.{access && access !== "subscription" && ` ${API_BILLING}`}
       </p>
     </div>
   );

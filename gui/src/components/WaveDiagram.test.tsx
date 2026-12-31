@@ -99,11 +99,10 @@ describe("WaveDiagram", () => {
         onSelect={() => {}}
       />,
     );
-    expect(screen.getByText(/No enabled review steps/)).toBeInTheDocument();
+    expect(screen.getByText("No enabled steps yet.")).toBeInTheDocument();
   });
 
-  it("summarizes step count and provider calls", async () => {
-    const user = userEvent.setup();
+  it("summarizes step count and model calls", () => {
     render(
       <WaveDiagram
         steps={[step({ id: "technical", label: "Technical" })]}
@@ -113,14 +112,9 @@ describe("WaveDiagram", () => {
       />,
     );
     const overview = screen
-      .getByRole("heading", { name: "Review overview" })
+      .getByRole("heading", { name: "Workflow overview" })
       .closest("section");
-    expect(overview).toHaveTextContent("1 step");
-    expect(overview).toHaveTextContent("≤ 1 model call");
-    await user.hover(screen.getByText(/model call/));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Up to 1 model call before retries",
-    );
+    expect(overview).toHaveTextContent("1 step · up to 1 model call");
     expect(
       screen.getByRole("button", { name: "Technical" }),
     ).toBeInTheDocument();
@@ -171,33 +165,7 @@ describe("WaveDiagram", () => {
     expect(screen.queryByText("Prepare the document")).not.toBeInTheDocument();
   });
 
-  it("shows the caller's hint under the rail", () => {
-    const { rerender } = render(
-      <WaveDiagram
-        steps={[step({ id: "technical", label: "Technical" })]}
-        merge={merge}
-        selectedId={null}
-        onSelect={() => {}}
-      />,
-    );
-    expect(
-      screen.getByText("Select a stage to inspect or edit it."),
-    ).toBeInTheDocument();
-    rerender(
-      <WaveDiagram
-        steps={[step({ id: "technical", label: "Technical" })]}
-        merge={merge}
-        selectedId={null}
-        onSelect={() => {}}
-        hint="Select any stage to open it."
-      />,
-    );
-    expect(
-      screen.getByText("Select any stage to open it."),
-    ).toBeInTheDocument();
-  });
-
-  it("groups a parallel wave and describes each card's agents", () => {
+  it("groups a parallel wave and describes each card’s agents", () => {
     render(
       <WaveDiagram
         steps={[
@@ -230,8 +198,7 @@ describe("WaveDiagram", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("does not count a Pipeline check as a model call", async () => {
-    const user = userEvent.setup();
+  it("does not count a Pipeline check as a model call", () => {
     render(
       <WaveDiagram
         steps={[
@@ -248,16 +215,13 @@ describe("WaveDiagram", () => {
         onSelect={vi.fn()}
       />,
     );
-    await user.hover(screen.getByText(/model call/));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Up to 1 model call before retries",
-    );
+    expect(screen.getByText(/up to 1 model call$/)).toBeVisible();
     expect(
       screen.getByRole("button", { name: "References" }),
     ).toHaveAccessibleDescription("Pipeline check");
   });
 
-  it("describes a step's condition and repeats to screen readers and on hover", async () => {
+  it("describes a step’s condition and repeats to screen readers and on hover", async () => {
     const user = userEvent.setup();
     render(
       <WaveDiagram
@@ -318,17 +282,15 @@ describe("WaveDiagram", () => {
       screen.getByRole("button", { name: "Choose reviewers" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Adaptive agents (2–6)" }),
+      screen.getByRole("button", { name: "Specialists (2–6)" }),
     ).toBeInTheDocument();
     const overview = screen
-      .getByRole("heading", { name: "Review overview" })
+      .getByRole("heading", { name: "Workflow overview" })
       .closest("section");
     expect(overview).toHaveTextContent("4 saved steps");
     expect(overview).toHaveTextContent("2–6 auto-selected specialists");
 
-    await user.click(
-      screen.getByRole("button", { name: "Adaptive agents (2–6)" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Specialists (2–6)" }));
     expect(onSelect).toHaveBeenLastCalledWith("auto_adaptive_agents");
   });
 });

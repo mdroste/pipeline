@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Button from "../../ui/Button";
 import Select from "../../ui/Select";
+import Tabs from "../../ui/Tabs";
 import Tooltip from "../../ui/Tooltip";
+import WorkStatus from "../../ui/WorkStatus";
 import { Icon } from "../../ui/icons";
 import useTabList from "../../hooks/useTabList";
 import { copyToClipboard } from "../../lib/clipboard";
@@ -19,17 +21,11 @@ import RequestDetails from "../console/RequestDetails";
 import ResponseBody from "../console/ResponseBody";
 import "../console/console.css";
 import "./reviewRun.css";
-import { StatusDot } from "../PipelineProgress";
 import ActivityLog from "./ActivityLog";
 import Elapsed from "./Elapsed";
 import { StopStepButton, StopStepNotice, type StepStops } from "./StopStep";
 
 type Tab = "output" | "activity" | "request";
-const TAB_LABELS: Record<Tab, string> = {
-  output: "Output",
-  activity: "Activity",
-  request: "Request",
-};
 
 /** A status word with the step's ticking elapsed time, when it has one. */
 function withElapsed(word: string, joint: string, elapsed: ReactNode) {
@@ -64,14 +60,11 @@ export function BackToNow({
     <div className="flex min-w-0 items-center gap-2 text-ui-meta text-ink-muted">
       <Tooltip label="Back to Now (Esc)">
         <Button size="sm" onClick={onBack} className="flex-none gap-0.5 pl-1">
-          <Icon name="chevron-left" className="h-3.5 w-3.5" />
+          <Icon name="chevron-left" />
           Now
         </Button>
       </Tooltip>
       {context && <span className="truncate">{context}</span>}
-      <kbd className="flex-none rounded-ui-xs border border-line-strong px-1 font-mono text-ui-meta text-ink-muted">
-        Esc
-      </kbd>
     </div>
   );
 }
@@ -156,13 +149,12 @@ export default function StepInspector({
 
   // A step cut off by the review's end was stopped with it, or interrupted
   // when something else ended the review.
-  const statusLabel = workStatus(
-    stopped
-      ? stage.cancelled
-        ? "cancelled"
-        : "interrupted"
-      : passStatusState(status),
-  ).label;
+  const state = stopped
+    ? stage.cancelled
+      ? "cancelled"
+      : "interrupted"
+    : passStatusState(status);
+  const statusLabel = workStatus(state).label;
   const statusText =
     !stopped && status !== "skipped" && status !== "pending"
       ? withElapsed(statusLabel, " · ", elapsed)
@@ -176,12 +168,12 @@ export default function StepInspector({
     status === "pending"
       ? "This step hasn’t started yet."
       : status === "running"
-        ? "Waiting for model output. Some providers send text only when the step finishes; Activity shows progress in the meantime."
+        ? "Waiting for model output. Some providers send text only when the step finishes. Activity shows progress until then."
         : "No output was captured for this step. Activity shows what it did.";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="border-b border-line px-6 pt-4">
+      <header className="px-6 pt-4">
         <BackToNow
           onBack={onBack}
           context={item && item.label !== stage.label ? stage.label : undefined}
@@ -193,7 +185,7 @@ export default function StepInspector({
           <StopStepButton request={stop} />
         </div>
         <StopStepNotice request={stop} label={label} />
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui-meta text-ink-muted">
           <span
             className={`inline-flex items-center gap-1.5 ${
               status === "running"
@@ -203,7 +195,7 @@ export default function StepInspector({
                   : ""
             }`}
           >
-            <StatusDot status={status} />
+            <WorkStatus size="tab" label="" state={state} />
             <span className="tabular-nums">{statusText}</span>
           </span>
           {model && <span className="truncate">{model}</span>}
@@ -213,22 +205,21 @@ export default function StepInspector({
             </span>
           )}
         </div>
-        <div
-          role="tablist"
-          aria-label="Step details"
-          className="-mx-2.5 mt-2 flex gap-0.5 pb-1.5"
-        >
-          {tabs.map((id) => (
-            <button key={id} {...tabList.tabProps(id)} className="ui-tab">
-              {TAB_LABELS[id]}
-              {id === "activity" && (
-                <span className="ml-1.5 text-ui-meta tabular-nums">
-                  {lines.length}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        <Tabs<Tab>
+          label="Step details"
+          value={current}
+          list={tabList}
+          tabs={[
+            { value: "output" as const, label: "Output" },
+            {
+              value: "activity" as const,
+              label: "Activity",
+              count: lines.length,
+            },
+            { value: "request" as const, label: "Request" },
+          ].filter((entry) => tabs.includes(entry.value))}
+          className="-mx-6 mt-2 px-3.5"
+        />
       </header>
 
       {current === "output" && (
@@ -246,7 +237,7 @@ export default function StepInspector({
           }}
         >
           <div className="mx-auto max-w-3xl px-6 py-5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+            <div className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
               {calls.length > 1 && (
                 <Select
                   label="Model call"
@@ -285,7 +276,7 @@ export default function StepInspector({
                   <Button
                     size="sm"
                     variant="quiet"
-                    aria-pressed={source}
+                    pressed={source}
                     onClick={() => setSource((value) => !value)}
                   >
                     Source
@@ -297,7 +288,7 @@ export default function StepInspector({
                       setCopied(await copyToClipboard(response.text))
                     }
                   >
-                    <Icon name="copy" className="h-3.5 w-3.5" />
+                    <Icon name="copy" />
                     {copied ? "Copied" : "Copy"}
                   </Button>
                 </span>
@@ -320,14 +311,14 @@ export default function StepInspector({
                   </div>
                 </article>
                 {response.truncated && (
-                  <p className="mt-2 text-xs text-ink-muted">
+                  <p className="mt-2 text-ui-meta text-ink-muted">
                     This preview stops at 64 KiB. The full output is saved with
                     the review.
                   </p>
                 )}
               </>
             ) : (
-              <p className="mt-2 max-w-prose text-sm leading-6 text-ink-muted">
+              <p className="mt-2 max-w-prose text-ui-body leading-6 text-ink-muted">
                 {emptyOutput}
               </p>
             )}
@@ -364,7 +355,7 @@ export default function StepInspector({
                 copyText={copyToClipboard}
               />
             ) : (
-              <p className="text-sm text-ink-muted">
+              <p className="text-ui-body text-ink-muted">
                 {status === "pending"
                   ? "This step hasn’t started yet."
                   : "No model request recorded for this step yet."}

@@ -8,11 +8,19 @@ import PaneToolbar from "../../ui/PaneToolbar";
 import Popover from "../../ui/Popover";
 import Select, { type SelectOption } from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
+import TextField from "../../ui/TextField";
+import { plural } from "../../lib/format";
+import { REVISION_STATE_LABELS } from "../../lib/findingState";
 import { severityLabel } from "../../lib/reportPresentation";
 import { FindingKeyHint } from "./findingKeys";
 import { findingsExportLabel } from "./findingNotes";
-import type { QuoteFilter } from "./quoteStatus";
-import { REVISION_STATUS_LABELS, type RevisionStatus } from "./ReportRevisions";
+import {
+  QUOTE_CHECK_LABELS,
+  quoteCheckPhrase,
+  type QuoteCheck,
+  type QuoteFilter,
+} from "./quoteStatus";
+import type { RevisionStatus } from "./ReportRevisions";
 
 export type SortOrder = "report" | "severity";
 const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
@@ -39,14 +47,13 @@ export interface FindingCounts {
   quote: Record<Exclude<QuoteFilter, "all">, number> | null;
 }
 
-const QUOTES = {
-  needs: "Needs checking",
-  found: "Quote found",
-  partial: "Partial match",
-  not_found: "Quote not found",
-};
-const quantity = (count: number) =>
-  `${count} ${count === 1 ? "finding" : "findings"}`;
+const NEEDS_CHECKING = "Needs checking";
+const QUOTE_OPTIONS: ("needs" | QuoteCheck)[] = [
+  "needs",
+  "found",
+  "partial",
+  "not_found",
+];
 
 export default function FindingsToolbar({
   filters,
@@ -82,17 +89,24 @@ export default function FindingsToolbar({
   const statuses = counts.status;
   const quotes = counts.quote;
   const hasFilters = statuses || quotes || filters.quote !== "all";
+  const quoteFilter =
+    filters.quote === "all"
+      ? ""
+      : filters.quote === "needs"
+        ? NEEDS_CHECKING
+        : quoteCheckPhrase(filters.quote);
   return (
     <div className="finding-toolbar sticky top-0 z-ui-sticky border-b border-line bg-surface">
       <PaneToolbar className="gap-1.5 border-b-0 py-2">
-        <input
+        <TextField
           ref={search}
-          aria-label="Search findings"
+          label="Search findings"
+          hideLabel
           value={filters.search}
           onChange={(event) => onChange({ search: event.target.value })}
-          placeholder="Search…"
-          title="Search findings and quotes"
-          className="ui-input min-w-24 flex-1 py-1 text-ui-label"
+          placeholder="Search findings and quotes…"
+          className="min-w-24 flex-1"
+          inputClassName="ui-input--sm"
         />
         <Select
           size="sm"
@@ -104,7 +118,7 @@ export default function FindingsToolbar({
               : {
                   value,
                   label: value === "unrated" ? "Unrated" : severityLabel(value),
-                  description: quantity(counts.severity[value] ?? 0),
+                  description: plural(counts.severity[value] ?? 0, "finding"),
                 },
           )}
           onChange={(severity) => onChange({ severity })}
@@ -137,13 +151,14 @@ export default function FindingsToolbar({
                     value={filters.quote}
                     options={[
                       { value: "all", label: "All quotes" },
-                      ...(Object.keys(QUOTES) as (keyof typeof QUOTES)[]).map(
-                        (value) => ({
-                          value,
-                          label: QUOTES[value],
-                          badge: String(quotes?.[value] ?? 0),
-                        }),
-                      ),
+                      ...QUOTE_OPTIONS.map((value) => ({
+                        value,
+                        label:
+                          value === "needs"
+                            ? NEEDS_CHECKING
+                            : QUOTE_CHECK_LABELS[value],
+                        badge: String(quotes?.[value] ?? 0),
+                      })),
                     ]}
                     onChange={(quote) => onChange({ quote })}
                   />
@@ -159,10 +174,10 @@ export default function FindingsToolbar({
                     options={[
                       { value: "all", label: "All statuses" },
                       ...(
-                        Object.keys(REVISION_STATUS_LABELS) as RevisionStatus[]
+                        Object.keys(REVISION_STATE_LABELS) as RevisionStatus[]
                       ).map((value): SelectOption<StatusFilter> => ({
                         value,
-                        label: REVISION_STATUS_LABELS[value],
+                        label: REVISION_STATE_LABELS[value],
                         badge: String(statuses[value]),
                       })),
                     ]}
@@ -209,37 +224,37 @@ export default function FindingsToolbar({
         )}
         {notesLoading && <Spinner inline label="Loading notes…" />}
         <Button size="sm" onClick={onExport} disabled={exportDisabled}>
-          Export {findingsExportLabel(counts.total).toLowerCase()}
+          Export {findingsExportLabel(counts.total).toLowerCase()}…
         </Button>
         {narrowed && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-label text-ink-muted">
             <span role="status" className="tabular-nums">
               {visible} of {counts.total}
             </span>
-            {filters.quote !== "all" && (
+            {quoteFilter && (
               <Button
                 size="sm"
                 variant="quiet"
-                aria-label={`Remove filter: ${QUOTES[filters.quote]}`}
+                aria-label={`Remove filter: ${quoteFilter}`}
                 onClick={() => {
                   onChange({ quote: "all" });
                   filterButton.current?.focus();
                 }}
               >
-                {QUOTES[filters.quote]} <Icon name="close" size="sm" />
+                {quoteFilter} <Icon name="close" size="sm" />
               </Button>
             )}
             {filters.status !== "all" && (
               <Button
                 size="sm"
                 variant="quiet"
-                aria-label={`Remove filter: ${REVISION_STATUS_LABELS[filters.status]}`}
+                aria-label={`Remove filter: ${REVISION_STATE_LABELS[filters.status]}`}
                 onClick={() => {
                   onChange({ status: "all" });
                   filterButton.current?.focus();
                 }}
               >
-                {REVISION_STATUS_LABELS[filters.status]}{" "}
+                {REVISION_STATE_LABELS[filters.status]}{" "}
                 <Icon name="close" size="sm" />
               </Button>
             )}

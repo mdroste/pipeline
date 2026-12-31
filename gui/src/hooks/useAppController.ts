@@ -4,6 +4,7 @@ import { appClient } from "../lib/appClient";
 import { batchRows } from "../lib/reviewBatch";
 import { EMPTY_USAGE } from "../lib/runViews";
 import { router } from "../lib/router";
+import { hasUnsavedText } from "../lib/unsavedText";
 import type { PipelineState } from "../lib/reviewRuntimeTypes";
 import { usePipeline } from "./usePipeline";
 import useNavRailCollapse from "./useNavRailCollapse";
@@ -111,7 +112,9 @@ export function useAppController() {
   );
   /** What quitting, or a restart for an update, would interrupt now. */
   const currentWork = () => ({
-    unsavedChanges: Object.values(navigation.unsavedRef.current).some(Boolean),
+    unsavedChanges:
+      Object.values(navigation.unsavedRef.current).some(Boolean) ||
+      hasUnsavedText(),
     reviewDraft: reviewLaunch.hasUnstartedReview(),
     reviews: runningReviews > 0,
     waitingReviews: activeRuns.length - runningReviews,

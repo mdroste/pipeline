@@ -2,7 +2,7 @@ import { useState } from "react";
 import useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { muted } from "./shared";
-import { Button, EmptyState, Notice } from "../../ui";
+import { Button, EmptyState, Fold, Notice } from "../../ui";
 
 export default function AgentFileLocks({
   workspaceId,
@@ -13,12 +13,9 @@ export default function AgentFileLocks({
     [error, setError] = useState("");
   const locks = useAgentFileLocks(open ? workspaceId : undefined);
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className={"cursor-pointer " + muted}>
-        Assistant file locks
-      </summary>
+    <Fold title="Assistant locks" open={open} onToggle={setOpen}>
       {open && (
-        <div className="mt-2 space-y-2 text-sm">
+        <div className="space-y-2 text-ui-label">
           <p>
             Right-click a file or folder in Files and choose “Lock for
             assistants”. A folder lock covers everything inside it. You can
@@ -27,7 +24,7 @@ export default function AgentFileLocks({
           <p className={muted}>
             While locks are active, assistant shell commands have read-only
             project access. Assistants can edit other files with their file
-            tools. You can still run your saved run profiles yourself.
+            tools. You can still run your saved commands yourself.
           </p>
           {locks.paths?.length === 0 && (
             <EmptyState compact title="No files or folders locked." />
@@ -54,9 +51,7 @@ export default function AgentFileLocks({
               tone="error"
               role="alert"
               title={
-                error
-                  ? "Couldn't unlock the file."
-                  : "Couldn't load file locks."
+                error ? "Couldn’t unlock the file." : "Couldn’t load the locks."
               }
               action={
                 <Button size="sm" onClick={locks.reload}>
@@ -69,6 +64,6 @@ export default function AgentFileLocks({
           )}
         </div>
       )}
-    </details>
+    </Fold>
   );
 }

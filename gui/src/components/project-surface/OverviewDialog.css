@@ -5,14 +5,6 @@
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
-.overview-dialog .project-home-link {
-  font-size: var(--ui-text-label);
-  text-decoration: none;
-  color: var(--ui-running);
-}
-.overview-dialog .project-home-link:hover {
-  text-decoration: underline;
-}
 .overview-dialog .project-overview-row {
   grid-template-columns: minmax(0, 1fr) minmax(5rem, auto);
   gap: var(--ui-space-2);
@@ -26,22 +18,9 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
-.overview-dialog .project-overview-row > .project-home-link {
-  max-width: 12rem;
-}
-.overview-dialog [hidden] {
-  display: none !important;
-}
-.overview-dialog-body > fieldset > .ui-button {
-  margin-top: var(--ui-space-3);
-}
 @media (max-width: 640px) {
   .overview-dialog .project-overview-row {
     grid-template-columns: 1fr;
-  }
-  .overview-dialog .project-overview-row > .project-home-link {
-    text-align: left;
-    max-width: none;
   }
 }
 @media (pointer: coarse) {

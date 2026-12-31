@@ -111,3 +111,32 @@ it("reads build records again only for a LaTeX run, and not while hidden", async
   rerender({ executions: [run("b", "completed")], reopened: 1 });
   await waitFor(() => expect(mocks.records).toHaveBeenCalledTimes(3));
 });
+
+it("opens a finished build's result after an earlier try failed", async () => {
+  mocks.records.mockImplementation(async () => [configuration("c1")]);
+  mocks.mutate.mockRejectedValueOnce(new Error("The project is busy."));
+  const executions = [{ id: "a", outcome: "completed", adapter: "latex" }];
+  const { result, rerender } = setup({ executions });
+  await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+  await act(async () => undefined);
+  expect(mocks.mutate).toHaveBeenCalledTimes(1);
+
+  mocks.mutate.mockImplementation(async () => {
+    mocks.records.mockImplementation(async () => [
+      configuration("c1"),
+      {
+        id: "build_a",
+        revision: 1,
+        body: { recordType: "receipt", documentId: null, executionId: "a" },
+      },
+    ]);
+    return {};
+  });
+  rerender({ executions, reopened: 1 });
+  await waitFor(() => expect(result.current.latestBuild).toBe("build_a"));
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  expect(mocks.mutate).toHaveBeenLastCalledWith("ws", {
+    action: "inspectBuild",
+    executionId: "a",
+  });
+});

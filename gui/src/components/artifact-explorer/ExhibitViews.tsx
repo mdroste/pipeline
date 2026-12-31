@@ -7,6 +7,7 @@ import { Icon } from "../../ui/icons";
 import CompactMarkdown from "../report-viewer/CompactMarkdown";
 import { CodeView } from "./ArtifactPreviews";
 import ExhibitPicture from "./ExhibitPicture";
+import { BackButton } from "./SourceBars";
 import { exhibitTitle } from "./sources";
 import { hasPicture, type LoadPicture } from "./useExhibits";
 import "./exhibits.css";
@@ -173,10 +174,7 @@ export function ExhibitDetail({
     <div className="flex h-full min-h-0 flex-col">
       {!bare && (
         <PaneToolbar>
-          <Button variant="quiet" size="sm" onClick={onList}>
-            <Icon name="chevron-left" size="sm" />
-            All {noun}s
-          </Button>
+          <BackButton label={`All ${noun}s`} onClick={onList} />
           <span className="flex-1" />
           {exhibit.text && pictured && (
             <SegmentedControl

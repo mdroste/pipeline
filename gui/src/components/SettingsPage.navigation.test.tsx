@@ -8,6 +8,7 @@ import { readAppPreferences } from "../lib/appPreferences";
 import { router } from "../lib/router";
 import { parserControls, settingsSearchEntries } from "./settings/search";
 import {
+  findSettingsTarget,
   SECTION_INFO,
   SECTION_ORDER,
   type Section,
@@ -59,7 +60,7 @@ describe("SettingsPage navigation", () => {
     );
     await user.type(await screen.findByLabelText("Search settings"), "Trello");
     await user.click(
-      screen.getByRole("button", { name: /Dashboard sources.*Manage/ }),
+      screen.getByRole("button", { name: /Dashboard sources.+/ }),
     );
     expect(
       await screen.findByRole("heading", { name: "Dashboard sources" }),
@@ -79,6 +80,43 @@ describe("SettingsPage navigation", () => {
     expect(input).toBeVisible();
   });
 
+  it("shows each result's section and value in the words on its control", async () => {
+    const user = userEvent.setup();
+    mockLoad({
+      ...makeSettings(),
+      max_saved_runs: 0,
+      paddle_page_concurrency: 0,
+    });
+    render(
+      <SettingsPage
+        onClose={() => {}}
+        theme="light"
+        onThemeChange={() => {}}
+      />,
+    );
+    const search = await screen.findByLabelText("Search settings");
+    const result = async (text: string) => {
+      await user.clear(search);
+      await user.type(search, text);
+      return screen.getByRole("status");
+    };
+    expect(await result("reports to keep")).toHaveTextContent(
+      "1 setting found.",
+    );
+    expect(
+      screen.getByRole("button", { name: /Reports to keep/ }),
+    ).toHaveTextContent("Reports to keepReviewsNo limit");
+    await result("concurrent pages");
+    expect(
+      screen.getByRole("button", { name: /Concurrent pages/ }),
+    ).toHaveTextContent("Concurrent pagesReviewsAutomatic");
+    // The Spacing control says Comfortable; its old words still find it.
+    await result("interface density");
+    expect(screen.getByRole("button", { name: /Spacing/ })).toHaveTextContent(
+      "SpacingGeneralComfortable",
+    );
+  });
+
   it("keeps account connections in Models and how reviews run in Reviews", async () => {
     mockLoad(makeSettings());
     render(
@@ -93,7 +131,7 @@ describe("SettingsPage navigation", () => {
     expect(
       screen.getByRole("heading", { name: "Review models" }),
     ).toBeVisible();
-    expect(screen.getByLabelText("Maximum saved reports")).toBeInTheDocument();
+    expect(screen.getByLabelText("Reports to keep")).toBeInTheDocument();
     expect(
       screen.getByRole("switch", { name: "Reuse earlier PDF extractions" }),
     ).toBeInTheDocument();
@@ -113,9 +151,7 @@ describe("SettingsPage navigation", () => {
     ])
       await userEvent.click(screen.getAllByText(label)[0]);
     expect(
-      screen.getByText(
-        "Specialist reviewers use the default review model. Add a model for a second opinion from each reviewer.",
-      ),
+      screen.getByText("Add a model for a second opinion from each reviewer."),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -169,7 +205,7 @@ describe("SettingsPage navigation", () => {
       "Conversations",
       "Reviews",
       "Dashboard sources",
-      "Data & Storage",
+      "Data and storage",
       "Notifications",
       "Advanced",
       "About Pipeline",
@@ -183,7 +219,7 @@ describe("SettingsPage navigation", () => {
     expect(invoke).toHaveBeenCalledWith("get_settings");
   });
 
-  it("gives every section a description and keeps jump links on the page", async () => {
+  it("gives every section a title and keeps jump links on the page", async () => {
     mockLoad(makeSettings());
     const user = userEvent.setup();
     render(
@@ -202,7 +238,7 @@ describe("SettingsPage navigation", () => {
       screen.getByRole("heading", { level: 1, name: "Reviews" }),
     ).toBeVisible();
     for (const section of SECTION_ORDER)
-      expect(SECTION_INFO[section].description, section).toMatch(/\.$/);
+      expect(SECTION_INFO[section].title, section).toBeTruthy();
   });
 
   it("preserves pending edits while moving between providers and workflow defaults", async () => {
@@ -251,6 +287,7 @@ describe("SettingsPage navigation", () => {
     ["llm", undefined],
     ["workflow", "workflow-models"],
     ["workflow", "usage-limit-fallback"],
+    ["workflow", "review-comparison"],
   ] as const)("opens model settings from %s / %s", async (section, target) => {
     mockLoad(makeSettings());
     const view = render(
@@ -276,11 +313,9 @@ describe("SettingsPage navigation", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { name: "PDF extraction" }),
+      await screen.findByRole("heading", { name: "PDF reading" }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("radio", { name: /^Selected model\b/ }),
-    ).toBeVisible();
+    expect(screen.getByRole("radio", { name: /^Your model\b/ })).toBeVisible();
   });
 
   it("focuses and scrolls to a requested settings target", async () => {
@@ -351,11 +386,7 @@ describe("SettingsPage navigation", () => {
         .map((entry) => entry.target);
       expect(targets.includes("Reviews connection")).toBe(mode !== "api");
       for (const target of targets)
-        expect(
-          document.getElementById(target) ??
-            document.querySelector(`[aria-label="${target}"]`),
-          target,
-        ).not.toBeNull();
+        expect(findSettingsTarget(target), target).not.toBeNull();
     },
   );
 
@@ -402,8 +433,7 @@ describe("SettingsPage navigation", () => {
         for (const target of targets)
           await waitFor(() =>
             expect(
-              document.getElementById(target) ??
-                document.querySelector(`[aria-label="${target}"]`),
+              findSettingsTarget(target),
               `${section}: ${target}`,
             ).not.toBeNull(),
           );
@@ -556,11 +586,6 @@ describe("SettingsPage navigation", () => {
         "Per review. Reviews and automations share 8 in all.",
       ),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("button", {
-        name: "More information about Model calls at once",
-      }),
-    ).not.toBeInTheDocument();
   });
 
   it("offers System, Light, Dark, and Custom appearance buttons", async () => {

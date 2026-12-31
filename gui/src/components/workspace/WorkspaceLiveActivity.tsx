@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { liveActivityFor, liveStep } from "../../hooks/workspace/liveActivity";
 import type { StreamStore } from "../../hooks/workspace/streamStore";
+import WorkStatus from "../../ui/WorkStatus";
 import "./WorkspaceActivity.css";
 
 /**
@@ -31,7 +32,7 @@ export default function WorkspaceLiveActivity({
       </span>
       {(step || !streaming) && (
         <div className="workspace-live-activity" aria-hidden="true">
-          <span className="workspace-live-activity-spinner" />
+          <WorkStatus size="row" state="running" label="" />
           <span className="workspace-live-activity-label">
             {step ?? "Thinking…"}
           </span>

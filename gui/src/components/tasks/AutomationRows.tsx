@@ -1,33 +1,28 @@
 /**
  * The Automations list rows. Active groups rows by what they need from the
- * researcher: Needs you, Running, Waiting and scheduled, Ready to start, in
- * that order, each newest first. History stays newest first. Every row shows
- * its type and project, its status, and a right-aligned time. A row's second
- * line is its own reason, or when a scheduled start is still ahead, that
- * time; rows never invent a reason. A row on History has a right-click menu
- * that opens or deletes it.
+ * researcher, in the order of GROUPS, each newest first. History stays newest
+ * first. Every row shows its type and project, its status, and when it last
+ * changed. A row's second line is its own reason, or when a scheduled start is
+ * still ahead, that time; rows never invent a reason. A right-click or the menu
+ * key offers what the row's pane does in its state.
  */
+import useLoaded from "../../hooks/useLoaded";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { type KeyboardEventHandler, type MouseEventHandler } from "react";
-import Tooltip from "../../ui/Tooltip";
-import { dateTimeLabel, relativeTime } from "../../lib/time";
+import ListRow from "../../ui/ListRow";
 import { taskTime } from "../../lib/taskPresentation";
-import { workStatus } from "../../lib/workStatus";
+import { GROUP_LABELS, workStatus } from "../../lib/workStatus";
 import {
+  automationClient,
   automationTypeLabel,
   type AutomationRef,
   type AutomationSummary,
 } from "../../lib/automationClient";
-import { Status } from "./shared";
+import { conversationOf, rowControls, type RowControl } from "./rowActions";
 
-type Group = "attention" | "running" | "waiting" | "ready";
-const GROUPS: [Group, string][] = [
-  ["attention", "Needs you"],
-  ["running", "Running"],
-  ["waiting", "Waiting and scheduled"],
-  ["ready", "Ready to start"],
-];
+const GROUPS = ["attention", "running", "waiting", "ready"] as const;
+type Group = (typeof GROUPS)[number];
 const READY = new Set(["draft", "ready"]);
 
 /** The Active group of a row's state. Finished states, which belong in
@@ -53,36 +48,76 @@ function Row({
   onContextMenu?: MouseEventHandler<HTMLElement>;
   onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
-  const line =
-    run.reason || (future(run) ? `Starts ${taskTime(run.dueAt)}` : null);
   return (
-    <Tooltip label={dateTimeLabel(run.updatedAt * 1000)}>
-      <button
-        type="button"
-        aria-pressed={selected}
-        className={`task-list-row ${selected ? "is-selected" : ""}`}
-        onClick={(event) => onOpen(run, event.detail === 0)}
-        {...menu}
-      >
-        <div>
-          <strong>{run.name}</strong>
-          <small className="task-muted">
-            {automationTypeLabel(run)}
-            {run.projectName ? ` · ${run.projectName}` : ""}
-          </small>
-          {line && <span>{line}</span>}
-        </div>
-        <div className="task-list-row-end">
-          <Status state={run.state} />
-          <time
-            className="task-muted"
-            dateTime={new Date(run.updatedAt * 1000).toISOString()}
-          >
-            {relativeTime(run.updatedAt * 1000)}
-          </time>
-        </div>
-      </button>
-    </Tooltip>
+    <ListRow
+      title={run.name}
+      meta={[automationTypeLabel(run), run.projectName]
+        .filter(Boolean)
+        .join(" · ")}
+      line={
+        run.reason || (future(run) ? `Starts ${taskTime(run.dueAt)}` : null)
+      }
+      state={run.state}
+      time={run.updatedAt * 1000}
+      current={selected}
+      onClick={(event) => onOpen(run, event.detail === 0)}
+      {...menu}
+    />
+  );
+}
+
+/** What the pane of this automation offers, in the pane's words and order. */
+function RowMenuItems({
+  run,
+  history,
+  onOpen,
+  onControl,
+  onConversation,
+  onDelete,
+}: {
+  run: AutomationSummary;
+  history: boolean;
+  onOpen: () => void;
+  onControl: (run: AutomationSummary, action: RowControl) => void;
+  onConversation?: (session: string) => void;
+  onDelete: (run: AutomationSummary) => void;
+}) {
+  // A list row doesn't say which conversation it belongs to.
+  const { value: session } = useLoaded(
+    onConversation ? `${run.kind}:${run.id}` : null,
+    () => automationClient.get(run).then(conversationOf),
+  );
+  const controls = history ? [] : rowControls(run.kind, run.state);
+  const control = (action: RowControl, label: string) =>
+    controls.includes(action) && (
+      <MenuItem onSelect={() => onControl(run, action)}>{label}</MenuItem>
+    );
+  return (
+    <MenuGroups
+      groups={[
+        [<MenuItem onSelect={onOpen}>Open</MenuItem>],
+        [
+          control("pause", "Pause"),
+          control("resume", "Resume"),
+          control("stop", "Stop"),
+          onConversation && (
+            <MenuItem
+              disabled={!session}
+              onSelect={() => session && onConversation(session)}
+            >
+              Open conversation
+            </MenuItem>
+          ),
+        ],
+        [
+          history && (
+            <MenuItem danger onSelect={() => onDelete(run)}>
+              Delete…
+            </MenuItem>
+          ),
+        ],
+      ]}
+    />
   );
 }
 
@@ -91,12 +126,14 @@ export default function AutomationRows({
   history,
   selected,
   onOpen,
-  onDelete,
+  ...actions
 }: {
   runs: AutomationSummary[];
   history: boolean;
   selected: AutomationRef | null;
   onOpen: (run: AutomationSummary, keyboard: boolean) => void;
+  onControl: (run: AutomationSummary, action: RowControl) => void;
+  onConversation?: (session: string) => void;
   onDelete: (run: AutomationSummary) => void;
 }) {
   const menu = useContextMenu<AutomationSummary>();
@@ -107,59 +144,43 @@ export default function AutomationRows({
       run={run}
       selected={selected?.kind === run.kind && selected.id === run.id}
       onOpen={onOpen}
-      {...(history
-        ? {
-            onContextMenu: menu.onContextMenu(run),
-            onKeyDown: (event) => menu.onMenuKey(run, event),
-          }
-        : {})}
+      onContextMenu={menu.onContextMenu(run)}
+      onKeyDown={(event) => menu.onMenuKey(run, event)}
     />
   );
-  if (history)
-    return (
-      <>
-        {runs.map(row)}
-        <ContextMenu
-          menu={menu}
-          label={`Actions for ${target ? target.name : "automation"}`}
-        >
-          {target && (
-            <MenuGroups
-              groups={[
-                [
-                  <MenuItem onSelect={() => onOpen(target, !menu.point)}>
-                    Open
-                  </MenuItem>,
-                ],
-                [
-                  <MenuItem danger onSelect={() => onDelete(target)}>
-                    Delete…
-                  </MenuItem>,
-                ],
-              ]}
-            />
-          )}
-        </ContextMenu>
-      </>
-    );
   return (
     <>
-      {GROUPS.map(([group, label]) => {
-        const members = runs.filter((run) => activeGroup(run.state) === group);
-        return members.length ? (
-          <div
-            key={group}
-            role="group"
-            className="task-group"
-            aria-label={`${label} · ${members.length}`}
-          >
-            <h2 className="task-group-heading">
-              {label} · {members.length}
-            </h2>
-            {members.map(row)}
-          </div>
-        ) : null;
-      })}
+      {history
+        ? runs.map(row)
+        : GROUPS.map((group) => {
+            const members = runs.filter(
+              (run) => activeGroup(run.state) === group,
+            );
+            return members.length ? (
+              <div
+                key={group}
+                role="group"
+                className="ui-list-group"
+                aria-label={GROUP_LABELS[group]}
+              >
+                <h2 className="ui-list-heading">{GROUP_LABELS[group]}</h2>
+                {members.map(row)}
+              </div>
+            ) : null;
+          })}
+      <ContextMenu
+        menu={menu}
+        label={`Actions for ${target ? target.name : "automation"}`}
+      >
+        {target && (
+          <RowMenuItems
+            run={target}
+            history={history}
+            onOpen={() => onOpen(target, !menu.point)}
+            {...actions}
+          />
+        )}
+      </ContextMenu>
     </>
   );
 }

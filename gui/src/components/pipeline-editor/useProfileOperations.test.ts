@@ -91,7 +91,7 @@ it("loads the saved workflow when recovery reads fail without deleting unread re
     await waitFor(() => expect(result.current.ops.loading).toBe(false));
     expect(result.current.ops.loadError).toBeNull();
     expect(result.current.editor.config?.merge.prompt).toBe("saved");
-    expect(result.current.editor.recoveryWarning).toContain("save or export");
+    expect(result.current.editor.recoveryWarning).toContain("Save or export");
     expect(remove).not.toHaveBeenCalled();
   } finally {
     unmount();
@@ -191,7 +191,7 @@ it("gives an imported step a unique id the backend accepts", async () => {
   await waitFor(() => expect(result.current.ops.loading).toBe(false));
   await act(async () => await result.current.ops.handleImport());
   expect(mocks.confirm).toHaveBeenCalledWith(
-    expect.stringContaining("Maximum provider attempts from this step: 600"),
+    expect.stringContaining("Most model calls, with retries: 600"),
     expect.anything(),
   );
   expect(result.current.editor.config?.steps.map((item) => item.id)).toEqual([
@@ -200,7 +200,7 @@ it("gives an imported step a unique id the backend accepts", async () => {
   ]);
 });
 
-it("numbers an imported step that has an Auto Review specialist's id", async () => {
+it("numbers an imported step that has an Auto Review specialist’s id", async () => {
   localStorage.clear();
   const step = {
     id: "instrumental_variables",
@@ -316,7 +316,8 @@ describe("saving while the workflow changes", () => {
     await act(async () => await result.current.ops.handleExportProfile());
     expect(mocks.notify).toHaveBeenCalledTimes(1);
     expect(mocks.notify).toHaveBeenCalledWith(
-      "Couldn't save the workflow. invalid workflow",
+      "Couldn’t save the workflow. invalid workflow",
+      "error",
     );
     expect(mocks.invoke).not.toHaveBeenCalledWith(
       "export_profile",
@@ -440,7 +441,7 @@ describe("workflow draft recovery", () => {
     await waitFor(() => expect(result.current.ops.loading).toBe(false));
     await act(() => result.current.ops.handleSwitchProfile("B"));
     expect(mocks.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("unsaved draft"),
+      expect.stringContaining("your last edits"),
       expect.objectContaining({ confirmLabel: "Restore draft" }),
     );
     expect(result.current.editor.activeProfile).toBe("B");
@@ -470,7 +471,7 @@ describe("workflow draft recovery", () => {
 });
 
 describe("Use for a new review", () => {
-  it("makes the open workflow New review's only when asked", async () => {
+  it("makes the open workflow New review’s only when asked", async () => {
     localStorage.clear();
     const config = {
       steps: [],

@@ -107,7 +107,7 @@ export const PageBrowser = memo(function PageBrowser({
   };
 
   return (
-    <div className="flex items-center overflow-hidden rounded-md border border-line bg-surface">
+    <div className="flex items-center overflow-hidden rounded-ui-sm border border-line bg-surface">
       <Tooltip label="Previous page">
         <button
           type="button"
@@ -117,7 +117,7 @@ export const PageBrowser = memo(function PageBrowser({
           className="shrink-0 border-r border-line px-1.5 py-1.5 text-ink-muted transition-colors
                      enabled:hover:bg-sunken enabled:hover:text-ink disabled:opacity-30"
         >
-          <Icon name="chevron-left" className="h-3.5 w-3.5" />
+          <Icon size="sm" name="chevron-left" />
         </button>
       </Tooltip>
       <form
@@ -173,7 +173,7 @@ export const PageBrowser = memo(function PageBrowser({
           className="shrink-0 border-l border-line px-1.5 py-1.5 text-ink-muted transition-colors
                      enabled:hover:bg-sunken enabled:hover:text-ink disabled:opacity-30"
         >
-          <Icon name="chevron-right" className="h-3.5 w-3.5" />
+          <Icon size="sm" name="chevron-right" />
         </button>
       </Tooltip>
     </div>

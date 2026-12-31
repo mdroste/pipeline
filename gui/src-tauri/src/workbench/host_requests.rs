@@ -10,7 +10,7 @@
 //! No lock and no store worker is held while a request waits.
 
 use super::error::RequestError;
-use super::turn_loop::TurnEvents;
+use super::turn_loop::{AskingResearcher, TurnEvents};
 use crate::agent_runtime::events::{NormalizedEvent, COMMAND_APPROVAL, FILE_CHANGE_APPROVAL};
 use serde_json::{json, Value};
 use std::sync::{Mutex, MutexGuard};
@@ -156,7 +156,8 @@ impl Drop for Waiting<'_> {
     }
 }
 
-/// Shows the request and waits for its answer. One turn waits on at most `most`
+/// Shows the request and waits for its answer, however long that takes: the
+/// turn's clock stands still meanwhile. One turn waits on at most `most`
 /// requests of a kind. Dropping the future withdraws that request and no other.
 pub(crate) async fn ask(
     events: &dyn TurnEvents,
@@ -193,6 +194,7 @@ pub(crate) async fn ask(
         });
     }
     let _hold = events.hold_for_person(&thread);
+    let _asking = AskingResearcher::begin();
     let _waiting = Waiting {
         events,
         epoch: *epoch,

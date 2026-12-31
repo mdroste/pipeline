@@ -85,7 +85,7 @@ impl Storage {
         }
         if !root.is_absolute() || !root.is_dir() {
             return Err(format!(
-                "Research data folder is unavailable: {}. Reconnect it or choose a folder in Settings → Data & Storage, then restart Pipeline.",
+                "Research data folder is unavailable: {}. Reconnect it or choose a folder in Settings → Data and storage, then restart Pipeline.",
                 crate::external_path::display_path(root)
             ));
         }

@@ -1,8 +1,15 @@
 import useLoaded from "../../hooks/useLoaded";
 import { useState } from "react";
+import { plural } from "../../lib/format";
 import { taskClient } from "../../lib/taskClient";
-import { formatUsd } from "../../lib/usageEstimate";
+import { formatTokens, formatUsd } from "../../lib/usageEstimate";
 import type { Chain, Step } from "../../lib/taskTypes";
+import Fold from "../../ui/Fold";
+import { Fact, Facts } from "../../ui/Facts";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
+import TextField from "../../ui/TextField";
+import { API_ALLOWANCE, NO_LIMIT } from "./limits";
 
 export function AllowanceField({
   cents,
@@ -12,29 +19,26 @@ export function AllowanceField({
   onChange: (v: number | undefined) => void;
 }) {
   return (
-    <label className="task-field">
-      API allowance (USD)
-      <input
-        className="ui-input"
-        type="number"
-        min="0"
-        max="42949672.95"
-        step="0.01"
-        placeholder="No limit"
-        value={cents === undefined ? "" : cents / 100}
-        onChange={(e) =>
-          onChange(
-            e.target.value === ""
-              ? undefined
-              : Math.round(e.target.valueAsNumber * 100),
-          )
-        }
-      />
-      <small>
-        Includes API use for reviews and retries. When you set an allowance,
-        calls with unknown prices cannot run.
-      </small>
-    </label>
+    <TextField
+      label={API_ALLOWANCE}
+      help={
+        cents !== undefined &&
+        "Includes API use for reviews and retries. Calls with unknown prices cannot run."
+      }
+      type="number"
+      min="0"
+      max="42949672.95"
+      step="0.01"
+      placeholder={NO_LIMIT}
+      value={cents === undefined ? "" : cents / 100}
+      onChange={(e) =>
+        onChange(
+          e.target.value === ""
+            ? undefined
+            : Math.round(e.target.valueAsNumber * 100),
+        )
+      }
+    />
   );
 }
 
@@ -54,36 +58,38 @@ export function ReviewEstimate({
     <div className="space-y-1">
       {result ? (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            <dt>Per review</dt>
-            <dd>
+          <Facts>
+            <Fact label="Per review">
               {result.callsLow}–{result.callsHigh} model calls
-            </dd>
-            <dt>Subscription</dt>
-            <dd>Up to {result.subscriptionCallsHigh} calls</dd>
-            <dt>Local</dt>
-            <dd>Up to {result.localCallsHigh ?? 0} calls</dd>
+            </Fact>
+            <Fact label="Subscription">
+              Up to {plural(result.subscriptionCallsHigh, "call")}
+            </Fact>
+            <Fact label="Local">
+              Up to {plural(result.localCallsHigh ?? 0, "call")}
+            </Fact>
             {result.apiCostHigh != null && (
-              <>
-                <dt>Estimated API cost</dt>
-                <dd>
-                  {formatUsd(result.apiCostLow ?? 0)}–
-                  {formatUsd(result.apiCostHigh)}
-                </dd>
-              </>
+              <Fact label="Estimated API cost">
+                {formatUsd(result.apiCostLow ?? 0)}–
+                {formatUsd(result.apiCostHigh)}
+              </Fact>
             )}
-          </dl>
+          </Facts>
           {result.unpricedCalls > 0 && (
-            <p>{result.unpricedCalls} calls have unknown prices.</p>
+            <p>
+              {result.unpricedCalls === 1
+                ? "1 call has an unknown price."
+                : `${result.unpricedCalls} calls have unknown prices.`}
+            </p>
           )}
           <p>Manuscript length is not known yet.</p>
         </>
+      ) : error ? (
+        <Notice variant="inline" tone="error">
+          Couldn’t estimate the review. {error}
+        </Notice>
       ) : (
-        <p>
-          {error
-            ? "Review estimate unavailable: " + error
-            : "Estimating the review…"}
-        </p>
+        <Spinner inline label="Estimating the review…" />
       )}
     </div>
   );
@@ -102,24 +108,38 @@ export function RecordedUsage({
     () => taskClient.usage(id),
   );
   return (
-    <details
-      className="task-disclosure"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary>Recorded usage</summary>
+    <Fold title="Usage" onToggle={setOpen}>
       {usage ? (
-        <p>
-          {usage.pricedCalls} priced API requests · {usage.unpricedCalls}{" "}
-          unpriced · {usage.subscriptionUnits} subscription turns or Review
-          calls · {usage.localCalls} local calls. API charges at list price:{" "}
-          {formatUsd(usage.chargedMicroUsd / 1e6)}, including{" "}
-          {formatUsd(usage.heldMicroUsd / 1e6)} reserved for unconfirmed usage.
-          Reported tokens: {usage.inputTokens} in, {usage.outputTokens} out.
-        </p>
+        <Facts>
+          <Fact label="API requests">
+            {usage.pricedCalls} with a known price · {usage.unpricedCalls}{" "}
+            without
+          </Fact>
+          <Fact label="API charges at list price">
+            {formatUsd(usage.chargedMicroUsd / 1e6)}, including{" "}
+            {formatUsd(usage.heldMicroUsd / 1e6)} reserved for unconfirmed usage
+          </Fact>
+          <Fact label="Subscription">
+            {plural(
+              usage.subscriptionUnits,
+              "turn or review call",
+              "turns or review calls",
+            )}
+          </Fact>
+          <Fact label="Local">{plural(usage.localCalls, "call")}</Fact>
+          <Fact label="Reported tokens">
+            {formatTokens(usage.inputTokens)} in ·{" "}
+            {formatTokens(usage.outputTokens)} out
+          </Fact>
+        </Facts>
+      ) : error ? (
+        <Notice variant="inline" tone="error">
+          {error}
+        </Notice>
       ) : (
-        <p>{error || "Reading usage…"}</p>
+        <Spinner inline label="Reading usage…" />
       )}
-    </details>
+    </Fold>
   );
 }
 
@@ -160,6 +180,12 @@ function range(steps: Step[]): Range {
         case "chain":
           r = range(s.chain.steps);
           break;
+        // Steps that only wait count toward no limit.
+        case "delay":
+        case "until":
+        case "input":
+          r = [0, 0];
+          break;
         case "parallel":
           r = range(s.branches.flat());
           break;
@@ -171,7 +197,12 @@ function range(steps: Step[]): Range {
     [0, 0],
   );
 }
-export function ChainPreview({ chain }: { chain: Chain }) {
+/** The fewest and most actions a chain takes before retries. The span depends
+ * on its conditions and on how often its loops run. */
+export const expectedActions = (chain: Chain) => range(chain.steps);
+
+/** Each group's own limits, with its parents' where those are lower. */
+export function groupLimits(chain: Chain) {
   const rows: {
     id: string;
     label: string;
@@ -210,42 +241,21 @@ export function ChainPreview({ chain }: { chain: Chain }) {
     }
   }
   visit(chain.steps, chain.limits);
-  const [lo, hi] = range(chain.steps);
-  return (
-    <div>
-      <p>
-        {lo === hi
-          ? lo === 1
-            ? "1 action before retries."
-            : lo + " actions before retries."
-          : lo +
-            "–" +
-            hi +
-            " actions to finish, depending on conditions and iteration counts."}{" "}
-        {lo > chain.limits.maxActions
-          ? "The minimum exceeds this run’s action limit."
-          : hi > chain.limits.maxActions
-            ? "Some paths can exceed the action limit."
-            : lo === hi
-              ? null
-              : "The action limit covers this range before retries."}{" "}
-        {chain.limits.maxApiCostCents != null && (
-          <>API allowance: {formatUsd(chain.limits.maxApiCostCents / 100)}.</>
-        )}
-      </p>
-      {rows.map(({ id, label, limits, range: [min] }) => (
-        <p key={id}>
-          <strong>{label}:</strong> up to {limits.maxActions} action
-          {limits.maxActions === 1 ? "" : "s"} · {limits.deadlineHours} h from
-          group entry · {limits.actionTimeoutSecs} s per active step
-          {limits.maxApiCostCents != null
-            ? ` · ${formatUsd(limits.maxApiCostCents / 100)} API allowance`
-            : ""}
-          . Parent time and actions already used reduce what remains.{" "}
-          {min > limits.maxActions &&
-            "This group cannot finish within its action limit."}
-        </p>
-      ))}
-    </div>
-  );
+  return rows;
+}
+
+/** One warning for each action limit that can stop the automation short. */
+export function actionLimitWarnings(chain: Chain): string[] {
+  const [low, high] = expectedActions(chain);
+  const most = chain.limits.maxActions;
+  return [
+    ...(low > most
+      ? ["The automation cannot finish within its action limit."]
+      : high > most
+        ? ["Some paths can exceed the action limit."]
+        : []),
+    ...groupLimits(chain)
+      .filter(({ limits, range: [min] }) => min > limits.maxActions)
+      .map(({ label }) => `“${label}” cannot finish within its action limit.`),
+  ];
 }

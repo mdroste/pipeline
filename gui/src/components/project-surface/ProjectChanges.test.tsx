@@ -85,7 +85,7 @@ it("opens existing version-control links on Your changes", async () => {
   ).not.toBeInTheDocument();
 });
 
-it("counts the folder's changes on the tab once they are known", async () => {
+it("counts the folder’s changes on the tab once they are known", async () => {
   const { usePageSession } = await import("../version-control/pageSession");
   function Seed() {
     const [, update] = usePageSession("ws");

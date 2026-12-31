@@ -17,10 +17,10 @@ it("distinguishes unread pages from a completed search and preserves the query o
   const view = render(
     <WorkspaceConversationOutline {...props} onOlder={older} />,
   );
-  fireEvent.change(screen.getByLabelText("Search prompts and responses"), {
+  fireEvent.change(screen.getByLabelText("Search messages"), {
     target: { value: "unique" },
   });
-  expect(screen.getByText("No matches in loaded history.")).toBeInTheDocument();
+  expect(screen.getByText("No matches.")).toBeInTheDocument();
   fireEvent.click(
     screen.getByRole("button", { name: "Search older messages" }),
   );
@@ -32,11 +32,11 @@ it("distinguishes unread pages from a completed search and preserves the query o
     />,
   );
   expect(
-    screen.getByRole("button", { name: /Prompt.*unique/ }),
+    screen.getByRole("button", { name: /You.*unique/ }),
   ).toBeInTheDocument();
 });
 
-it("pages a large outline and searches response bodies beyond the visible page", async () => {
+it("pages a large outline and searches whole answers beyond the visible page", async () => {
   const user = userEvent.setup();
   const entries: ConversationEntry[] = Array.from(
     { length: 302 },
@@ -58,23 +58,21 @@ it("pages a large outline and searches response bodies beyond the visible page",
       onClose={vi.fn()}
     />,
   );
-  const nav = within(
-    screen.getByRole("navigation", { name: "Prompts and responses" }),
-  );
+  const nav = within(screen.getByRole("navigation", { name: "Messages" }));
   expect(nav.getAllByRole("button")).toHaveLength(100);
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(nav.getAllByRole("button")).toHaveLength(100);
   const messageType = () =>
     screen.getByRole("combobox", { name: "Outline message type" });
-  await chooseOption(user, messageType(), "Responses only");
-  fireEvent.change(screen.getByLabelText("Search prompts and responses"), {
+  await chooseOption(user, messageType(), "Answers");
+  fireEvent.change(screen.getByLabelText("Search messages"), {
     target: { value: "DISTINCTIVE" },
   });
-  fireEvent.click(nav.getByRole("button", { name: /302 · Response/ }));
+  fireEvent.click(nav.getByRole("button", { name: /ChatGPT.*distinctive/ }));
   expect(jump).toHaveBeenCalledWith("301");
-  await chooseOption(user, messageType(), "Prompts only");
+  await chooseOption(user, messageType(), "Yours");
   expect(screen.getByText("No matches.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-  expect(screen.getByLabelText("Search prompts and responses")).toHaveValue("");
+  expect(screen.getByLabelText("Search messages")).toHaveValue("");
   expect(nav.getAllByRole("button")).toHaveLength(100);
 });

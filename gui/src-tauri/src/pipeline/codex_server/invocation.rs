@@ -35,6 +35,10 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 pub(super) const UNKNOWN: &str = "[codex-outcome-unknown]";
+/// How a call that ran out of time ends. The call's supervisor has the same
+/// limit and says it better, with the step's name.
+pub(crate) const TIMED_OUT: &str =
+    "[codex-outcome-unknown] The ChatGPT call reached its time limit, and may have finished anyway";
 /// The server refused to continue or fork a thread, so nothing was submitted.
 const NOT_CONTINUED: &str = "[codex-not-continued]";
 
@@ -49,7 +53,7 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
     match result {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => Err(error),
-        Err(_) => Err(format!("{UNKNOWN} Workflow Codex deadline elapsed; do not retry until the recorded attempt is reconciled")),
+        Err(_) => Err(TIMED_OUT.into()),
     }
 }
 
@@ -302,7 +306,7 @@ impl Call<'_> {
             None => None,
         };
         if !c.recovery.lock().await.is_empty() {
-            return Err("[codex-outcome-unknown] Review the unresolved ChatGPT attempt in Settings → Models → OpenAI before another run".into());
+            return Err("[codex-outcome-unknown] Review the unresolved ChatGPT attempt in Settings → Models → ChatGPT before another run".into());
         }
         let model = overrides.model.filter(|s| !s.is_empty());
         let effort = overrides.effort.filter(|s| !s.is_empty());

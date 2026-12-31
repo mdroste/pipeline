@@ -144,6 +144,10 @@ pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
     // The project's own folder, never a review copy's address: a copy ends when
     // its edits are accepted, and the next turn gets another.
     let root = conversation_copy::home_root(store, session)?;
+    let root_identity = match snapshot.working_folder() {
+        Some(folder) => store.folder_identity(folder, &root)?,
+        None => super::store::root_identity(&root)?,
+    };
     Ok(TaskBinding {
         session_id: session.into(),
         workspace_id: snapshot.session.workspace_id,
@@ -157,7 +161,7 @@ pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
         connection_id: Some(super::runtime_kind::chosen_connection(
             &snapshot.session.overrides,
         )?),
-        root_identity: super::store::root_identity(&root)?,
+        root_identity,
         runtime_root: root.to_string_lossy().into_owned(),
     })
 }
@@ -170,10 +174,24 @@ pub(crate) fn same_folder(
     identity: &str,
     actual: &TaskBinding,
 ) -> WorkbenchResult<bool> {
-    Ok(
-        (actual.runtime_root == root && actual.root_identity == identity)
-            || conversation_copy::was_copy(store, &actual.session_id, root)?,
-    )
+    if actual.runtime_root == root {
+        if actual.root_identity == identity {
+            return Ok(true);
+        }
+        let path = std::path::Path::new(root);
+        let snapshot = store.session_snapshot(&actual.session_id)?;
+        let same = if path.starts_with(store.root_path()) {
+            super::store::is_copy(store.root_path(), identity, path)?
+        } else if let Some(folder) = snapshot.working_folder() {
+            store.is_folder(&folder.id, identity, path)?
+        } else {
+            false
+        };
+        if same {
+            return Ok(true);
+        }
+    }
+    conversation_copy::was_copy(store, &actual.session_id, root)
 }
 /// Whether a conversation still has the access a step was prepared with.
 /// Research context, such as notes and the current manuscript, moves with
@@ -204,7 +222,7 @@ pub fn validate_context(store: &Store, expected: &TaskBinding) -> WorkbenchResul
     let actual = binding(store, &expected.session_id)?;
     if expected.connection_id.is_none() || actual.connection_id != expected.connection_id {
         return Err(WorkbenchError::conflict(
-            "This automation's connection is missing or changed. Choose Use current conversation context before continuing.",
+            "This automation's connection is missing or changed. Choose Use the conversation as it is now before continuing.",
         ));
     }
     if !same_folder(
@@ -222,7 +240,8 @@ pub fn validate_context(store: &Store, expected: &TaskBinding) -> WorkbenchResul
 }
 /// Where a conversation holds the file at `path` now, and the path from there.
 /// `saved` is the folder and identity an automation remembers, which must still
-/// be the conversation's. The path may be a full one inside that folder.
+/// be the conversation's. The path may be a full one inside that folder. The
+/// identity returned is the one the folder has now, for reading it at once.
 pub(crate) fn working_folder(
     store: &Store,
     session: &str,
@@ -233,7 +252,7 @@ pub(crate) fn working_folder(
     let actual = binding(store, session)?;
     if !same_folder(store, saved.0, saved.1, &actual)? {
         return Err(WorkbenchError::conflict(
-            "The conversation's folder is not the one this automation was prepared for. Choose Use current conversation context, then retry.",
+            "The conversation's folder is not the one this automation was prepared for. Choose Use the conversation as it is now, then retry.",
         ));
     }
     if starting {

@@ -13,6 +13,7 @@ export default function SegmentedControl<T extends string = string>({
   options,
   onChange,
   disabled = false,
+  size = "sm",
   className = "",
 }: {
   label: string;
@@ -20,6 +21,8 @@ export default function SegmentedControl<T extends string = string>({
   options: Segment<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** "xs" only in a pane's toolbar. */
+  size?: "xs" | "sm";
   className?: string;
 }) {
   const group = useRef<HTMLDivElement>(null);
@@ -53,7 +56,7 @@ export default function SegmentedControl<T extends string = string>({
       aria-label={label}
       aria-disabled={disabled || undefined}
       onKeyDown={onKeyDown}
-      className={`ui-segmented ${className}`}
+      className={`ui-segmented ${size === "xs" ? "ui-segmented--xs" : ""} ${className}`}
     >
       {options.map((option) => {
         const checked = option.value === value;

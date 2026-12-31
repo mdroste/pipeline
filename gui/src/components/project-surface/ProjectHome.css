@@ -35,21 +35,12 @@
 .project-chat-row .project-index-name {
   justify-self: start;
 }
-.project-chat-move {
+.project-chat-menu {
   grid-area: 1 / 2 / 3 / 3;
-}
-@container (max-width: 30rem) {
-  .project-index-chats .project-chat-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .project-chat-move {
-    grid-area: auto;
-    justify-self: start;
-  }
 }
 .project-home h2 {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .project-home button:disabled {
   opacity: 0.5;
@@ -72,7 +63,7 @@
 }
 .project-index-name {
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   text-align: left;
   overflow-wrap: anywhere;
 }

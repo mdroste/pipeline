@@ -1,7 +1,10 @@
 import { useState } from "react";
+import Button from "../../ui/Button";
+import { Icon } from "../../ui/icons";
+import { plural } from "../../lib/format";
 import { router } from "../../lib/router";
 import type { FolderCommit, Project } from "./data";
-import { date, project, quiet, Row } from "./Rows";
+import { date, project, Row } from "./Rows";
 
 export function Commit({
   commit,
@@ -15,27 +18,38 @@ export function Commit({
     <div className="dash-commit">
       <Row
         title={commit.subject || commit.sha.slice(0, 8)}
-        meta={[
-          projects.map((p) => p.name).join(", "),
-          commit.author,
-          date(commit.date),
-        ].join(" · ")}
+        meta={[projects.map((p) => p.name).join(", "), commit.author]
+          .filter(Boolean)
+          .join(" · ")}
+        time={commit.date}
+        expanded={open}
+        lead={
+          <Icon
+            size="sm"
+            name={open ? "chevron-down" : "chevron-right"}
+            className="shrink-0 text-ink-muted"
+          />
+        }
         onClick={() => set(!open)}
       />
       {open && (
         <div className="dash-detail">
-          <code>{commit.sha.slice(0, 12)}</code>
+          <span>
+            {date(commit.date)} · <code>{commit.sha.slice(0, 12)}</code>
+          </span>
           {projects.map((p) => (
-            <button
+            <Button
               key={p.id}
-              className={quiet}
+              size="sm"
+              variant="quiet"
               onClick={() => project(p.id, "version-control", commit.folderId)}
             >
               Changes · {p.name}
-            </button>
+            </Button>
           ))}
           {commit.files.slice(0, 12).map((f) => (
             <button
+              type="button"
               className="dash-path"
               key={f.path}
               onClick={() =>
@@ -52,7 +66,7 @@ export function Commit({
             </button>
           ))}
           {commit.files.length > 12 && (
-            <span>{commit.files.length - 12} more files</span>
+            <span>{plural(commit.files.length - 12, "more file")}</span>
           )}
         </div>
       )}

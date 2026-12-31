@@ -69,7 +69,7 @@ function page(
   };
 }
 
-it("shows a Stata file's header and variables without reading rows", async () => {
+it("shows a Stata file’s header and variables without reading rows", async () => {
   const table = vi.fn();
   const dictionary = vi.fn(async () => survey);
   const adapter: FileAdapter = { id: "w", read: vi.fn(), table, dictionary };
@@ -107,7 +107,7 @@ it("shows a Stata file's header and variables without reading rows", async () =>
   expect(table).not.toHaveBeenCalled();
 });
 
-it("pages a Stata file's rows with value labels and missing codes", async () => {
+it("pages a Stata file’s rows with value labels and missing codes", async () => {
   const table = vi.fn(
     async (
       _path: string,
@@ -161,7 +161,7 @@ it("pages a Stata file's rows with value labels and missing codes", async () => 
   );
   expect(rows.getByText("Refused")).toHaveAttribute("data-missing", "true");
   expect(rows.getByText(".z")).toHaveAttribute("data-missing", "true");
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByText("101 rows · 3 columns")).toBeVisible();
   expect(table).toHaveBeenLastCalledWith("panel.dta", null, 100, {
     offset: 100,
@@ -177,7 +177,7 @@ it("pages a Stata file's rows with value labels and missing codes", async () => 
   ).toBeVisible();
 });
 
-it("lists a Parquet file's columns, and says how many are not listed", async () => {
+it("lists a Parquet file’s columns, and says how many are not listed", async () => {
   const adapter: FileAdapter = {
     id: "w",
     read: vi.fn(),
@@ -250,7 +250,7 @@ it("says why a data file cannot be read, above the fallback", async () => {
   );
   expect(
     await screen.findByText(
-      "Couldn't read this data file. Stata release 105 is not supported.",
+      "Couldn’t read this data file. Stata release 105 is not supported.",
     ),
   ).toBeVisible();
   expect(screen.getByText("Data file · 2.0 KB")).toBeVisible();
@@ -309,7 +309,7 @@ it("searches the dictionary beyond the preview, keeps source positions and copie
   fireEvent.click(screen.getByRole("button", { name: "Copy name w_hr" }));
   expect(copy).toHaveBeenCalledWith("w_hr", "w_hr");
   find("nonexistent");
-  expect(screen.getByText("No matching variables")).toBeVisible();
+  expect(screen.getByText("No matches.")).toBeVisible();
   expect(screen.getByText("5 value labels omitted from search.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect(screen.getAllByRole("row")).toHaveLength(4);

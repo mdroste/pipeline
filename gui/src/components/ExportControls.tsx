@@ -39,8 +39,8 @@ import {
   readNotes,
   useDecisionRevision,
 } from "./report-workspace/findingNotes";
-import { workbenchErrorMessage } from "../lib/workbenchError";
-import { fileName, formatBytes } from "../lib/format";
+import { couldnt } from "../lib/workbenchError";
+import { fileName, formatBytes, plural } from "../lib/format";
 
 interface Props {
   runId?: string | null;
@@ -162,10 +162,7 @@ export default function ExportControls({
           });
       },
       (cause: unknown) => {
-        if (live)
-          notify(
-            `Couldn't read your decisions: ${workbenchErrorMessage(cause)}`,
-          );
+        if (live) notify(couldnt("read your decisions", cause), "error");
       },
     );
     return () => {
@@ -192,7 +189,7 @@ export default function ExportControls({
         suggestedName: reportFileName(inputPath, "review", "md"),
       });
     } catch (e: unknown) {
-      notify(`Couldn't save the Markdown file: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("save the Markdown file", e), "error");
     }
   };
 
@@ -213,7 +210,7 @@ export default function ExportControls({
         suggestedName: reportFileName(inputPath, "findings", "md"),
       });
     } catch (e: unknown) {
-      notify(`Couldn't export the findings: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export the findings", e), "error");
     }
   };
 
@@ -226,7 +223,7 @@ export default function ExportControls({
         provenanceMarkdown: provenanceMarkdown ?? null,
       });
     } catch (e: unknown) {
-      notify(`Couldn't open the print view: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("open the print view", e), "error");
     }
   };
 
@@ -249,7 +246,7 @@ export default function ExportControls({
       );
       if (path) setSaved({ heading: `Saved ${fileName(path) || path}`, path });
     } catch (e: unknown) {
-      notify(`Couldn't save the PDF: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("save the PDF", e), "error");
     } finally {
       setProgress(null);
     }
@@ -279,7 +276,7 @@ export default function ExportControls({
         details: ["Existing files were not replaced."],
       });
     } catch (e: unknown) {
-      notify(`Couldn't export the report files: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export the report files", e), "error");
     } finally {
       setProgress(null);
     }
@@ -293,19 +290,19 @@ export default function ExportControls({
     setMenuOpen(false);
     if (mode === "forensic") {
       const confirmed = await confirmDialog(
-        "Export the complete review? It includes source documents, raw model responses, logs, the workflow, settings, and file list. These may contain private information.",
+        "It includes source documents, raw model responses, logs, the workflow, settings, and file list. These may contain private information.",
         {
-          title: "Export sensitive complete archive",
+          title: "Export the complete archive?",
           confirmLabel: "Export archive",
         },
       );
       if (!confirmed) return;
     } else if (mode === "custom" && customSensitive) {
       const confirmed = await confirmDialog(
-        "This custom package includes sensitive items, such as the full report with unverified findings, source material, raw responses, logs, or supporting files. Export the selected items?",
+        "It includes sensitive items, such as the full report with unverified findings, source material, raw responses, logs, or supporting files.",
         {
-          title: "Export sensitive custom package",
-          confirmLabel: "Export selected items",
+          title: "Export the custom package?",
+          confirmLabel: "Export package",
         },
       );
       if (!confirmed) return;
@@ -328,13 +325,13 @@ export default function ExportControls({
         selection: chosen,
       });
       setSaved({
-        heading: `${packageName(next.mode)} ready · ${next.fileCount} files · ${formatBytes(next.bytes)}`,
+        heading: `${packageName(next.mode)} ready · ${plural(next.fileCount, "file")} · ${formatBytes(next.bytes)}`,
         path: next.exportedPath,
         code: `SHA-256 ${next.checksum}`,
       });
       setCustomOpen(false);
     } catch (e: unknown) {
-      notify(`Couldn't export the package: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export the package", e), "error");
     } finally {
       setProgress(null);
     }
@@ -420,7 +417,6 @@ export default function ExportControls({
                 )}
                 <ExportItem
                   label="Markdown…"
-                  description="The report as plain text with Markdown formatting."
                   onSelect={() => void handleSaveMd()}
                 />
                 {!runId && report && extractedText !== undefined && (
@@ -432,7 +428,6 @@ export default function ExportControls({
                 )}
                 <ExportItem
                   label="Print…"
-                  description="Opens the report in your system's print dialog."
                   onSelect={() => void handlePrint()}
                 />
               </ExportGroup>
@@ -451,31 +446,25 @@ export default function ExportControls({
               </p>
             </>
           ) : purpose === "share" ? (
-            <>
-              <p className="mb-3 text-ui-body text-ink-muted">
-                Create a folder of verified findings and report details for
-                collaborators.
+            runId ? (
+              <ExportItem
+                label="Shareable package…"
+                description="Verified findings, limitations, and report details with private information removed. Excludes unverified findings, source documents, and raw model responses."
+                onSelect={() =>
+                  void runPackageExport("shareable", SAFE_SELECTION)
+                }
+              />
+            ) : (
+              <p className="text-ui-body text-ink-muted">
+                Shareable packages are available for saved reviews.
               </p>
-              {runId ? (
-                <ExportItem
-                  label="Shareable report…"
-                  description="Verified findings, limitations, and report details with private information removed. Excludes unverified findings, source documents, and raw model responses."
-                  onSelect={() =>
-                    void runPackageExport("shareable", SAFE_SELECTION)
-                  }
-                />
-              ) : (
-                <p className="text-ui-body text-ink-muted">
-                  Sharing a findings package is available for saved reviews.
-                </p>
-              )}
-            </>
+            )
           ) : customOpen ? (
             <>
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-ui-body font-semibold text-ink">
-                    Custom export
+                    Custom package
                   </h3>
                   <p className="mt-1 text-ui-meta text-ink-muted">
                     Choose the types of files to export. Pipeline includes a
@@ -483,10 +472,10 @@ export default function ExportControls({
                   </p>
                 </div>
                 <IconButton
-                  label="Close custom export"
+                  label="Close custom package"
                   onClick={() => setCustomOpen(false)}
                 >
-                  <Icon name="close" className="h-4 w-4" />
+                  <Icon name="close" />
                 </IconButton>
               </div>
               <div className="space-y-2 text-ui-body text-ink">
@@ -512,35 +501,28 @@ export default function ExportControls({
                 onClick={() => void runPackageExport("custom", selection)}
                 disabled={!Object.values(selection).some(Boolean)}
               >
-                Export selected items…
+                Export package…
               </Button>
             </>
-          ) : (
+          ) : runId ? (
             <>
-              <p className="mb-3 text-ui-body text-ink-muted">
-                Keep the full review, or choose which files to include.
-              </p>
-              {runId ? (
-                <>
-                  <ExportItem
-                    label="Complete review archive… · Includes private material"
-                    description="All review files, including source documents, raw responses, logs, and settings."
-                    onSelect={() =>
-                      void runPackageExport("forensic", SAFE_SELECTION)
-                    }
-                  />
-                  <ExportItem
-                    label="Custom selection…"
-                    description="Choose which kinds of files the archive holds."
-                    onSelect={() => setCustomOpen(true)}
-                  />
-                </>
-              ) : (
-                <p className="text-ui-body text-ink-muted">
-                  Archives are available for saved reviews.
-                </p>
-              )}
+              <ExportItem
+                label="Complete archive…"
+                description="All review files, including source documents, raw responses, logs, and settings. Includes private material."
+                onSelect={() =>
+                  void runPackageExport("forensic", SAFE_SELECTION)
+                }
+              />
+              <ExportItem
+                label="Custom package…"
+                description="Choose which kinds of files it holds."
+                onSelect={() => setCustomOpen(true)}
+              />
             </>
+          ) : (
+            <p className="text-ui-body text-ink-muted">
+              Archives are available for saved reviews.
+            </p>
           )}
         </ExportDialog>
       )}
@@ -548,7 +530,7 @@ export default function ExportControls({
       {/* Floats over the report so the header keeps its height. */}
       <div
         aria-live="polite"
-        className="absolute right-0 top-full z-30 mt-2 w-[28rem] max-w-[calc(100vw-2rem)]"
+        className="absolute right-0 top-full z-ui-pane-overlay mt-2 w-[28rem] max-w-[calc(100vw-2rem)]"
       >
         {progress ? (
           <ExportProgress message={progress} />

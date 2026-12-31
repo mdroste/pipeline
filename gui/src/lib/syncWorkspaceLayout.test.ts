@@ -48,7 +48,7 @@ describe("portable workspace layout", () => {
     expect(() => validateSyncLayout(layout)).not.toThrow();
   });
 
-  it("leaves local file panes alone when another computer's layout is applied", () => {
+  it("leaves local file panes alone when another computer’s layout is applied", () => {
     localStorage.setItem("pipeline.files.layout.conversation:chat:", "{}");
     localStorage.setItem("pipeline.files.layout.workspace:study:working", "{}");
     restoreSyncLayout({ "pipeline.workspace.workspaceId": "remote" });

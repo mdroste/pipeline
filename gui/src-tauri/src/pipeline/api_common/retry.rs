@@ -264,6 +264,9 @@ fn format_http_error(provider: &str, e: &reqwest::Error) -> String {
     }
 }
 
+/// How much of a provider's own message an error repeats.
+const MAX_DETAIL_CHARS: usize = 1_000;
+
 /// Providers name quota exhaustion in structured fields, not always in the
 /// message, so OpenAI's `code` and `type` and Google's `status` stay beside it.
 /// A plain request-rate `code` must not read as exhaustion.
@@ -278,7 +281,15 @@ pub(super) fn api_error_detail(body: &str) -> String {
     else {
         return body.chars().take(200).collect();
     };
-    let message = message.to_string().trim_matches('"').to_string();
+    let message = match message.as_str() {
+        Some(message) => message.trim().to_string(),
+        // A message with a structure of its own.
+        None => message.to_string(),
+    };
+    let message = match message.char_indices().nth(MAX_DETAIL_CHARS) {
+        Some((end, _)) => format!("{}…", &message[..end]),
+        None => message,
+    };
     // Anthropic puts its code in `error.details.error_code`.
     let quota_code = ["/code", "/type", "/status", "/details/error_code"]
         .iter()
@@ -448,6 +459,25 @@ mod quota_tests {
         assert_eq!(
             body_retry_delay(GEMINI_PER_MINUTE),
             Some(std::time::Duration::from_secs(33))
+        );
+    }
+
+    #[test]
+    fn a_provider_message_is_repeated_as_written_and_cut_when_long() {
+        let written = "Unknown field \"effort\".\nUse \"reasoning\"";
+        let body = serde_json::json!({"error":{"message":written}}).to_string();
+        assert_eq!(api_error_detail(&body), written);
+        let long = serde_json::json!({"error":{"message":"é".repeat(5_000)}}).to_string();
+        let detail = api_error_detail(&long);
+        assert_eq!(detail.chars().count(), MAX_DETAIL_CHARS + 1);
+        assert!(detail.ends_with("é…"));
+        // The code decides, however far into the message its words are.
+        let quota =
+            serde_json::json!({"error":{"code":"insufficient_quota","message":"é".repeat(5_000)}});
+        assert!(durable_exhaustion(&quota.to_string()));
+        assert_eq!(
+            api_error_detail(r#"{"error":{"fields":["effort"]}}"#),
+            r#"{"fields":["effort"]}"#
         );
     }
 

@@ -1,6 +1,8 @@
-//! A small record of the reviews still waiting their turn. The queue itself is
-//! in memory, so quitting or a crash would drop them without a trace; the next
-//! launch reads this record and offers to set each one up again.
+//! A small record of the reviews that no run folder holds yet: those waiting
+//! their turn and those still reading their document. The queue itself is in
+//! memory, so quitting or a crash would drop them without a trace; the next
+//! launch reads this record and offers to set each one up again. A review
+//! leaves the list once it has a folder, where Review history finds it.
 //!
 //! Every open Pipeline keeps a list of its own in `~/.pipeline/waiting-reviews/`
 //! and holds the lock beside it. The operating system lets go of the lock even
@@ -11,15 +13,18 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime};
 
 const FOLDER: &str = "waiting-reviews";
 /// The extension of a list still being written.
 const UNFINISHED: &str = "tmp";
 /// The reader and writer share this ceiling, including for older pretty-printed lists.
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// How long a list that holds nothing readable is kept.
+const KEEP_DAMAGED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,9 +47,13 @@ pub struct WaitingReview {
     /// Ties a review started from a project to that project's document.
     #[serde(default)]
     pub review_handoff_id: Option<String>,
+    /// It had started, but had no folder yet: it was still reading its
+    /// document. Lists from before started reviews were kept lack this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub started: bool,
 }
 
-/// A review that was waiting when its Pipeline closed.
+/// A review that was on the list when its Pipeline closed.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeftReview {
@@ -92,14 +101,19 @@ pub(super) fn admit(bus: crate::emit::EventBus, entries: Vec<super::Entry>) -> R
     Ok(())
 }
 
-/// Bring the list up to date after the queue changed. `waiting` is read under
-/// the record's lock, so an older view of the queue never replaces a newer one.
-pub(super) fn update(waiting: impl FnOnce() -> Vec<WaitingReview>) {
-    let mut record = lock_record();
+/// Bring the list up to date after the queue changed.
+pub(super) fn update() {
+    follow_queue(&mut lock_record());
+}
+
+/// The queue is read under the record's lock, so an older view of it never
+/// replaces a newer one. A list that could not be saved is tried again at the
+/// next change.
+fn follow_queue(record: &mut Record) {
     if record.closing {
         return;
     }
-    let waiting = waiting();
+    let waiting = super::waiting_reviews(&super::lock_queue());
     // Most queue changes are progress in a running review.
     if waiting == record.saved {
         return;
@@ -108,6 +122,21 @@ pub(super) fn update(waiting: impl FnOnce() -> Vec<WaitingReview>) {
     if let Err(error) = result {
         eprintln!("Could not record the waiting reviews: {error}");
     }
+}
+
+/// Create the folder of the run in the current scope and take its review off
+/// the list as one step. `create` also gives the scope its run ID. Once the
+/// list was handed to the next launch, a review on it gets no folder: Review
+/// history would show a review that the next launch also offers as unread.
+pub(in crate::commands) fn leaving_for_folder<T>(
+    create: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let mut record = lock_record();
+    let owned = super::owns(&super::lock_queue(), &crate::run_scope::current());
+    record.may_have_folder(owned)?;
+    let created = create()?;
+    follow_queue(&mut record);
+    Ok(created)
 }
 
 /// Pipeline is closing. Keep the list as it stands while the queue empties.
@@ -141,7 +170,7 @@ impl Record {
             if let Some((path, _)) = &self.file {
                 match fs::remove_file(path) {
                     Ok(()) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
                     Err(e) => return Err(e.to_string()),
                 }
             }
@@ -161,6 +190,13 @@ impl Record {
             self.file = Some((path, lock));
         }
         self.saved = waiting;
+        Ok(())
+    }
+
+    fn may_have_folder(&self, owned: bool) -> Result<(), String> {
+        if self.closing && owned {
+            return Err("Pipeline cancelled".into());
+        }
         Ok(())
     }
 
@@ -254,16 +290,20 @@ fn remove(path: &Path) {
     let _ = fs::remove_file(path.with_extension("lock"));
 }
 
-fn read(path: &Path) -> Result<Vec<WaitingReview>, String> {
+/// `InvalidData` when the file was read but holds no list this Pipeline knows.
+fn read(path: &Path) -> std::io::Result<Vec<WaitingReview>> {
     let mut json = String::new();
-    crate::safety::open_regular_file(path)?
+    crate::safety::open_regular_file(path)
+        .map_err(std::io::Error::other)?
         .take(MAX_BYTES + 1)
-        .read_to_string(&mut json)
-        .map_err(|e| e.to_string())?;
+        .read_to_string(&mut json)?;
     if json.len() as u64 > MAX_BYTES {
-        return Err("the list is too large".into());
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "the list is too large",
+        ));
     }
-    serde_json::from_str(&json).map_err(|e| e.to_string())
+    serde_json::from_str(&json).map_err(|e| std::io::Error::new(ErrorKind::InvalidData, e))
 }
 
 /// A closed Pipeline's list, with its lock held while it is in use here.
@@ -273,7 +313,26 @@ struct ClosedList {
     waiting: Vec<WaitingReview>,
 }
 
-/// Leave unreadable lists in place. A later launch may be able to read them.
+impl ClosedList {
+    fn forget(mut self, gone: impl Fn(&WaitingReview) -> bool) -> Result<(), String> {
+        let before = self.waiting.len();
+        self.waiting.retain(|review| !gone(review));
+        if self.waiting.is_empty() {
+            drop(self.lock);
+            remove(&self.path);
+        } else if self.waiting.len() < before {
+            write(&self.path, &self.waiting)?;
+        }
+        Ok(())
+    }
+}
+
+fn modified(path: &Path) -> std::io::Result<SystemTime> {
+    fs::metadata(path)?.modified()
+}
+
+/// Leave an unreadable list in place, since a later launch may be able to read
+/// it. One whose contents still make no sense after a month never will.
 fn closed_lists(dir: &Path) -> Vec<ClosedList> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -292,6 +351,12 @@ fn closed_lists(dir: &Path) -> Vec<ClosedList> {
                 }),
                 Err(error) => {
                     eprintln!("Could not read a list of waiting reviews: {error}");
+                    let old = modified(&path)
+                        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP_DAMAGED));
+                    if error.kind() == ErrorKind::InvalidData && old {
+                        drop(lock);
+                        remove(&path);
+                    }
                     None
                 }
             }
@@ -308,8 +373,71 @@ fn closed(path: &Path) -> Option<Option<fs::File>> {
         .open(path.with_extension("lock"))
     {
         Ok(lock) => lock.try_lock().is_ok().then_some(Some(lock)),
-        Err(error) => (error.kind() == std::io::ErrorKind::NotFound).then_some(None),
+        Err(error) => (error.kind() == ErrorKind::NotFound).then_some(None),
     }
+}
+
+/// What tells a review in Review history apart from one on a list.
+struct SavedRun {
+    input_path: String,
+    profile_name: String,
+    created: SystemTime,
+}
+
+fn saved_runs() -> Result<Vec<SavedRun>, String> {
+    let runs = crate::runs::list_runs()?.into_iter();
+    Ok(runs
+        .filter_map(|run| {
+            let created = chrono::DateTime::parse_from_rfc3339(&run.created).ok()?;
+            Some(SavedRun {
+                input_path: run.input_path,
+                profile_name: run.profile_name,
+                created: created.into(),
+            })
+        })
+        .collect())
+}
+
+/// The listed reviews that Review history has. A folder and its list are two
+/// files, so a crash between the two writes, or a list that could not be
+/// written, leaves a review in both. Its folder is then newer than the list.
+fn in_history(waiting: &[WaitingReview], listed: SystemTime, history: &[SavedRun]) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for run in history.iter().filter(|run| run.created >= listed) {
+        // One document can be on the list twice, and one folder is one review:
+        // the one that had started, or else the first in line.
+        let review = waiting
+            .iter()
+            .filter(|review| !keys.contains(&review.key))
+            .filter(|review| {
+                run.input_path == review.input_path && run.profile_name == review.profile_name
+            })
+            .min_by_key(|review| !review.started);
+        if let Some(review) = review {
+            keys.push(review.key.clone());
+        }
+    }
+    keys
+}
+
+/// Take the reviews that Review history already has off the lists.
+fn forget_saved(
+    dir: &Path,
+    history: impl FnOnce() -> Result<Vec<SavedRun>, String>,
+) -> Result<(), String> {
+    // Most launches find no list, and need not read the history for one.
+    if closed_lists(dir).is_empty() {
+        return Ok(());
+    }
+    // Read before the lists are locked again: a long history takes a while.
+    let history = history()?;
+    for list in closed_lists(dir) {
+        if let Ok(listed) = modified(&list.path) {
+            let saved = in_history(&list.waiting, listed, &history);
+            list.forget(|review| saved.contains(&review.key))?;
+        }
+    }
+    Ok(())
 }
 
 fn left(dir: &Path) -> Vec<LeftReview> {
@@ -329,26 +457,21 @@ fn left(dir: &Path) -> Vec<LeftReview> {
 }
 
 fn dismiss(dir: &Path, keys: Option<&[String]>) -> Result<(), String> {
-    for mut list in closed_lists(dir) {
-        let before = list.waiting.len();
-        list.waiting
-            .retain(|review| keys.is_some_and(|keys| !keys.contains(&review.key)));
-        if list.waiting.is_empty() {
-            drop(list.lock);
-            remove(&list.path);
-        } else if list.waiting.len() < before {
-            write(&list.path, &list.waiting)?;
-        }
+    for list in closed_lists(dir) {
+        list.forget(|review| keys.is_none_or(|keys| keys.contains(&review.key)))?;
     }
     Ok(())
 }
 
-/// Reviews that were waiting when an earlier Pipeline closed.
+/// Reviews that were waiting, or still reading, when an earlier Pipeline closed.
 #[tauri::command]
 pub async fn list_left_reviews() -> Result<Vec<LeftReview>, String> {
     tokio::task::spawn_blocking(|| {
         let dir = folder()?;
         remove_unfinished(&dir);
+        if let Err(error) = forget_saved(&dir, saved_runs) {
+            eprintln!("Could not compare the reviews left waiting with Review history: {error}");
+        }
         Ok(left(&dir))
     })
     .await
@@ -365,6 +488,7 @@ pub async fn dismiss_left_reviews(keys: Option<Vec<String>>) -> Result<(), Strin
 
 #[cfg(test)]
 mod tests {
+    use super::super::{lock_queue, tests::finished, waiting_rows, QueuedRunStatus};
     use super::*;
 
     fn review(key: &str, queued_at: u64) -> WaitingReview {
@@ -378,6 +502,7 @@ mod tests {
             queued_at,
             run_id: None,
             review_handoff_id: None,
+            started: false,
         }
     }
 
@@ -436,6 +561,138 @@ mod tests {
         assert!(record.closing);
         // The process is still ending when the restarted one looks.
         assert_eq!(keys(dir.path()), ["a"]);
+    }
+
+    #[test]
+    fn a_review_still_reading_when_pipeline_closes_is_offered_and_gets_no_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut reading = finished("reading", 1, false);
+        reading.info.status = QueuedRunStatus::Running;
+        reading.run = Some(crate::run_scope::ActiveScope::begin("reading-at-close"));
+        let mut record = Record::default();
+        record.may_have_folder(true).unwrap();
+        record
+            .save(dir.path(), waiting_rows(std::slice::from_ref(&reading)))
+            .unwrap();
+        record.keep();
+        let left = left(dir.path());
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].review.key, "reading");
+        assert!(left[0].review.started);
+        // Its text can still arrive before its worker is stopped.
+        assert!(record.may_have_folder(true).is_err());
+        record.may_have_folder(false).unwrap();
+    }
+
+    #[test]
+    fn a_started_review_leaves_the_list_as_its_folder_is_created() {
+        let key = "leaves-with-its-folder";
+        let mut entry = finished(key, 1, false);
+        entry.info.status = QueuedRunStatus::Running;
+        let run = crate::run_scope::ActiveScope::begin(key);
+        let scope = run.scope().clone();
+        entry.run = Some(run);
+        lock_queue().entries.push(entry);
+        update();
+        let listed = || lock_record().saved.iter().any(|review| review.key == key);
+        assert!(listed(), "nothing else records a review that is reading");
+
+        let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let created = crate::run_scope::enter_blocking(scope.clone(), || {
+            crate::commands::create_run_workspace(
+                &bus,
+                "0123456789abcdef",
+                Default::default(),
+                None,
+            )
+        });
+        assert!(scope.run_id().is_some());
+        assert!(!listed(), "Review history has it from here on");
+        let (writer, _) = created.unwrap();
+        let folder = writer.dir().to_path_buf();
+        drop(writer);
+        let _ = fs::remove_dir_all(folder);
+        lock_queue().entries.retain(|entry| entry.info.key != key);
+        update();
+    }
+
+    #[test]
+    fn a_review_that_history_already_has_is_not_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let of = |key: &str, started: bool| {
+            let mut review = review(key, 1);
+            review.input_path = format!("/papers/{key}.pdf");
+            review.started = started;
+            review
+        };
+        let mut record = Record::default();
+        record
+            .save(
+                dir.path(),
+                vec![of("saved", true), of("reading", true), of("waiting", false)],
+            )
+            .unwrap();
+        let listed = modified(&record.file.as_ref().unwrap().0).unwrap();
+        drop(record);
+        let run = |key: &str, created: SystemTime| SavedRun {
+            input_path: format!("/papers/{key}.pdf"),
+            profile_name: "Paper Review".into(),
+            created,
+        };
+        let second = Duration::from_secs(1);
+        let history = vec![
+            run("saved", listed + second),
+            // An earlier review of the same document says nothing about this one.
+            run("reading", listed - second),
+        ];
+        forget_saved(dir.path(), || Ok(history)).unwrap();
+        assert_eq!(keys(dir.path()), ["reading", "waiting"]);
+        // Without a list there is no reason to read the history.
+        dismiss(dir.path(), None).unwrap();
+        forget_saved(dir.path(), || panic!("the history was read")).unwrap();
+    }
+
+    #[test]
+    fn one_folder_accounts_for_one_of_two_reviews_of_a_document() {
+        let listed = SystemTime::now();
+        let run = || SavedRun {
+            input_path: String::new(),
+            profile_name: "Paper Review".into(),
+            created: listed + Duration::from_secs(1),
+        };
+        let mut started = review("started", 2);
+        started.started = true;
+        let waiting = [review("first", 1), started, review("last", 3)];
+        assert_eq!(in_history(&waiting, listed, &[run()]), ["started"]);
+        assert_eq!(
+            in_history(&waiting, listed, &[run(), run()]),
+            ["started", "first"]
+        );
+        let four = [run(), run(), run(), run()];
+        assert_eq!(in_history(&waiting, listed, &four).len(), 3);
+    }
+
+    #[test]
+    fn a_damaged_list_is_cleared_after_a_month() {
+        let dir = tempfile::tempdir().unwrap();
+        let damaged = dir.path().join("damaged.json");
+        fs::write(&damaged, "[{\"key\":").unwrap();
+        assert!(keys(dir.path()).is_empty());
+        assert!(damaged.exists());
+        let age = |by: Duration| {
+            fs::File::options()
+                .write(true)
+                .open(&damaged)
+                .unwrap()
+                .set_modified(SystemTime::now() - by)
+                .unwrap();
+        };
+        age(KEEP_DAMAGED - Duration::from_secs(60));
+        assert!(keys(dir.path()).is_empty());
+        assert!(damaged.exists());
+        age(KEEP_DAMAGED + Duration::from_secs(60));
+        assert!(keys(dir.path()).is_empty());
+        assert!(!damaged.exists());
     }
 
     #[test]
@@ -546,10 +803,12 @@ mod tests {
     }
 
     #[test]
-    fn a_list_from_before_project_links_still_reads() {
+    fn a_list_from_before_project_links_and_started_reviews_still_reads() {
         let dir = tempfile::tempdir().unwrap();
         let json = r#"[{"key":"old","title":"old.pdf","inputPath":"","queuedAt":1}]"#;
         fs::write(dir.path().join("list.json"), json).unwrap();
-        assert_eq!(left(dir.path())[0].review.review_handoff_id, None);
+        let left = left(dir.path());
+        assert_eq!(left[0].review.review_handoff_id, None);
+        assert!(!left[0].review.started);
     }
 }

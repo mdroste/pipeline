@@ -9,10 +9,13 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConnectionSettings } from "./Sources";
+import DialogService from "../DialogService";
+import { standInForDialogs } from "../../test/dialogElement";
 import { useFeeds } from "./feeds";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+standInForDialogs();
 afterEach(cleanup);
 
 function DashboardConsumer() {
@@ -45,7 +48,7 @@ it("restores metadata without fetching in Settings, handles save failure and ign
     const { change } = args;
     if (change.action === "list") return [source];
     if (change.action === "remove") return [];
-    if (fail) throw "Could not save connections on this computer.";
+    if (fail) throw "Couldn’t save connections on this computer.";
     return [{ ...source, ...change }];
   });
   const settings = render(<ConnectionSettings />);
@@ -65,7 +68,7 @@ it("restores metadata without fetching in Settings, handles save failure and ign
   );
   await user.click(screen.getByRole("option", { name: "Prices" }));
   await click("Save changes");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save");
   expect(screen.getByText("Seminar paper")).toBeVisible();
   fail = false;
   await click("Save changes");
@@ -85,10 +88,14 @@ it("restores metadata without fetching in Settings, handles save failure and ign
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("dashboard_feed", { id: "saved" }),
   );
-  render(<ConnectionSettings />);
+  render(
+    <DialogService>
+      <ConnectionSettings />
+    </DialogService>,
+  );
   await click("Manage");
   await click("Disconnect");
-  await click("Confirm disconnect");
+  await click("Disconnect source");
   await act(async () =>
     resolve(
       JSON.stringify([

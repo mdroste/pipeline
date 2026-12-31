@@ -91,7 +91,7 @@ export default function useFileChanges({
               update(path, (old) => ({
                 ...old,
                 status:
-                  "This file is temporarily unavailable. Make cloud files available offline; your open text is preserved.",
+                  "This file is temporarily unavailable. Make cloud files available offline. Your open text is preserved.",
               }));
               continue;
             }
@@ -161,7 +161,7 @@ export default function useFileChanges({
               update(path, (old) => ({
                 ...old,
                 status:
-                  "This file could not be read consistently. Your open text is preserved; Pipeline will retry.",
+                  "This file could not be read consistently. Your open text is preserved. Pipeline will retry.",
               }));
           }
         }

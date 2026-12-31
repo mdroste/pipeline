@@ -14,17 +14,19 @@ import {
 } from "react";
 import useContainerWidth from "../../hooks/useContainerWidth";
 import { useFindBar } from "../../hooks/useFindBar";
-import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
+import { plural } from "../../lib/format";
 import type { PangramReport, PangramSegment } from "../../lib/pangramReport";
 import { percent } from "../../lib/pangramReport";
-import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
+import Notice from "../../ui/Notice";
 import Popover from "../../ui/Popover";
+import Tag from "../../ui/Tag";
 import { Icon } from "../../ui/icons";
-import ResizeHandle from "../ResizeHandle";
+import ContentsPane from "./ContentsPane";
 import type { OpenPassage } from "./EditsReader";
 import FindBar from "./FindBar";
 import {
+  lineHeight,
   ReaderSettingsContext,
   useReaderSettingsState,
 } from "./ReaderSettings";
@@ -46,7 +48,7 @@ function facts(segment: PangramSegment) {
   return [
     segment.confidence &&
       `${segment.confidence[0].toUpperCase()}${segment.confidence.slice(1)} confidence`,
-    `${segment.words.toLocaleString()} ${segment.words === 1 ? "word" : "words"}`,
+    plural(segment.words, "word"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -62,18 +64,11 @@ export default function PangramReader({
   const instance = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const contentRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const contentsToggle = useRef<HTMLButtonElement>(null);
   const [readerRef, readerWidth] = useContainerWidth<HTMLDivElement>();
   const localSettings = useReaderSettingsState(true);
   const settings = useContext(ReaderSettingsContext) ?? localSettings;
   const [contentsOpen, setContentsOpen] = useState(true);
   const [compactOpen, setCompactOpen] = useState(false);
-  const [contentsWidth, setContentsWidth] = usePersistentPanelWidth(
-    "pipeline.ui.reportContentsWidth",
-    240,
-    184,
-    360,
-  );
   const [shown, setShown] = useState({ generated: true, assisted: true });
   const [active, setActive] = useState(0);
   // The passage the arrows are at, and whether its details are open.
@@ -137,7 +132,6 @@ export default function PangramReader({
   }, [open, position]);
 
   const compact = readerWidth !== null && readerWidth < 760;
-  const outline = compact ? compactOpen : contentsOpen;
   const many = sections.length > 1;
   const goTo = (index: number) => {
     setActive(index);
@@ -148,15 +142,14 @@ export default function PangramReader({
   };
 
   const share = (label: Marked, value: number) => (
-    <button
-      type="button"
-      className="pangram-key"
-      aria-pressed={shown[label]}
+    <Tag
+      className="pangram-key gap-2"
+      pressed={shown[label]}
       onClick={() => setShown({ ...shown, [label]: !shown[label] })}
     >
       <span aria-hidden="true" className={`pangram-swatch is-${label}`} />
       {NAMES[label]} <span className="pangram-share">{percent(value)}</span>
-    </button>
+    </Tag>
   );
   const labeled = segments.some(marked);
 
@@ -166,52 +159,23 @@ export default function PangramReader({
       className={`report-reader review-reader relative flex h-full min-h-0 min-w-0 ${compact ? "reader-compact flex-col" : ""}`}
     >
       <FindBar find={find} />
-      {compact && many && (
-        <button
-          ref={contentsToggle}
-          type="button"
-          aria-expanded={compactOpen}
-          onClick={() => setCompactOpen(!compactOpen)}
-          className="reader-contents-toggle"
+      {many && (
+        <ContentsPane
+          compact={compact}
+          open={compact ? compactOpen : contentsOpen}
+          setOpen={compact ? setCompactOpen : setContentsOpen}
         >
-          Contents <span aria-hidden="true">{compactOpen ? "−" : "+"}</span>
-        </button>
-      )}
-      {!compact && many && !contentsOpen && (
-        <IconButton
-          size="sm"
-          label="Show contents"
-          className="absolute left-2 top-2 z-10"
-          onClick={() => setContentsOpen(true)}
-        >
-          <Icon name="chevron-right" className="h-3.5 w-3.5" />
-        </IconButton>
-      )}
-      {many && outline && (
-        <nav
-          aria-label="Table of contents"
-          className={`toc-nav relative ${compact ? "toc-compact" : ""}`}
-          style={{ width: compact ? "100%" : contentsWidth }}
-        >
-          <table className="pangram-contents">
+          <table className="ui-table ui-table--rows pangram-contents">
             <thead>
               <tr>
-                <th scope="col">
-                  <span className="flex items-center gap-1">
-                    Contents
-                    {!compact && (
-                      <IconButton
-                        size="sm"
-                        label="Hide contents"
-                        onClick={() => setContentsOpen(false)}
-                      >
-                        <Icon name="chevron-left" className="h-3.5 w-3.5" />
-                      </IconButton>
-                    )}
-                  </span>
-                </th>
+                <th scope="col">Section</th>
                 {(["generated", "assisted"] as const).map((label) => (
-                  <th key={label} scope="col" title={NAMES[label]}>
+                  <th
+                    key={label}
+                    scope="col"
+                    className="num"
+                    title={NAMES[label]}
+                  >
                     <span
                       aria-hidden="true"
                       className={`pangram-swatch is-${label}`}
@@ -225,7 +189,7 @@ export default function PangramReader({
               {sections.map((section, index) => (
                 <tr
                   key={index}
-                  data-current={index === active || undefined}
+                  data-selected={index === active || undefined}
                   onClick={() => goTo(index)}
                 >
                   <th scope="row">
@@ -240,29 +204,21 @@ export default function PangramReader({
                       {section.name || "Opening"}
                     </button>
                   </th>
-                  <td>{percent(section.generated)}</td>
-                  <td>{percent(section.assisted)}</td>
+                  <td className="num">{percent(section.generated)}</td>
+                  <td className="num">{percent(section.assisted)}</td>
                 </tr>
               ))}
               {(report.unchecked ?? []).map((name) => (
                 <tr key={name} className="is-unchecked">
                   <th scope="row">{name}</th>
-                  <td colSpan={2}>Not checked</td>
+                  <td className="num" colSpan={2}>
+                    Not checked
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!compact && (
-            <ResizeHandle
-              currentWidth={contentsWidth}
-              defaultWidth={240}
-              label="Resize contents"
-              min={184}
-              max={360}
-              onResize={setContentsWidth}
-            />
-          )}
-        </nav>
+        </ContentsPane>
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="pangram-bar">
@@ -283,19 +239,19 @@ export default function PangramReader({
           )}
           {labeled && paragraphs.length > 0 && (
             <span className="pangram-steps">
-              <Button
+              <IconButton
                 size="sm"
-                aria-label="Previous passage"
+                label="Previous passage"
                 disabled={!passages.length}
                 onClick={() => step(-1)}
               >
-                <Icon name="chevron-left" size="sm" />
-              </Button>
+                <Icon name="chevron-left" />
+              </IconButton>
               <span role="status">
                 {!passages.length
                   ? "No passages"
                   : position < 0
-                    ? `${passages.length} ${passages.length === 1 ? "passage" : "passages"}`
+                    ? plural(passages.length, "passage")
                     : `${position + 1} of ${passages.length}`}
                 {segment && marked(segment) && (
                   <span className="sr-only">
@@ -304,14 +260,14 @@ export default function PangramReader({
                   </span>
                 )}
               </span>
-              <Button
+              <IconButton
                 size="sm"
-                aria-label="Next passage"
+                label="Next passage"
                 disabled={!passages.length}
                 onClick={() => step(1)}
               >
-                <Icon name="chevron-right" size="sm" />
-              </Button>
+                <Icon name="chevron-right" />
+              </IconButton>
             </span>
           )}
         </div>
@@ -341,7 +297,7 @@ export default function PangramReader({
                 "--edit-passage-font": settings.serifReading
                   ? '"Source Serif 4", Georgia, serif'
                   : "var(--ui-font-sans)",
-                lineHeight: settings.relaxedLeading ? 1.75 : 1.55,
+                lineHeight: lineHeight(settings),
                 maxWidth: settings.wideReading
                   ? "calc(84ch + 6rem)"
                   : "calc(68ch + 6rem)",
@@ -349,16 +305,16 @@ export default function PangramReader({
             }
           >
             {report.placement === "returned" && (
-              <p className="pangram-note">
+              <Notice className="pangram-note">
                 Pangram’s copy of the text reads differently from this paper, so
                 this shows Pangram’s copy.
-              </p>
+              </Notice>
             )}
             {!paragraphs.length && (
-              <p className="pangram-note">
+              <Notice className="pangram-note">
                 Pangram gave these shares, but Pipeline couldn’t place its
                 labels in the text.
-              </p>
+              </Notice>
             )}
             <ShadedPaper
               paragraphs={paragraphs}

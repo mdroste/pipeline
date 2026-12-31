@@ -11,7 +11,11 @@ import {
 import type { ModelCatalog, ModelSelection } from "../../lib/reviewModelTypes";
 import type { Settings } from "../../lib/settingsTypes";
 import type { StepConfig } from "../../lib/workflowTypes";
+import Fold from "../../ui/Fold";
+import SectionHeading from "../../ui/SectionHeading";
 import Select from "../../ui/Select";
+import { effortLabel } from "../../lib/thinkingLevels";
+import ThinkingSelect from "../ThinkingSelect";
 import {
   decodeModelSelection,
   defaultParallelAgents,
@@ -32,13 +36,16 @@ function ModelOverrides({
   catalogs: Record<string, ModelCatalog>;
   onChange: (patch: Partial<StepConfig>) => void;
 }) {
-  const hasOverride = !!(
-    step.model ||
-    step.effort ||
-    Object.keys(step.model_overrides ?? {}).length ||
-    Object.keys(step.effort_overrides ?? {}).length
+  // Clearing the last override must not close the fold under the pointer.
+  const [startsOpen] = useState(
+    () =>
+      !!(
+        step.model ||
+        step.effort ||
+        Object.keys(step.model_overrides ?? {}).length ||
+        Object.keys(step.effort_overrides ?? {}).length
+      ),
   );
-  const [open, setOpen] = useState(hasOverride);
   // A step without its own agents runs on the Settings default for its phase.
   const defaultAgents = !settings
     ? ["claude"]
@@ -100,19 +107,20 @@ function ModelOverrides({
     compact = false,
   ): string => {
     if (!settings) return "Not set";
-    const capitalized = (value: string) =>
-      value.charAt(0).toUpperCase() + value.slice(1);
-    if (step.effort)
+    // As `effort_for` in pipeline_config/step.rs reads them: an effort for
+    // the provider as a whole comes before the step's single one.
+    const own = step.effort_overrides?.[provider]?.trim() || step.effort;
+    if (own)
       return compact
-        ? `${capitalized(step.effort)} (step)`
-        : `This step: ${capitalized(step.effort)}`;
+        ? `${effortLabel(own)} (step)`
+        : `This step: ${effortLabel(own)}`;
     const staged = usesStage
       ? stageEfforts?.[key] || stageEfforts?.[provider]
       : undefined;
     if (staged)
       return compact
-        ? `${capitalized(staged)} (settings)`
-        : `Settings → ${stage}: ${capitalized(staged)}`;
+        ? `${effortLabel(staged)} (settings)`
+        : `Settings → ${stage}: ${effortLabel(staged)}`;
     return (compact ? unsetEffortOption : unsetEffortLabel)(
       settings,
       provider,
@@ -159,158 +167,136 @@ function ModelOverrides({
   };
 
   return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="text-ui-label text-ink-muted hover:text-ink flex items-center gap-1"
-      >
-        <span>{open ? "▾" : "▸"}</span>
-        <span>Model overrides</span>
-        {hasOverride && !open && (
-          <span className="text-ui-meta text-ink-muted font-mono ml-1">
-            {[
-              step.model,
-              step.effort,
-              ...Object.entries(step.model_overrides ?? {}).map(
-                ([key, selection]) =>
-                  `${key}=${selection.mode === "automatic" ? "auto" : selection.mode === "role" ? selection.role : selection.model}`,
-              ),
-            ]
-              .filter(Boolean)
-              .join(" / ")}
-          </span>
-        )}
-      </button>
-      {open && (
-        <div className="mt-2 space-y-2 pl-3 border-l-2 border-line">
-          <p className="text-ui-meta text-ink-muted leading-relaxed">
-            Keep what this step inherits, or choose a model role or a model by
-            name.
-          </p>
-          {providers.map((provider) => {
-            const key = `${provider}:${transportFor(provider)}`;
-            const catalog = catalogs[provider];
-            const selection = step.model_overrides?.[key];
-            const effectiveSelection =
-              selection ??
-              step.model_overrides?.[provider] ??
-              (step.model
-                ? { mode: "pinned" as const, model: step.model }
-                : usesStage
-                  ? (stageModels?.[key] ?? stageModels?.[provider])
-                  : undefined);
-            const value =
-              selection?.mode === "automatic"
-                ? "inherit"
-                : encodeModelSelection(selection);
-            const known =
-              value === "inherit" ||
-              catalog?.roles.some((role) => value === `role:${role.id}`) ||
-              catalog?.models.some((model) => value === `pinned:${model.id}`);
-            const efforts = effortOptions(
-              catalog,
-              effectiveSelection,
-              provider === "claude"
-                ? ["low", "medium", "high", "max"]
-                : provider === "codex"
-                  ? ["low", "medium", "high"]
-                  : provider === "antigravity" &&
-                      transportFor(provider) === "cli"
-                    ? ["low", "medium", "high"]
-                    : [],
-            );
-            return (
-              <div key={key} className="space-y-1.5">
-                <div className="ui-section-label">
-                  {reviewConnectionLabel(provider, transportFor(provider))}
-                </div>
-                <Select
-                  size="sm"
-                  label={`${provider} ${transportFor(provider)} model override`}
-                  className="w-full"
-                  value={value}
-                  onChange={(next) => updateModel(key, next)}
-                  options={[
-                    {
-                      value: "inherit",
-                      label: inheritedModel(
-                        provider,
-                        key,
-                        selection?.mode === "automatic",
-                      ),
-                      description: modelSummary(
-                        provider,
-                        selection?.mode === "automatic"
-                          ? selection
-                          : (step.model_overrides?.[provider] ??
-                              (step.model
-                                ? { mode: "pinned", model: step.model }
-                                : usesStage
-                                  ? (stageModels?.[key] ??
-                                    stageModels?.[provider])
-                                  : undefined)),
-                      ),
-                    },
-                    ...(catalog?.roles ?? []).map((role) => ({
-                      value: `role:${role.id}`,
-                      label: `${role.label} — ${role.model}`,
-                      group: "Stable roles",
-                    })),
-                    ...(catalog?.models ?? []).map((model) => ({
-                      value: `pinned:${model.id}`,
-                      label: model.display_name || model.id,
-                      disabled: model.deprecated,
-                      group: "Pin exact model",
-                    })),
-                    ...(known
-                      ? []
-                      : [
-                          {
-                            value,
-                            label: "Saved selection (not currently listed)",
-                          },
-                        ]),
-                  ]}
-                />
-                {!!efforts.length && (
-                  <Select
-                    size="sm"
-                    label={`${provider} ${transportFor(provider)} effort override`}
-                    className="w-full"
-                    value={step.effort_overrides?.[key] ?? ""}
-                    onChange={(next) => updateEffort(key, next)}
-                    options={[
+    <Fold
+      title="Model overrides"
+      detail={
+        [
+          step.model,
+          step.effort,
+          ...Object.entries(step.model_overrides ?? {}).map(
+            ([key, selection]) =>
+              `${key}=${selection.mode === "automatic" ? "auto" : selection.mode === "role" ? selection.role : selection.model}`,
+          ),
+          ...Object.entries(step.effort_overrides ?? {}).map(
+            ([key, effort]) => `${key}=${effort}`,
+          ),
+        ]
+          .filter(Boolean)
+          .join(" / ") || undefined
+      }
+      open={startsOpen}
+    >
+      {providers.map((provider) => {
+        const key = `${provider}:${transportFor(provider)}`;
+        const catalog = catalogs[provider];
+        const selection = step.model_overrides?.[key];
+        const effectiveSelection =
+          selection ??
+          step.model_overrides?.[provider] ??
+          (step.model
+            ? { mode: "pinned" as const, model: step.model }
+            : usesStage
+              ? (stageModels?.[key] ?? stageModels?.[provider])
+              : undefined);
+        const value =
+          selection?.mode === "automatic"
+            ? "inherit"
+            : encodeModelSelection(selection);
+        const known =
+          value === "inherit" ||
+          catalog?.roles.some((role) => value === `role:${role.id}`) ||
+          catalog?.models.some((model) => value === `pinned:${model.id}`);
+        const efforts = effortOptions(
+          catalog,
+          effectiveSelection,
+          provider === "claude"
+            ? ["low", "medium", "high", "max"]
+            : provider === "codex"
+              ? ["low", "medium", "high"]
+              : provider === "antigravity" && transportFor(provider) === "cli"
+                ? ["low", "medium", "high"]
+                : [],
+        );
+        return (
+          <div key={key} className="space-y-1.5">
+            <SectionHeading level={4} look="label">
+              {reviewConnectionLabel(provider, transportFor(provider))}
+            </SectionHeading>
+            <Select
+              size="sm"
+              label={`${provider} ${transportFor(provider)} model override`}
+              className="w-full"
+              value={value}
+              onChange={(next) => updateModel(key, next)}
+              options={[
+                {
+                  value: "inherit",
+                  label: inheritedModel(
+                    provider,
+                    key,
+                    selection?.mode === "automatic",
+                  ),
+                  description: modelSummary(
+                    provider,
+                    selection?.mode === "automatic"
+                      ? selection
+                      : (step.model_overrides?.[provider] ??
+                          (step.model
+                            ? { mode: "pinned", model: step.model }
+                            : usesStage
+                              ? (stageModels?.[key] ?? stageModels?.[provider])
+                              : undefined)),
+                  ),
+                },
+                ...(catalog?.roles ?? []).map((role) => ({
+                  value: `role:${role.id}`,
+                  label: `${role.label} (${role.model})`,
+                  group: "Stable roles",
+                })),
+                ...(catalog?.models ?? []).map((model) => ({
+                  value: `pinned:${model.id}`,
+                  label: model.display_name || model.id,
+                  disabled: model.deprecated,
+                  group: "Pin exact model",
+                })),
+                ...(known
+                  ? []
+                  : [
                       {
-                        value: "",
-                        label: inheritedEffort(
-                          provider,
-                          key,
-                          effectiveSelection,
-                          true,
-                        ),
-                        description: inheritedEffort(
-                          provider,
-                          key,
-                          effectiveSelection,
-                        ),
+                        value,
+                        label: "Saved selection (not currently listed)",
                       },
-                      ...efforts.map((effort) => ({
-                        value: effort,
-                        label: effort.charAt(0).toUpperCase() + effort.slice(1),
-                      })),
-                    ]}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+                    ]),
+              ]}
+            />
+            {!!efforts.length && (
+              <ThinkingSelect
+                size="sm"
+                label={`${provider} ${transportFor(provider)} thinking`}
+                className="w-full"
+                value={step.effort_overrides?.[key] ?? ""}
+                levels={efforts}
+                unset={{
+                  label: inheritedEffort(
+                    provider,
+                    key,
+                    effectiveSelection,
+                    true,
+                  ),
+                  description: inheritedEffort(
+                    provider,
+                    key,
+                    effectiveSelection,
+                  ),
+                }}
+                onChange={(next) => updateEffort(key, next)}
+              />
+            )}
+          </div>
+        );
+      })}
+    </Fold>
   );
 }
-
-// --- Calibrate a synthesis step from rejected issues (Release 1.4) ---
 
 export default memo(ModelOverrides);

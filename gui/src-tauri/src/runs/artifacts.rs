@@ -330,7 +330,11 @@ pub fn read_artifact_with(
     rel_path: &str,
     inline: bool,
 ) -> Result<ArtifactContent, String> {
-    read_located_artifact(rel_path, locate_artifact(run_id, rel_path)?, inline)
+    super::stored::read_found(
+        locate_artifact(run_id, rel_path)?,
+        || locate_artifact(run_id, rel_path).ok(),
+        |stored| read_located_artifact(rel_path, stored.clone(), inline),
+    )
 }
 
 fn read_located_artifact(

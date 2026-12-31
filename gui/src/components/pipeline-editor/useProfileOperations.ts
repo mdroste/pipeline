@@ -15,7 +15,8 @@ import {
 } from "../../lib/workflowDraftRecovery";
 
 import { confirmDialog, notify } from "../DialogService";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { confirmDiscard } from "../confirmDiscard";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import { router } from "../../lib/router";
 import { clearRequestedDesign, requestedDesign } from "./designRequest";
 import type { PromptDialogRequest } from "./PromptDialog";
@@ -23,9 +24,18 @@ import { copyName, profileNameProblem } from "../../lib/profileNames";
 
 import { reservedStepIds, uniqueStepId } from "./editorState";
 import { stepSelection } from "../../lib/workflowOverview";
+import { plural } from "../../lib/format";
+import { PROVIDER_LABELS, type Provider } from "../../lib/providers";
 import { normalizeConfig } from "./normalizeConfig";
 
 import type { WorkflowEditor } from "./useWorkflowEditor";
+
+/** The providers an imported file names, for its confirmation. */
+const providerList = (providers: string[] | undefined) =>
+  providers
+    ?.map((provider) => PROVIDER_LABELS[provider as Provider] ?? provider)
+    .join(", ") || "the defaults in Settings";
+
 export function useProfileOperations(
   editor: WorkflowEditor,
   _settings: Settings | null,
@@ -105,9 +115,9 @@ export function useProfileOperations(
       if (
         JSON.stringify(candidate) !== JSON.stringify(saved) &&
         (await confirmDialog(
-          "Pipeline found an unsaved draft for this workflow. Restore it?",
+          "Pipeline kept your last edits to this workflow. They haven’t been saved.",
           {
-            title: "Recover workflow draft",
+            title: "Restore your unsaved draft?",
             confirmLabel: "Restore draft",
           },
         ))
@@ -209,7 +219,10 @@ export function useProfileOperations(
         configRef.current === config
       )
         return true;
-      notify("The workflow changed while loading. Your edits are still open.");
+      notify(
+        "The workflow changed while loading. Your edits are still open.",
+        "info",
+      );
       return false;
     };
     const newConfig = await workflowProfileClient.profileConfig({ id });
@@ -245,9 +258,7 @@ export function useProfileOperations(
       onProfileChange?.(config);
       await router.navigate({ page: "main" });
     } catch (e) {
-      notify(
-        `Couldn't use this workflow for a new review. ${workbenchErrorMessage(e)}`,
-      );
+      notify(couldnt("use this workflow for a new review", e), "error");
     } finally {
       setUsingForReview(false);
     }
@@ -257,25 +268,14 @@ export function useProfileOperations(
 
   const handleSwitchProfile = async (id: string) => {
     if (id === activeProfileRef.current) return;
-    if (
-      dirty &&
-      !(await confirmDialog(
-        "You have unsaved changes. Open the other workflow and discard them?",
-        {
-          title: "Discard unsaved changes?",
-          confirmLabel: "Discard changes",
-          destructive: true,
-        },
-      ))
-    )
-      return;
+    if (dirty && !(await confirmDiscard("this workflow"))) return;
     const request = beginProfileMutation();
     if (request === null) return;
     try {
       await switchProfileForMutation(id, request);
     } catch (e) {
       if (profileMutationIsCurrent(request)) {
-        notify(`Couldn't open the workflow. ${workbenchErrorMessage(e)}`);
+        notify(couldnt("open the workflow", e), "error");
       }
     } finally {
       finishProfileMutation(request);
@@ -291,17 +291,7 @@ export function useProfileOperations(
       confirmLabel: "Create",
       validate: (name) => profileNameProblem(name, profiles),
       onSubmit: async (name) => {
-        if (
-          dirty &&
-          !(await confirmDialog(
-            "Create this workflow and discard the current unsaved changes?",
-            {
-              title: "Discard unsaved changes?",
-              confirmLabel: "Discard and create",
-              destructive: true,
-            },
-          ))
-        ) {
+        if (dirty && !(await confirmDiscard("the open workflow"))) {
           return;
         }
         const request = beginProfileMutation();
@@ -315,7 +305,7 @@ export function useProfileOperations(
           await switchProfileForMutation(summary.id, request);
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
-            notify(`Couldn't create the workflow. ${workbenchErrorMessage(e)}`);
+            notify(couldnt("create the workflow", e), "error");
           }
         } finally {
           finishProfileMutation(request);
@@ -339,11 +329,11 @@ export function useProfileOperations(
           : "Duplicate workflow",
       description: builtin
         ? carriesEdits
-          ? `${sourceName} is built in, so it stays as shipped. Your changes are saved in a new workflow you can edit, rename, or delete.`
-          : `Make your own version of ${sourceName}. The copy starts the same and is yours to change; ${sourceName} stays as shipped.`
+          ? `Your changes go into the copy. ${sourceName} stays as shipped.`
+          : `${sourceName} stays as shipped.`
         : carriesEdits
           ? `The copy includes your unsaved changes. ${sourceName} keeps its last saved version.`
-          : `The copy opens here, ready to edit.`,
+          : undefined,
       defaultValue: copyName(source, profiles),
       confirmLabel: carriesEdits ? "Save copy" : "Duplicate",
       validate: (name) => profileNameProblem(name, profiles),
@@ -374,16 +364,10 @@ export function useProfileOperations(
             if (!profileMutationIsCurrent(request)) return;
           }
           await refreshProfiles(request);
-          if (!(await switchProfileForMutation(summary.id, request))) return;
-          notify(
-            builtin
-              ? `Saved as “${name}”. ${sourceName} is unchanged.`
-              : `Duplicated as “${name}”.`,
-            "success",
-          );
+          await switchProfileForMutation(summary.id, request);
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
-            notify(`Couldn’t save the copy. ${workbenchErrorMessage(e)}`);
+            notify(couldnt("save the copy", e), "error");
           }
         } finally {
           finishProfileMutation(request);
@@ -423,7 +407,7 @@ export function useProfileOperations(
           await refreshProfiles(request);
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
-            notify(`Couldn't rename the workflow. ${workbenchErrorMessage(e)}`);
+            notify(couldnt("rename the workflow", e), "error");
           }
         } finally {
           finishProfileMutation(request);
@@ -441,7 +425,7 @@ export function useProfileOperations(
     const current = profiles.find((candidate) => candidate.id === profile);
     if (
       !(await confirmDialog(
-        `“${current?.name ?? profile}” and its settings are deleted. This can't be undone.`,
+        `“${current?.name ?? profile}” and its settings are deleted. This can’t be undone.`,
         {
           title: `Permanently delete “${current?.name ?? profile}”?`,
           confirmLabel: "Delete permanently",
@@ -461,7 +445,7 @@ export function useProfileOperations(
       await switchProfileForMutation(DEFAULT_PROFILE_ID, request);
     } catch (e) {
       if (profileMutationIsCurrent(request)) {
-        notify(`Couldn't delete the workflow. ${workbenchErrorMessage(e)}`);
+        notify(couldnt("delete the workflow", e), "error");
       }
     } finally {
       finishProfileMutation(request);
@@ -500,7 +484,7 @@ export function useProfileOperations(
         onProfileChange?.(configToSave);
       return isCurrentVersion ? "saved" : "changed";
     } catch (e) {
-      notify(`Couldn't save the workflow. ${workbenchErrorMessage(e)}`);
+      notify(couldnt("save the workflow", e), "error");
       return "failed";
     } finally {
       setSaving(false);
@@ -519,7 +503,7 @@ export function useProfileOperations(
     if (!dirty) return true;
     if (activeIsBuiltin()) {
       return confirmDialog(
-        `This built-in workflow can't be changed, so ${what} is exported as shipped, without your unsaved changes. Save them as a new workflow first to export them. Export anyway?`,
+        `This built-in workflow can’t be changed, so ${what} is exported as shipped, without your unsaved changes. Save them as a new workflow first to export them.`,
         {
           title: "Export without your changes?",
           confirmLabel: "Export as shipped",
@@ -528,7 +512,7 @@ export function useProfileOperations(
     }
     if (
       !(await confirmDialog(
-        `Exporting ${what} requires saving this workflow's unsaved edits first. Save and continue?`,
+        `Your unsaved changes to this workflow are saved before ${what} is exported.`,
         { title: "Save before exporting?", confirmLabel: "Save and export" },
       ))
     ) {
@@ -538,7 +522,7 @@ export function useProfileOperations(
     // A failed save has already said why; only explain the other cancel.
     if (result === "changed") {
       notify(
-        "Export cancelled because the workflow changed while it was being saved.",
+        "Nothing was exported because the workflow changed while it was being saved.",
         "info",
       );
     }
@@ -559,7 +543,7 @@ export function useProfileOperations(
         suggestedName,
       });
     } catch (e) {
-      notify(`Couldn't export. ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export", e), "error");
     }
   };
 
@@ -572,7 +556,7 @@ export function useProfileOperations(
         suggestedName,
       });
     } catch (e) {
-      notify(`Couldn't export. ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export", e), "error");
     }
   };
 
@@ -583,7 +567,7 @@ export function useProfileOperations(
         suggestedName: "pipeline-settings-backup.json",
       });
     } catch (e) {
-      notify(`Couldn't export. ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export", e), "error");
     }
   };
 
@@ -610,15 +594,17 @@ export function useProfileOperations(
             context: imported.context ?? { include: [] },
           };
           const fanOut = step.for_each
-            ? `; fan-out up to ${step.for_each.max} items`
+            ? ` · repeats up to ${step.for_each.max} times`
             : "";
           if (
             !(await confirmDialog(
-              `Import step “${step.label}”?\n\n` +
-                `Tools: ${step.tools?.join(", ") || "none"}\n` +
-                `Agents: ${step.agents?.join(", ") || "review default"}${fanOut}\n` +
-                `Maximum provider attempts from this step: ${attempts}`,
-              { title: "Import step?", confirmLabel: "Import step" },
+              `Tools: ${step.tools?.join(", ") || "none"}\n` +
+                `Models: ${providerList(step.agents)}${fanOut}\n` +
+                `Most model calls, with retries: ${attempts}`,
+              {
+                title: `Import step “${step.label}”?`,
+                confirmLabel: "Import step",
+              },
             ))
           )
             return;
@@ -645,12 +631,15 @@ export function useProfileOperations(
           ];
           if (
             !(await confirmDialog(
-              `Import workflow “${envelope.name}”? It opens here; New review keeps its current workflow until you choose this one.\n\n` +
-                `${enabled.length} enabled steps. Estimated maximum provider attempts including retries and merges: ${attempts}.\n` +
+              "New review keeps its current workflow until you choose this one. Check the imported prompts before you use it.\n\n" +
+                `${enabled.length} enabled steps\n` +
                 `Tools: ${tools.join(", ") || "none"}\n` +
-                `Agents: ${agents.join(", ") || "review default"}\n\n` +
-                "Check the imported prompts in the designer before you start the review.",
-              { title: "Import workflow?", confirmLabel: "Import" },
+                `Models: ${providerList(agents)}\n` +
+                `Most model calls, with retries: ${attempts}`,
+              {
+                title: `Import workflow “${envelope.name}”?`,
+                confirmLabel: "Import workflow",
+              },
             ))
           )
             return;
@@ -664,8 +653,7 @@ export function useProfileOperations(
         case "bundle": {
           if (
             !(await confirmDialog(
-              `Import ${envelope.profiles.length} workflows plus provider/settings configuration?\n\n` +
-                "Existing workflows with the same ID will be overwritten. API-key fields and the workflow New review uses may change. Check it before running a review.",
+              `The file holds ${plural(envelope.profiles.length, "workflow")} and your settings. Existing workflows with the same ID are overwritten. API keys and the workflow New review uses may change.`,
               {
                 title: "Import workflows and settings?",
                 confirmLabel: "Import and overwrite",
@@ -699,7 +687,7 @@ export function useProfileOperations(
         }
       }
     } catch (e) {
-      notify(`Couldn't import. ${workbenchErrorMessage(e)}`);
+      notify(couldnt("import", e), "error");
     }
   };
 

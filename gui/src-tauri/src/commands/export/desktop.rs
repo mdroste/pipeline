@@ -53,6 +53,8 @@ pub(crate) fn cleanup_print_export() {
     }
 }
 
+/// Earlier releases left printed reports in the system temporary folder.
+/// Today's are in `private_temp`, which clears them itself.
 pub(crate) fn cleanup_stale_print_exports() {
     let cutoff = std::time::SystemTime::now()
         .checked_sub(std::time::Duration::from_secs(24 * 60 * 60))
@@ -98,10 +100,12 @@ fn open_print_report(markdown: &str, provenance_markdown: Option<&str>) -> Resul
     // Clean up previous export file
     cleanup_print_export();
 
+    let folder = crate::private_temp::kept()
+        .map_err(|e| format!("Failed to prepare a folder for the report: {e}"))?;
     let mut tmp = tempfile::Builder::new()
         .prefix("pipeline_report_")
         .suffix(".html")
-        .tempfile()
+        .tempfile_in(folder)
         .map_err(|e| format!("Failed to create temp file: {e}"))?;
     tmp.write_all(html_doc.as_bytes())
         .map_err(|e| format!("Failed to write HTML: {e}"))?;

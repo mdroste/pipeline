@@ -44,6 +44,9 @@ export interface UsageTable {
   groups: UsageGroup[];
   /** Run-wide totals: the run's own time and the saved usage totals. */
   total: UsageCounts;
+  /** The rows add up to more than the run used, as when a resumed review
+   * keeps steps from an earlier one with what they used there. */
+  rowsExceedTotal: boolean;
   /** Summed time of the rows that called a model. */
   modelSeconds: number;
   showCacheWrite: boolean;
@@ -188,6 +191,11 @@ export function buildUsageTable(
       peak: peak || undefined,
       output: totals.output_tokens,
     },
+    rowsExceedTotal: (["input_tokens", "output_tokens"] as const).some(
+      (kind) =>
+        provenance.step_usage.reduce((sum, row) => sum + row[kind], 0) >
+        totals[kind],
+    ),
     modelSeconds: sum((row) => (row.model ? row.seconds : 0)),
     showCacheWrite,
   };

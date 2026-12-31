@@ -1,6 +1,9 @@
 import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Fold from "../ui/Fold";
 import IconButton from "../ui/IconButton";
 import Spinner from "../ui/Spinner";
+import Tag from "../ui/Tag";
 import { Icon } from "../ui/icons";
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,9 +13,11 @@ import useSearchSources from "../hooks/useSearchSources";
 import useResearchSearch from "../hooks/useResearchSearch";
 import useFullTextSearch from "../hooks/useFullTextSearch";
 import useMessageSearch from "../hooks/useMessageSearch";
+import { plural } from "../lib/format";
 import { searchExcerpt, type ResearchSearchEntry } from "../lib/researchSearch";
 import { indexEntry, rankGroups } from "../lib/searchRanking";
 import {
+  destinationKeywords,
   openDestinations,
   workspaceDestinations,
   workspaceSections,
@@ -133,10 +138,10 @@ export default function AppSearch({
     ...fullText.notices,
     ...taskNotices,
     ...(messages.failed
-      ? ["Couldn't search conversation messages. Retry to search them."]
+      ? ["Couldn’t search conversation messages. Retry to search them."]
       : []),
   ];
-  const contentCount = `${fullText.documents} ${fullText.documents === 1 ? "document" : "documents"} and ${fullText.files} ${fullText.files === 1 ? "file" : "files"}`;
+  const contentCount = `${plural(fullText.documents, "document")} and ${plural(fullText.files, "file")}`;
   const hasQuery = Boolean(query.trim());
   // Documents, notes, files and findings, apart from the rest: there can be
   // tens of thousands, and only new content rebuilds them.
@@ -167,6 +172,7 @@ export default function AppSearch({
         return {
           id: `view:${viewProject}:${id}`,
           label: destination.label,
+          text: destinationKeywords[id],
           group: "Project views",
           projectId: viewProject,
           current: workspace?.projectId === viewProject,
@@ -405,6 +411,22 @@ export default function AppSearch({
     onClose();
     entry.run();
   };
+  const retrySearch = (
+    <Button
+      variant="link"
+      size="sm"
+      onClick={() => {
+        retry();
+        chats.refresh();
+        research.retry();
+        fullText.retry();
+        messages.retry();
+        settingsSearch.retry();
+      }}
+    >
+      Retry search
+    </Button>
+  );
   const coverage = (
     <>
       <p>
@@ -429,9 +451,12 @@ export default function AppSearch({
         !messages.failed &&
         !messages.loading && (
           <p role="status">
-            {`Messages searched: ${messages.more ? "newest " : ""}${messages.conversations} ${messages.conversations === 1 ? "conversation" : "conversations"}.`}
+            {`Messages searched: ${messages.more ? "newest " : ""}${plural(messages.conversations, "conversation")}.`}
           </p>
         )}
+      {research.more && (
+        <p role="status">{`Findings searched: newest ${research.limit} reviews.`}</p>
+      )}
     </>
   );
   return createPortal(
@@ -492,32 +517,45 @@ export default function AppSearch({
               }
             }}
           />
+          <IconButton
+            label="Search details"
+            size="sm"
+            aria-expanded={detailsOpen}
+            aria-controls={`${title}-details`}
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            <Icon name="help" />
+          </IconButton>
           <IconButton label="Close search" size="sm" onClick={onClose}>
             <Icon name="close" />
           </IconButton>
         </div>
+        <div
+          id={`${title}-details`}
+          className="search-details"
+          hidden={!detailsOpen}
+        >
+          {coverage}
+        </div>
         <div className="search-chips" role="group" aria-label="Result types">
           {SEARCH_CHIPS.map((option) => (
-            <button
+            <Tag
               key={option.id}
-              type="button"
-              className="search-chip"
-              aria-pressed={chip === option.id}
+              pressed={chip === option.id}
               onClick={() => narrow(() => setChip(option.id))}
             >
               {option.label}
-            </button>
+            </Tag>
           ))}
           {workspace?.projectId && (
-            <button
-              type="button"
-              className="search-chip search-chip--scope"
-              aria-pressed={thisProject}
+            <Tag
+              className="ml-auto"
+              pressed={thisProject}
               aria-label={`This project · ${workspace.projectName ?? "open project"}`}
               onClick={() => narrow(() => setThisProject((value) => !value))}
             >
               This project
-            </button>
+            </Tag>
           )}
         </div>
         {fullText.enabled && query.trim() && !fullText.valid && (
@@ -542,45 +580,27 @@ export default function AppSearch({
         )}
         {failures.length > 0 && (
           <div role="status" className="search-status">
-            Couldn't load {failures.join(", ")}. Results may be incomplete.{" "}
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => {
-                retry();
-                chats.refresh();
-                research.retry();
-                fullText.retry();
-                settingsSearch.retry();
-              }}
-            >
-              Retry search
-            </Button>
+            Couldn’t load {failures.join(", ")}. Results may be incomplete.{" "}
+            {retrySearch}
           </div>
         )}
         {notices.length > 0 && (
-          <details className="search-coverage">
-            <summary>
-              Some sources are unavailable or incomplete ({notices.length})
-            </summary>
+          <Fold
+            variant="quiet"
+            className="search-coverage"
+            title={
+              <span className="text-warning">
+                Some sources are unavailable or incomplete ({notices.length})
+              </span>
+            }
+          >
             <ul>
               {notices.map((notice, i) => (
                 <li key={i}>{notice}</li>
               ))}
             </ul>
-            <Button
-              variant="quiet"
-              size="sm"
-              onClick={() => {
-                research.retry();
-                fullText.retry();
-                messages.retry();
-                retry();
-              }}
-            >
-              Retry content sources
-            </Button>
-          </details>
+            {!failures.length && retrySearch}
+          </Fold>
         )}
         <div
           id={`${title}-results`}
@@ -631,35 +651,38 @@ export default function AppSearch({
           })}
           {!matches.length && !loading && (
             <div className="search-empty">
-              {failures.length ||
-              notices.length ||
-              moreTasks ||
-              research.more ||
-              messages.more ||
-              chats.more ? (
-                <p>
-                  No matches in the results loaded so far. Some sources could
-                  not be searched.
-                </p>
-              ) : chip === "settings" && !hasQuery ? (
-                <p>Type a setting's name or what it changes.</p>
-              ) : (
-                <p>No matches.</p>
-              )}
-              {narrowed && (hasQuery || chip !== "settings") && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  onClick={() =>
-                    narrow(() => {
-                      setChip("all");
-                      setThisProject(false);
-                    })
-                  }
-                >
-                  Clear filters
-                </Button>
-              )}
+              <EmptyState
+                compact
+                title={
+                  failures.length ||
+                  notices.length ||
+                  moreTasks ||
+                  research.more ||
+                  messages.more ||
+                  chats.more
+                    ? "No matches in the results loaded so far. Some sources could not be searched."
+                    : chip === "settings" && !hasQuery
+                      ? "Type a setting’s name or what it changes."
+                      : "No matches."
+                }
+                action={
+                  narrowed &&
+                  (hasQuery || chip !== "settings") && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() =>
+                        narrow(() => {
+                          setChip("all");
+                          setThisProject(false);
+                        })
+                      }
+                    >
+                      Clear filters
+                    </Button>
+                  )
+                }
+              />
             </div>
           )}
         </div>
@@ -671,7 +694,7 @@ export default function AppSearch({
               disabled={states.Automations === "loading"}
               onClick={loadMoreTasks}
             >
-              Search older automations
+              Show more automations
             </Button>
           )}
           {fullText.more && (
@@ -681,12 +704,12 @@ export default function AppSearch({
               disabled={fullText.loading}
               onClick={fullText.loadMore}
             >
-              Load more matching passages
+              Show more passages
             </Button>
           )}
           {research.more && (
             <Button variant="quiet" size="sm" onClick={research.loadMore}>
-              Search older findings (newest {research.limit} reviews searched)
+              Show more findings
             </Button>
           )}
           {chats.more && (
@@ -696,12 +719,12 @@ export default function AppSearch({
               disabled={chats.loading}
               onClick={chats.loadMore}
             >
-              Load more conversations
+              Show more conversations
             </Button>
           )}
           {chats.moreError && (
             <p role="alert" className="basis-full text-ui-label">
-              Couldn't load more conversations. {chats.moreError}
+              Couldn’t load more conversations. {chats.moreError}
             </p>
           )}
           {messages.more && (
@@ -711,7 +734,7 @@ export default function AppSearch({
               disabled={messages.loading}
               onClick={messages.loadMore}
             >
-              Search older messages
+              Show more messages
             </Button>
           )}
           {groups
@@ -731,25 +754,6 @@ export default function AppSearch({
               </Button>
             ))}
         </div>
-        <div
-          id={`${title}-details`}
-          className="search-details"
-          hidden={!detailsOpen}
-        >
-          {coverage}
-        </div>
-        <footer>
-          <span>↑ ↓ to browse · Enter to open · Esc to close</span>
-          <IconButton
-            label="Search details"
-            size="sm"
-            aria-expanded={detailsOpen}
-            aria-controls={`${title}-details`}
-            onClick={() => setDetailsOpen((open) => !open)}
-          >
-            <Icon name="help" />
-          </IconButton>
-        </footer>
       </div>
     </div>,
     document.body,

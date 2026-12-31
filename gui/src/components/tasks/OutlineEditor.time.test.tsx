@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import OutlineEditor from "./OutlineEditor";
 import { template } from "../../lib/taskTemplates";
 
-it("displays the deadline using its own offset instead of today's DST offset", () => {
+it("displays the deadline using its own offset instead of today’s DST offset", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-07-21T12:00:00Z"));
   const offset = vi

@@ -54,20 +54,7 @@ const quality = (steps: {
 
 const summary = () => screen.getByLabelText("Report details");
 
-it("shows skipped steps on their own when no step ran", () => {
-  render(
-    <ProvenancePanel
-      provenance={provenance}
-      quality={quality({ skipped: ["a", "b", "c"] })}
-      status="completed"
-    />,
-  );
-  expect(summary()).toHaveTextContent("3steps skipped");
-  expect(summary()).not.toHaveTextContent("0 of 0");
-  expect(summary()).not.toHaveTextContent("steps completed");
-});
-
-it("counts completed steps against those that ran, with skipped ones apart", () => {
+it("counts completed, failed and skipped steps apart", () => {
   render(
     <ProvenancePanel
       provenance={provenance}
@@ -79,5 +66,96 @@ it("counts completed steps against those that ran, with skipped ones apart", () 
       status="completed"
     />,
   );
-  expect(summary()).toHaveTextContent("2 of 3steps completed · 1 skipped");
+  expect(summary()).toHaveTextContent(
+    "Steps2 completed · 1 failed · 1 skipped",
+  );
+});
+
+it("keeps the time and tokens used, and leaves out what was not reported", () => {
+  const { unmount } = render(
+    <ProvenancePanel provenance={provenance} status="completed" />,
+  );
+  expect(screen.queryByText("Duration")).toBeNull();
+  expect(screen.queryByText("Tokens")).toBeNull();
+  unmount();
+  render(
+    <ProvenancePanel
+      provenance={{
+        ...provenance,
+        duration_secs: 90,
+        totals: { ...provenance.totals, input_tokens: 1200, output_tokens: 30 },
+      }}
+      status="completed"
+    />,
+  );
+  expect(screen.getByText("Duration")).toBeVisible();
+  expect(summary()).toHaveTextContent("Tokens1.2k input · 30 output");
+});
+
+it("says who chose a model that was not reported", () => {
+  const used = (model: string) => ({
+    provider: "Claude",
+    model,
+    transports: ["CLI"],
+    efforts: [],
+    input_tokens: 1,
+    output_tokens: 1,
+    cached_input_tokens: 0,
+    cache_write_input_tokens: 0,
+  });
+  render(
+    <ProvenancePanel
+      provenance={{
+        ...provenance,
+        usage: [
+          used("claude-opus-5-6"),
+          used("Claude Code’s choice (not recorded)"),
+        ],
+      }}
+      status="completed"
+    />,
+  );
+  expect(
+    screen.getByText(
+      "Some steps ran on a model Claude Code chose and did not report.",
+    ),
+  ).toBeVisible();
+});
+
+it("explains a total that is smaller than the steps, and one that is larger", () => {
+  const show = (inputTokens: number) =>
+    render(
+      <ProvenancePanel
+        provenance={{
+          ...provenance,
+          step_usage: [
+            {
+              step_id: "claims",
+              step_label: "Claims",
+              provider: "ChatGPT",
+              model: "gpt-6.3-astra",
+              transports: ["CLI"],
+              efforts: [],
+              input_tokens: 5_000,
+              output_tokens: 0,
+              cached_input_tokens: 0,
+              cache_write_input_tokens: 0,
+            },
+          ],
+          totals: { ...provenance.totals, input_tokens: inputTokens },
+          usage_matches_total: false,
+        }}
+        quality={quality({ completed: ["claims"] })}
+        status="completed"
+      />,
+    );
+  show(2_000);
+  expect(
+    screen.getByText(/Steps reused from an earlier review show what they used/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Totals may include setup/)).toBeNull();
+  cleanup();
+  show(9_000);
+  expect(screen.getByText(/Totals may include setup/)).toBeInTheDocument();
+  expect(screen.queryByText(/Steps reused from/)).toBeNull();
 });

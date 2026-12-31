@@ -71,6 +71,12 @@ export const remoteSummary = (remote: RepositoryRemote) =>
     ? `${remote.owner ? `${remote.owner}/` : ""}${remote.repo} on ${remoteLabel(remote)}`
     : `Remote ${remote.name}`;
 
+/** A remote's full address without its protocol, or Git's name for it when the
+ * address shows no host. */
+export const remoteAddress = (remote: RepositoryRemote) =>
+  [remote.host, remote.owner, remote.repo].filter(Boolean).join("/") ||
+  remote.name;
+
 const pathSegments = (value: string) =>
   value.split("/").map(encodeURIComponent).join("/");
 

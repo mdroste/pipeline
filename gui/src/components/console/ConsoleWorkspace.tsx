@@ -1,5 +1,5 @@
 import ViewMenu from "../ViewMenu";
-import { MenuItem, MenuLabel } from "../../ui/Menu";
+import { MenuItem, MenuLabel, MenuSeparator } from "../../ui/Menu";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import {
@@ -20,7 +20,7 @@ import "./console.css";
 
 export type ConsolePosition = "left" | "right" | "bottom";
 const KEY = "pipeline.review.console.position";
-const positions: ConsolePosition[] = ["left", "bottom", "right"];
+const positions: ConsolePosition[] = ["left", "right", "bottom"];
 const Context = createContext<{
   position: ConsolePosition;
   preferred: ConsolePosition;
@@ -135,37 +135,56 @@ export default function ConsoleWorkspace({
   );
 }
 
-export function ConsoleDockControls() {
+const POSITION_SCOPE = "Review output · all reviews";
+
+/** The grip and the View menu in the activity log's header. Its children are
+ * menu items for the log itself, shown above where the log sits; without a
+ * page to dock in, they are all the menu has. */
+export function ConsoleDockControls({ children }: { children?: ReactNode }) {
   const dock = useConsoleDock();
-  if (!dock) return null;
+  if (!dock && !children) return null;
   return (
     <>
-      <IconButton
-        label="Drag the activity log to dock it"
-        tooltip="Drag to an edge, or use View to choose where the activity log sits."
-        size="sm"
-        className="console-drag-handle"
-        onPointerDown={dock.drag}
+      {dock && (
+        <IconButton
+          label="Drag the activity log to dock it"
+          tooltip="Drag to an edge, or use View to choose where the activity log sits."
+          size="sm"
+          className="console-drag-handle"
+          onPointerDown={dock.drag}
+        >
+          <Icon name="grip" />
+        </IconButton>
+      )}
+      <ViewMenu
+        scope={children ? "Activity log" : POSITION_SCOPE}
+        onReset={dock?.reset}
       >
-        <Icon name="grip" />
-      </IconButton>
-      <ViewMenu scope="Review output · all reviews" onReset={dock.reset}>
-        <div role="group" aria-label="Activity log position">
-          {positions.map((position) => (
-            <MenuItem
-              key={position}
-              checked={dock.preferred === position}
-              onSelect={() => dock.setPosition(position)}
-            >
-              {position === "bottom"
-                ? "Bottom"
-                : position === "left"
-                  ? "Left"
-                  : "Right"}
-            </MenuItem>
-          ))}
-        </div>
-        {dock.compact && dock.preferred !== "bottom" && (
+        {children}
+        {children && dock && (
+          <>
+            <MenuSeparator />
+            <MenuLabel>{POSITION_SCOPE}</MenuLabel>
+          </>
+        )}
+        {dock && (
+          <div role="group" aria-label="Activity log position">
+            {positions.map((position) => (
+              <MenuItem
+                key={position}
+                checked={dock.preferred === position}
+                onSelect={() => dock.setPosition(position)}
+              >
+                {position === "bottom"
+                  ? "Bottom"
+                  : position === "left"
+                    ? "Left"
+                    : "Right"}
+              </MenuItem>
+            ))}
+          </div>
+        )}
+        {dock?.compact && dock.preferred !== "bottom" && (
           <MenuLabel>Below to fit this window</MenuLabel>
         )}
       </ViewMenu>

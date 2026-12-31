@@ -16,7 +16,7 @@ const MAX_READ_FILES: usize = 1_000;
 pub(crate) fn latex_files(document: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let document = document.canonicalize().map_err(|e| e.to_string())?;
     let folder = latex::parent_or_current_dir(&document).to_path_buf();
-    let private = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let private = crate::private_temp::dir("pipeline_latex_files_").map_err(|e| e.to_string())?;
     latex::stage_selected_source(&document, "document", private.path())?;
     let staged = private.path().join("source");
     let mut files = Vec::new();

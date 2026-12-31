@@ -66,7 +66,13 @@ pub fn digest(store: &Store, days: u32) -> WorkbenchResult<Value> {
     let mut rows = Vec::new();
     for (ws, name) in &projects {
         let (notes, note_list) = listed(&connection,
-            "SELECT body FROM research_notes WHERE workspace_id=?1 AND state='accepted' AND julianday(updated_at)>=julianday(?2) ORDER BY updated_at DESC",
+            // A note is also updated when it is edited or pinned. The log tells an
+            // acceptance from those; a note without one counts by its date.
+            "SELECT body FROM research_notes n WHERE workspace_id=?1 AND state='accepted' AND julianday(updated_at)>=julianday(?2)
+             AND (julianday(created_at)>=julianday(?2) OR coalesce((
+                SELECT max(json_extract(details_json,'$.state') IS 'accepted' AND json_extract(details_json,'$.previous.state') IS NOT 'accepted')
+                FROM change_log WHERE workspace_id=?1 AND entity_type='research_note' AND action='updated' AND entity_id=n.id AND julianday(created_at)>=julianday(?2)
+             ), 1)) ORDER BY updated_at DESC",
             ws, &since)?;
         let (done, done_list) = listed(&connection,
             "SELECT json_extract(body_json,'$.objective') FROM project_records WHERE workspace_id=?1 AND kind='task' AND json_type(body_json,'$.origin') IS NULL AND json_extract(body_json,'$.status')='completed' AND julianday(updated_at)>=julianday(?2) ORDER BY updated_at DESC",
@@ -170,5 +176,58 @@ mod tests {
         assert_eq!(value["projects"].as_array().unwrap().len(), 1);
         assert_eq!(value["projects"][0]["codeRuns"], 1);
         assert!(digest(&store, 0).is_err());
+    }
+
+    #[test]
+    fn a_note_accepted_earlier_is_not_counted_again_when_it_is_edited_or_pinned() {
+        use crate::workbench::research::{create_note, update_note};
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(temp.path()).unwrap();
+        let ws = store
+            .create_legacy_workspace(CreateWorkspaceRequest {
+                name: "Paper".into(),
+                root: None,
+                operation_id: "paper".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let note = |body: &str, state: &str| {
+            let request = json!({"workspaceId":ws,"paperId":null,"kind":"decision","body":body,"state":state,"origin":"user","pinned":false,"operationId":format!("make-{body}")});
+            let id = create_note(&store, serde_json::from_value(request).unwrap(), false)
+                .unwrap()
+                .id;
+            store
+                .connection()
+                .unwrap()
+                .execute(
+                    "UPDATE research_notes SET created_at='2020-01-01T00:00:00Z' WHERE id=?1",
+                    [&id],
+                )
+                .unwrap();
+            id
+        };
+        let change = |id: &str, revision: i64, change: Value| {
+            let mut request = json!({"noteId":id,"expectedRevision":revision,"operationId":format!("{id}-{revision}")});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            update_note(&store, serde_json::from_value(request).unwrap()).unwrap();
+        };
+        let pinned = note("Pinned", "accepted");
+        change(&pinned, 1, json!({"pinned":true}));
+        let edited = note("Edited", "accepted");
+        change(
+            &edited,
+            1,
+            json!({"body":"Edited again","state":"accepted"}),
+        );
+        let accepted = note("Accepted", "proposed");
+        change(&accepted, 1, json!({"state":"accepted"}));
+        change(&accepted, 2, json!({"pinned":true}));
+        let value = digest(&store, 7).unwrap();
+        assert_eq!(value["projects"][0]["notesAccepted"], 1);
+        assert_eq!(value["projects"][0]["notes"], json!(["Accepted"]));
     }
 }

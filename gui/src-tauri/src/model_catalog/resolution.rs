@@ -362,7 +362,7 @@ pub async fn resolve(
             let remedy = if provider == "antigravity" {
                 "Add the key in Settings → Models."
             } else {
-                "Add the key in Settings → Models or switch to Subscription mode."
+                "Add the key in Settings → Models or choose the plan connection there."
             };
             return Err(format!(
                 "{provider} API mode is selected, but its API key is missing. {remedy}"

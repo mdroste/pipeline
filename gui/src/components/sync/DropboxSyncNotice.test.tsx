@@ -52,9 +52,9 @@ it("stays quiet while a large first sync is only catching up", () => {
   expect(screen.queryByText(/needs attention/)).toBeNull();
 });
 
-it("asks for attention when a record couldn't sync", () => {
+it("asks for attention when a record couldn’t sync", () => {
   mocks.state.status = status({
-    pending: ["Figure was not synced: its saved file can't be read"],
+    pending: ["Figure was not synced: its saved file can’t be read"],
   });
   render(<DropboxSyncNotice />);
   expect(screen.getByRole("status")).toHaveTextContent(

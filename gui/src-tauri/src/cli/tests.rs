@@ -131,6 +131,46 @@ fn values_may_start_with_a_dash_or_follow_an_equals_sign() {
 }
 
 #[test]
+fn a_value_that_starts_like_an_option_with_an_equals_sign_stays_whole() {
+    let note = "--robust=yes: check the robustness table";
+    for command in ["run", "check", "batch"] {
+        for form in [
+            vec!["--author-note", note],
+            vec![concat!(
+                "--author-note=",
+                "--robust=yes: check the robustness table"
+            )],
+        ] {
+            let mut args = vec![command, "-i", "papers"];
+            args.extend(form);
+            args.push("--var=audience=editor");
+            let (author_note, variables) = match parse_cli(&strings(&args)).unwrap() {
+                ParseAction::Execute(Command::Run(args)) => (args.author_note, args.variables),
+                ParseAction::Execute(Command::Batch(args)) => (args.author_note, args.variables),
+                ParseAction::Execute(Command::Check(args)) => (args.author_note, args.variables),
+                _ => panic!("expected {command}"),
+            };
+            assert_eq!(author_note.as_deref(), Some(note));
+            assert_eq!(variables["audience"], "editor");
+        }
+        // An option is still a missing value, and so is an empty one.
+        for (missing, error) in [
+            (
+                ["--author-note", "--var=a=b"],
+                "--author-note requires a value",
+            ),
+            (
+                ["--author-note=", "--var=a=b"],
+                "--author-note requires a non-empty value",
+            ),
+        ] {
+            let args = strings(&[command, "-i", "papers", missing[0], missing[1]]);
+            assert_eq!(parse_cli(&args).unwrap_err(), error);
+        }
+    }
+}
+
+#[test]
 fn run_parser_allows_no_input_but_not_an_orphaned_interpretation() {
     assert!(matches!(
         parse_cli(&strings(&["run", "--profile", "prompt-only"])),

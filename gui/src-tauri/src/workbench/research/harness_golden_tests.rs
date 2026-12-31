@@ -13,6 +13,7 @@
 //! One platform is enough. Only the command tool and the spelling of paths
 //! differ on another.
 
+use super::harness::{instructions_before_renames, restore_renamed};
 use super::*;
 use crate::researcher::{add_sample, folder_beside, save_note, update_sample, Note, SampleUpdate};
 use crate::workbench::desk::{save_context, ContextItem, ResearchObjectRef};
@@ -387,6 +388,24 @@ impl World {
             effective.fingerprint,
             expected_fingerprint(&effective, overrides)
         );
+        // The recorded digests keep the words from before labels were renamed.
+        restore_renamed(&mut effective);
+        for section in &mut effective.instruction_sections {
+            section.text = instructions_before_renames(&section.text);
+        }
+        for reason in effective
+            .module_availability
+            .iter_mut()
+            .flat_map(|module| &mut module.reasons)
+        {
+            *reason = reason
+                .replace("Needs File changes allowed.", "Needs Allow edits.")
+                .replace(
+                    "Needs a saved command that",
+                    "Needs an execution profile that",
+                )
+                .replace("works in an edit’s copy.", "works in a task copy.");
+        }
         // It covers this run's own IDs and folders, and was just checked.
         effective.fingerprint = "<fingerprint>".into();
         let stored = snapshots::stored_config_body(&effective).unwrap();
@@ -421,7 +440,8 @@ struct UpdateSession {
 
 /// The fingerprint a resolved setup must have, worked out from what it shows:
 /// everything but the views added afterward, then the API connection, then the
-/// review copy. Default keeps the name and description it was first saved with.
+/// review copy. Default keeps the name and description it was first saved with,
+/// and renamed labels keep their old words.
 fn expected_fingerprint(effective: &EffectiveHarness, overrides: &Value) -> String {
     let mut seen = effective.clone();
     seen.fingerprint.clear();
@@ -433,6 +453,7 @@ fn expected_fingerprint(effective: &EffectiveHarness, overrides: &Value) -> Stri
         seen.preset.name = "Plain conversation".into();
         seen.preset.description = "No research instructions or automatic context.".into();
     }
+    restore_renamed(&mut seen);
     let mut bytes = serde_json::to_vec(&seen).unwrap();
     if let Some(provider) = chosen_connection(overrides).unwrap().api() {
         bytes.extend_from_slice(provider.runtime().as_bytes());

@@ -71,11 +71,11 @@ pub(in crate::commands) fn apply_workflow_codex_status(
             );
             codex.version = status.version;
             codex.hint = if !status.unresolved_attempts.is_empty() {
-                "Review the unresolved ChatGPT attempt in Settings → Models → OpenAI before another run.".into()
+                "Review the unresolved ChatGPT attempt in Settings → Models → ChatGPT before another run.".into()
             } else if status.login_in_progress {
-                "Complete ChatGPT sign-in in your browser, or cancel it in Settings → Models → OpenAI.".into()
+                "Complete ChatGPT sign-in in your browser, or cancel it in Settings → Models → ChatGPT.".into()
             } else if status.account.status != AccountStatus::Chatgpt {
-                "Sign in with a ChatGPT account in Settings → Models → OpenAI. The legacy Codex CLI keeps its own sign-in.".into()
+                "Sign in with a ChatGPT account in Settings → Models → ChatGPT. The legacy Codex CLI keeps its own sign-in.".into()
             } else {
                 String::new()
             };
@@ -276,10 +276,7 @@ pub(in crate::commands) fn validate_named_input_paths(
         {
             return Err("No step in this workflow reads optional documents. Enable them for a model step in the Workflow designer or remove the documents.".into());
         }
-        let path = extra_inputs
-            .get(&slot.key)
-            .map(|path| path.trim())
-            .filter(|path| !path.is_empty());
+        let path = crate::pipeline::attachments::chosen_path(extra_inputs, &slot.key);
         let Some(path) = path else {
             if require_required && slot.required {
                 let label = if slot.label.trim().is_empty() {
@@ -323,6 +320,9 @@ pub(in crate::commands) fn validate_named_input_paths(
                     if metadata.len() > crate::safety::MAX_RUNTIME_CONTEXT_BYTES as u64 {
                         return Err(format!("{input} exceeds the 8 MiB limit for text files."));
                     }
+                    if require_required {
+                        check_text(path, &input)?;
+                    }
                     continue;
                 }
                 let extension = std::path::Path::new(path)
@@ -350,9 +350,9 @@ pub(in crate::commands) fn validate_named_input_paths(
                 }
                 if slot.max_bytes > 0 && metadata.len() > slot.max_bytes {
                     return Err(format!(
-                        "Named input '{label}' is {} bytes; its workflow limit is {} bytes",
-                        metadata.len(),
-                        slot.max_bytes
+                        "Named input '{label}' is {}; its workflow allows {}",
+                        megabytes(metadata.len()),
+                        megabytes(slot.max_bytes)
                     ));
                 }
                 if !slot.mime_types.is_empty() {
@@ -378,9 +378,30 @@ pub(in crate::commands) fn validate_named_input_paths(
                         ));
                     }
                 }
+                if require_required && matches!(extension.as_str(), "md" | "markdown" | "txt") {
+                    check_text(path, &input)?;
+                }
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// A file size as the designer shows it: megabytes of a million bytes.
+fn megabytes(bytes: u64) -> String {
+    let hundredths = bytes.div_ceil(10_000);
+    match (hundredths / 100, hundredths % 100) {
+        (whole, 0) => format!("{whole} MB"),
+        (whole, rest) if rest % 10 == 0 => format!("{whole}.{} MB", rest / 10),
+        (whole, rest) => format!("{whole}.{rest:02} MB"),
+    }
+}
+
+/// A text file that cannot be read would stop the review only after the main
+/// document was read, which can take minutes.
+fn check_text(path: &str, input: &str) -> Result<(), String> {
+    crate::pipeline::extract::read_text_document(std::path::Path::new(path))
+        .map(|_| ())
+        .map_err(|error| format!("{input}: {error}"))
 }

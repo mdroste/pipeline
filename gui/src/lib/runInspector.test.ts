@@ -68,7 +68,7 @@ const logs: LogEntry[] = [
 ];
 
 describe("selectionLines", () => {
-  it("files a session's lines under its pass even when they lack the key", () => {
+  it("files a session’s lines under its pass even when they lack the key", () => {
     expect(
       selectionLines(logs, { kind: "pass", key: "technical/claude" }).map(
         (entry) => entry.line,
@@ -96,7 +96,7 @@ describe("selectionLines", () => {
 });
 
 describe("stepActivity", () => {
-  it("lists the step's calls and adds up their tokens", () => {
+  it("lists the step’s calls and adds up their tokens", () => {
     const activity = stepActivity(
       logs,
       {
@@ -120,7 +120,7 @@ describe("stepActivity", () => {
 });
 
 describe("latestLines", () => {
-  it("skips request summaries when picking a step's latest line", () => {
+  it("skips request summaries when picking a step’s latest line", () => {
     const latest = latestLines(logs);
     expect(latest.byPass.get("technical/claude")).toBe(
       "Retrying after a timeout",

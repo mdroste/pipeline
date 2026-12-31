@@ -148,6 +148,49 @@ fn abrupt_run_recovery_builds_report_from_step_checkpoints() {
 }
 
 #[test]
+fn a_recovered_report_totals_what_the_run_recorded() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(temp.path(), "abc123_run").unwrap();
+    writer
+        .add_text(DOCUMENT_TEXT_PATH, "Readable document", "document", "paper")
+        .unwrap();
+    let run_dir = writer.dir().to_path_buf();
+    let checkpoint_dir = run_dir.join("artifacts/checkpoints");
+    fs::create_dir_all(&checkpoint_dir).unwrap();
+    let output = crate::models::StepOutput {
+        step_id: "technical".to_string(),
+        step_label: "Technical".to_string(),
+        phase: "parallel".to_string(),
+        raw_text: "Recovered analysis".to_string(),
+        input_tokens: 50_000,
+        output_tokens: 2_000,
+        ..Default::default()
+    };
+    fs::write(
+        checkpoint_dir.join("0000_technical.json"),
+        serde_json::to_vec_pretty(&output).unwrap(),
+    )
+    .unwrap();
+    std::mem::forget(writer);
+
+    // Stopped by hand: the record has the whole run's usage, planning included.
+    let manifest_json = fs::read_to_string(run_dir.join("manifest.json")).unwrap();
+    let mut manifest: RunManifest = serde_json::from_str(&manifest_json).unwrap();
+    manifest.status = "cancelled".into();
+    manifest.usage.input_tokens = 80_000;
+    manifest.usage.output_tokens = 3_000;
+    assert!(recover_resumable_run_dir(&run_dir, &mut manifest).unwrap());
+
+    let markdown = fs::read_to_string(run_dir.join("report.md")).unwrap();
+    let total = markdown
+        .lines()
+        .find(|line| line.contains("**Total**"))
+        .unwrap();
+    assert!(total.contains("80.0k logical in"), "{total}");
+    assert!(total.contains("3.0k out"), "{total}");
+}
+
+#[test]
 fn abrupt_auto_review_recovery_does_not_publish_a_specialist_checkpoint() {
     let temp = tempfile::tempdir().unwrap();
     let mut writer = RunWriter::create_in(temp.path(), "structured_recovery").unwrap();

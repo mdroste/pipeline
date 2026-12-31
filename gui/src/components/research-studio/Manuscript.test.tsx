@@ -1,4 +1,5 @@
 import { flushDrafts } from "../../lib/flushDrafts";
+import { writeFileDraft } from "../../lib/sharedFileDrafts";
 import {
   act,
   fireEvent,
@@ -92,6 +93,15 @@ const data = {
   anchors: [],
   executions: [],
 } as unknown as ProjectHome;
+const showManuscript = () =>
+  render(
+    <Manuscript
+      workspaceId="ws"
+      data={data}
+      onRefresh={vi.fn()}
+      onDocument={vi.fn()}
+    />,
+  );
 const editorProps = () => mocks.editorProps[mocks.editorProps.length - 1];
 /** Picks a task copy from the Edit in choice. */
 const chooseCopy = (label: string) => {
@@ -270,14 +280,7 @@ it("preserves a differing legacy draft even when the shared version is saved", a
       draft: "Shared wording",
     }),
   );
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   expect(await screen.findByLabelText("Manuscript source editor")).toHaveValue(
     "Shared wording",
   );
@@ -291,14 +294,7 @@ it("preserves a differing legacy draft even when the shared version is saved", a
 });
 
 it("moves the editor only on explicit source actions, never while typing a line number", async () => {
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByLabelText("Manuscript source editor");
   expect(editorProps()).toMatchObject({
     path: "ws/working/main.tex",
@@ -326,14 +322,7 @@ it("opens a found source location in its own file, at that line", async () => {
   mocks.sync.mockResolvedValue({
     candidates: [{ sourcePath: "chapters/intro.tex", line: 12 }],
   });
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByLabelText("Manuscript source editor");
   await screen.findByRole("button", { name: /^Last build succeeded/ });
   fireEvent.click(screen.getByRole("tab", { name: "Builds" }));
@@ -361,7 +350,7 @@ it("opens a found source location in its own file, at that line", async () => {
   });
 });
 
-it("opens the project's main file and the latest build by itself", async () => {
+it("opens the project’s main file and the latest build by itself", async () => {
   render(
     <Manuscript
       workspaceId="ws"
@@ -390,14 +379,7 @@ it("opens the project's main file and the latest build by itself", async () => {
 it("starts on the file menu when the project has no file to open", async () => {
   mocks.editor.mockRejectedValue(new Error("missing"));
   mocks.records.mockResolvedValue([]);
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   expect(await screen.findByText("No manuscript file open.")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -456,14 +438,7 @@ it("stays on Builds when an older build is chosen", async () => {
     receipt("build_new", "new"),
     receipt("build_old", "old"),
   ]);
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   fireEvent.click(await screen.findByRole("tab", { name: "Builds" }));
   const list = await screen.findByRole("list", { name: "Builds" });
   fireEvent.click(within(list).getAllByRole("button")[1]);
@@ -474,7 +449,38 @@ it("stays on Builds when an older build is chosen", async () => {
   expect(screen.getByRole("list", { name: "Builds" })).toBeInTheDocument();
 });
 
-it("reads a build's paths from its build folder", () => {
+it("keeps the citation search while another side tab is shown", async () => {
+  showManuscript();
+  fireEvent.click(await screen.findByRole("tab", { name: "Citations" }));
+  const files = screen.getByLabelText(/^Bibliography files/);
+  fireEvent.change(files, { target: { value: "wages.bib" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Builds" }));
+  expect(files).not.toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Citations" }));
+  expect(screen.getByLabelText(/^Bibliography files/)).toHaveValue("wages.bib");
+});
+
+it("puts the document choice and the review findings in its one toolbar", async () => {
+  const onFindings = vi.fn();
+  render(
+    <Manuscript
+      workspaceId="ws"
+      data={data}
+      onRefresh={vi.fn()}
+      onDocument={vi.fn()}
+      documentChoice={<span>Paper</span>}
+      findingsOpen={false}
+      onFindings={onFindings}
+    />,
+  );
+  const choice = await screen.findByText("Paper");
+  const findings = screen.getByRole("button", { name: "Show review findings" });
+  expect(findings.closest(".ui-pane-toolbar")).toContainElement(choice);
+  fireEvent.click(findings);
+  expect(onFindings).toHaveBeenCalledWith(true);
+});
+
+it("reads a build’s paths from its build folder", () => {
   expect(buildFolder("/project/paper", ["paper", "."])).toBe("paper/");
   expect(buildFolder("C:\\project\\paper\\draft", ["paper/draft"])).toBe(
     "paper/draft/",
@@ -526,7 +532,7 @@ it("keeps a draft when the file changes, and Compare lets it save", async () => 
   );
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Changes now compares your draft",
+      "Your draft is now compared with the current file",
     ),
   );
   expect(editor).toHaveValue("My draft");
@@ -594,9 +600,7 @@ it("discards and reloads a draft only after asking", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "More manuscript actions" }),
   );
-  fireEvent.click(
-    screen.getByRole("menuitem", { name: "Discard unsaved draft" }),
-  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discard draft…" }));
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledOnce());
   expect(editor).toHaveValue("My draft");
 
@@ -631,14 +635,7 @@ it("reopens an unsaved draft in the task copy it was written in", async () => {
       checkpointId: copy,
     }),
   );
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await waitFor(() =>
     expect(screen.getByLabelText("Manuscript source editor")).toHaveValue(
       "Copy draft",
@@ -651,7 +648,7 @@ it("reopens an unsaved draft in the task copy it was written in", async () => {
   );
 });
 
-it("opens the build's copy when a draft's task copy is gone", async () => {
+it("opens the build’s copy when a draft’s task copy is gone", async () => {
   localStorage.setItem(
     "pipeline.manuscriptDraft.ws.location",
     JSON.stringify({ path: "main.tex", checkpointId: "gone" }),
@@ -674,16 +671,9 @@ it("opens the build's copy when a draft's task copy is gone", async () => {
       };
     },
   );
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByText(
-    "An unsaved draft of main.tex belongs to an edit copy that is no longer available.",
+    "An unsaved draft of main.tex belongs to an edit’s copy that is no longer available.",
   );
   expect(screen.getByLabelText("Edit in")).toHaveAttribute("data-value", "");
   expect(screen.getByLabelText("Manuscript source editor")).toHaveValue(
@@ -692,14 +682,7 @@ it("opens the build's copy when a draft's task copy is gone", async () => {
 });
 
 it("keeps the original copy selected if opening another copy fails", async () => {
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByLabelText("Manuscript source editor");
   mocks.editor.mockRejectedValueOnce(new Error("Copy unavailable"));
   chooseCopy("Revise the introduction");
@@ -709,14 +692,7 @@ it("keeps the original copy selected if opening another copy fails", async () =>
 });
 
 it("commits the copy selection with its file and blocks concurrent switching", async () => {
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByLabelText("Manuscript source editor");
   let resolve!: (v: unknown) => void;
   mocks.editor.mockReturnValueOnce(
@@ -745,7 +721,9 @@ it("commits the copy selection with its file and blocks concurrent switching", a
   fireEvent.change(screen.getByLabelText("Manuscript source editor"), {
     target: { value: "Copy draft" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save task draft" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save to the edit’s copy" }),
+  );
   await waitFor(() =>
     expect(mocks.mutate).toHaveBeenCalledWith(
       "ws",
@@ -758,14 +736,7 @@ it("commits the copy selection with its file and blocks concurrent switching", a
 });
 
 it("retains the latest manuscript draft on pagehide before the debounce", async () => {
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   const editor = await screen.findByLabelText("Manuscript source editor");
   fireEvent.change(editor, { target: { value: "Latest unsaved words" } });
   fireEvent(window, new Event("pagehide"));
@@ -779,14 +750,7 @@ it("retains the latest manuscript draft on pagehide before the debounce", async 
 });
 
 it("keeps edits delivered after discard confirmation while the file is loading", async () => {
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   const editor = await screen.findByLabelText("Manuscript source editor");
   fireEvent.change(editor, { target: { value: "Draft I agreed to discard" } });
   mocks.confirmDialog.mockResolvedValue(true);
@@ -800,9 +764,7 @@ it("keeps edits delivered after discard confirmation while the file is loading",
   fireEvent.click(
     screen.getByRole("button", { name: "More manuscript actions" }),
   );
-  fireEvent.click(
-    screen.getByRole("menuitem", { name: "Discard unsaved draft" }),
-  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discard draft…" }));
   await waitFor(() => expect(mocks.editor).toHaveBeenCalledTimes(reads + 1));
   expect(editor).toHaveAttribute("readonly");
   fireEvent.change(editor, {
@@ -917,14 +879,7 @@ it("restores the selected root and engine when returning to a project", async ()
     hash: "appendix",
     checkpointId: null,
   });
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByLabelText("Manuscript source editor");
   expect(mocks.editor).toHaveBeenCalledWith("ws", "appendix.tex", null);
   fireEvent.click(screen.getByRole("button", { name: "Build" }));
@@ -950,14 +905,7 @@ it("saves open and retained drafts before reviewing the build", async () => {
     "pipeline.manuscriptDraft.ws.working.section.tex",
     JSON.stringify(retained),
   );
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   fireEvent.change(await screen.findByLabelText("Manuscript source editor"), {
     target: { value: "new main" },
   });
@@ -995,6 +943,36 @@ it("saves open and retained drafts before reviewing the build", async () => {
   ).toBeNull();
 });
 
+it("saves a Quarto build's other documents, and names the script it leaves unsaved where the build is approved", async () => {
+  mocks.records.mockResolvedValue([
+    buildSettings("paper", "main.qmd", "quarto"),
+  ]);
+  mocks.editor.mockResolvedValue({
+    path: "main.qmd",
+    content: "# Paper",
+    hash: "hash",
+    checkpointId: null,
+  });
+  mocks.mutate.mockResolvedValue({ hash: "saved" });
+  for (const path of ["intro.qmd", "model.R"])
+    writeFileDraft("workspace:ws:working", {
+      file: { path, hash: path, text: "old" },
+      draft: "new",
+    });
+  showManuscript();
+  await screen.findByLabelText("Manuscript source editor");
+  fireEvent.click(screen.getByRole("button", { name: "Build" }));
+  await screen.findByRole("button", { name: "Allow and build" });
+  expect(
+    mocks.mutate.mock.calls.map(([, action]) => [action.action, action.path]),
+  ).toEqual([["saveText", "intro.qmd"]]);
+  expect(
+    screen.getByText(
+      "model.R has unsaved changes. The build uses the file as last saved.",
+    ),
+  ).toBeVisible();
+});
+
 it("keeps a conflicting retained draft and never prepares its build", async () => {
   mocks.records.mockResolvedValue([buildSettings("paper")]);
   mocks.mutate.mockRejectedValue(new Error("section.tex changed; reopen it"));
@@ -1011,14 +989,7 @@ it("keeps a conflicting retained draft and never prepares its build", async () =
     "pipeline.manuscriptDraft.ws.working.section.tex",
     retained,
   );
-  render(
-    <Manuscript
-      workspaceId="ws"
-      data={data}
-      onRefresh={vi.fn()}
-      onDocument={vi.fn()}
-    />,
-  );
+  showManuscript();
   await screen.findByLabelText("Manuscript source editor");
   fireEvent.click(screen.getByRole("button", { name: "Build" }));
   await screen.findByText(/section.tex changed; reopen it/);
@@ -1114,7 +1085,7 @@ it("loads an inventory for a newly attached project before listing manuscript fi
   ).toBeInTheDocument();
   expect(mocks.projectMutate).toHaveBeenCalledOnce();
 });
-it("opens the selected deck source and keeps another document's builds out of view", async () => {
+it("opens the selected deck source and keeps another document’s builds out of view", async () => {
   const otherBuilds = await mocks.records();
   mocks.records.mockResolvedValue(
     otherBuilds.map((record: { body: object }) => ({
@@ -1139,7 +1110,7 @@ it("opens the selected deck source and keeps another document's builds out of vi
     screen.queryByRole("button", { name: /^Last build succeeded/ }),
   ).toBeNull();
 });
-it("does not open a paper's main.tex when a PDF-only deck has no source configured", async () => {
+it("does not open a paper’s main.tex when a PDF-only deck has no source configured", async () => {
   render(
     <Manuscript
       workspaceId="ws"

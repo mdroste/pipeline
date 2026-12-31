@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Issue, IssueEvidence } from "../lib/issues";
 import { severityRank } from "../lib/issues";
+import { REVISION_STATE_LABELS } from "../lib/findingState";
 import { reportExportClient } from "../lib/reportExportClient";
 import { reportFindingOrder } from "../lib/reportPresentation";
 import { reportFileName } from "../lib/reportFileNames";
@@ -35,13 +36,11 @@ import {
   type QuoteFilter,
 } from "./report-workspace/quoteStatus";
 import {
-  REVISION_STATUS_LABELS,
   useFindingRevisions,
   type RevisionStatus,
 } from "./report-workspace/ReportRevisions";
 import useFindingNotes from "./report-workspace/useFindingNotes";
-import { confirmDialog } from "./DialogService";
-import ReportIssueLink from "./ReportIssueLink";
+import { confirmDiscard } from "./confirmDiscard";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 
 /** The width from which the list sits beside the selected finding. */
@@ -393,10 +392,10 @@ export default function IssuesTable({
       role="alert"
       title={
         error.operation === "export"
-          ? "Couldn't export the findings."
+          ? "Couldn’t export the findings."
           : error.operation === "load"
-            ? "Couldn't load your notes."
-            : "Couldn't save your notes."
+            ? "Couldn’t load your notes."
+            : "Couldn’t save your notes."
       }
       action={
         <>
@@ -411,14 +410,7 @@ export default function IssuesTable({
               variant="quiet"
               onClick={async () => {
                 if (
-                  !(await confirmDialog(
-                    "Your unsaved notes on this report will be lost, and the last saved notes shown instead.",
-                    {
-                      title: "Discard unsaved notes?",
-                      confirmLabel: "Discard and reload",
-                      destructive: true,
-                    },
-                  )) ||
+                  !(await confirmDiscard("your notes on this report")) ||
                   !notes.isCurrent()
                 )
                   return;
@@ -432,7 +424,6 @@ export default function IssuesTable({
       }
     >
       <p>{error.message}</p>
-      <ReportIssueLink />
     </Notice>
   );
 
@@ -444,16 +435,17 @@ export default function IssuesTable({
         key={issue.id}
         issue={issue}
         number={numbers.get(issue.id) ?? 0}
-        total={issues.length}
         annotation={annotations[issue.id]}
         isOpen={open}
         isSelected={issue.id === shown?.id}
         split={split}
         isCurrent={issue.id === initialFindingId}
         annotationsLoaded={annotationsLoaded}
-        savedAt={open ? notes.savedAt : null}
         pagesUnavailable={pagesUnavailable}
-        revisionStatus={status ? REVISION_STATUS_LABELS[status] : undefined}
+        // Undecided is the usual state, so only the others are named.
+        revisionStatus={
+          status && status !== "new" ? REVISION_STATE_LABELS[status] : undefined
+        }
         quote={quotes.get(issue.id) ?? null}
         onOpenEvidence={onOpenEvidence}
         onNote={setNote}
@@ -544,10 +536,8 @@ export default function IssuesTable({
                   key={shown.id}
                   issue={shown}
                   number={numbers.get(shown.id) ?? 0}
-                  total={issues.length}
                   annotation={annotations[shown.id]}
                   annotationsLoaded={annotationsLoaded}
-                  savedAt={notes.savedAt}
                   pagesUnavailable={pagesUnavailable}
                   onOpenEvidence={onOpenEvidence}
                   onNote={setNote}

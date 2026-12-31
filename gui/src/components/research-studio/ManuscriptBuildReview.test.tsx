@@ -34,7 +34,7 @@ it("reviews automatically but runs only after exact-input authorization", async 
   const queued = vi.fn();
   render(<ManuscriptBuildReview profile={profile} onQueued={queued} />);
   const start = await screen.findByRole("button", {
-    name: "Authorize and build",
+    name: "Allow and build",
   });
   expect(mocks.runExecution).not.toHaveBeenCalled();
   fireEvent.click(start);
@@ -53,7 +53,7 @@ it("does not start a build when inputs changed after review", async () => {
   });
   render(<ManuscriptBuildReview profile={profile} onQueued={vi.fn()} />);
   fireEvent.click(
-    await screen.findByRole("button", { name: "Authorize and build" }),
+    await screen.findByRole("button", { name: "Allow and build" }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent("Inputs changed");
   expect(mocks.runExecution).not.toHaveBeenCalled();

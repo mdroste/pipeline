@@ -5,6 +5,13 @@ import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 
 import Checkbox from "../../ui/Checkbox";
+import Field from "../../ui/Field";
+import Fold from "../../ui/Fold";
+import SectionHeading from "../../ui/SectionHeading";
+import SettingRow from "../../ui/SettingRow";
+import { API_BILLING } from "../../lib/connections";
+import { plural } from "../../lib/format";
+import { PROVIDER_LABELS } from "../../lib/providers";
 import {
   CLAUDE_PLAN_EFFECT,
   CLAUDE_PLAN_STATEMENT,
@@ -21,15 +28,12 @@ import { ReviewSaveFeedback } from "./SaveState";
 
 import WorkflowCodexConnection from "../WorkflowCodexConnection";
 import ChatgptConnection from "../ChatgptConnection";
-import ConnectionPill from "./ConnectionPill";
 import useChatgptAccount from "./useChatgptAccount";
-import { chatgptConnectionState } from "../../lib/connectionStatus";
 
 import {
   SettingsCard,
   ProviderHeader,
   CatalogStatus,
-  Field,
   SettingSelect,
   Toggle,
 } from "./controls";
@@ -45,11 +49,13 @@ function contextSizes(current: number) {
   if (!sizes.some((size) => size.value === current))
     sizes.push({
       value: current,
-      label: `${current.toLocaleString("en-US")} tokens`,
+      label: plural(current, "token"),
     });
   return sizes;
 }
 
+/** The Local models card: its connection, the models here, and a typed-in
+ *  server. Check connection also looks through this computer's apps again. */
 export function LocalProviderSection({
   settings,
   setSettings,
@@ -74,80 +80,105 @@ export function LocalProviderSection({
   // The typed-in server is an app the list already shows, so its models need
   // no second picker.
   const [listed, setListed] = useState(false);
+  const [checks, setChecks] = useState(0);
   const refresh = () => void loadCatalog("local", settings, true);
 
   return (
-    <section className="mt-3 space-y-3">
-      <LocalModelList
-        serverUrl={settings.local_base_url}
-        value={settings.local_model}
-        onChange={(local_model) => setSettings({ ...settings, local_model })}
-        onSources={(sources) =>
-          setListed(
-            sources.some((source) =>
-              source.models.some(({ id }) => id && !id.includes("::")),
-            ),
-          )
-        }
-        onRefresh={refresh}
-      />
-      <Field
-        label="Context size"
-        help="How much text the model reads at once. Pipeline sets this for models it runs itself, Ollama, and LM Studio. A larger size needs more memory."
+    <>
+      <ProviderHeader
+        name="Local models"
+        description="Models on this computer or a server you run."
       >
-        <SettingSelect
+        <ConnectionStatus
+          provider="local"
+          settings={settings}
+          catalog={catalogs.local}
+          loading={catalogLoading.local}
+          blocked={catalogBlocked.local}
+          onCheck={() => {
+            setChecks((count) => count + 1);
+            return loadCatalog("local", settings, true);
+          }}
+        />
+      </ProviderHeader>
+      <div className="mt-3 space-y-3">
+        <LocalModelList
+          serverUrl={settings.local_base_url}
+          checks={checks}
+          value={settings.local_model}
+          onChange={(local_model) => setSettings({ ...settings, local_model })}
+          onSources={(sources) =>
+            setListed(
+              sources.some((source) =>
+                source.models.some(({ id }) => id && !id.includes("::")),
+              ),
+            )
+          }
+          onRefresh={refresh}
+        />
+        <SettingRow
           label="Context size"
-          value={settings.local_context_tokens ?? 0}
-          options={contextSizes(settings.local_context_tokens ?? 0)}
-          onChange={(local_context_tokens) =>
-            setSettings({ ...settings, local_context_tokens })
+          description="How much text the model reads at once. A larger size needs more memory."
+        >
+          <SettingSelect
+            label="Context size"
+            value={settings.local_context_tokens ?? 0}
+            options={contextSizes(settings.local_context_tokens ?? 0)}
+            onChange={(local_context_tokens) =>
+              setSettings({ ...settings, local_context_tokens })
+            }
+          />
+        </SettingRow>
+        <Toggle
+          label="Keep this computer awake during local reviews"
+          checked={settings.local_keep_awake ?? false}
+          onChange={(local_keep_awake) =>
+            setSettings({ ...settings, local_keep_awake })
           }
         />
-      </Field>
-      <Toggle
-        label="Keep this computer awake during local reviews"
-        checked={settings.local_keep_awake ?? false}
-        onChange={(local_keep_awake) =>
-          setSettings({ ...settings, local_keep_awake })
-        }
-      />
-      <section className="settings-provider-scope space-y-3">
-        <h3>Connect a server</h3>
-        <p className="settings-row-description">
-          For llama.cpp, vLLM, or a server on another computer, enter its
-          OpenAI-compatible URL. Choose a model that uses tools, so it can open
-          files and search.
-        </p>
-        <LocalServerUrl settings={settings} setSettings={setSettings} />
-        <CredentialField
-          label="Local API key"
-          settingKey="local_api_key"
-          value={settings.local_api_key}
-          optional
-          onSave={(value) => setSettings({ ...settings, local_api_key: value })}
-        />
-        {!listed && (
-          <Field label="Model">
-            <ModelPicker
-              label="Local Model"
-              value={settings.local_model}
-              catalog={localCatalog}
-              disabled={catalogBlocked.local}
-              automaticLabel="Select a model…"
-              onChange={(local_model) =>
-                setSettings({ ...settings, local_model })
-              }
-            />
-            <CatalogStatus
-              blocked={catalogBlocked.local}
-              catalog={localCatalog}
-              loading={catalogLoading.local}
-              onRefresh={refresh}
-            />
-          </Field>
-        )}
-      </section>
-    </section>
+        <section className="settings-provider-scope space-y-3">
+          <SectionHeading level={3} look="label">
+            Connect a server
+          </SectionHeading>
+          <p className="settings-row-description">
+            For llama.cpp, vLLM, or a server on another computer.
+          </p>
+          <LocalServerUrl settings={settings} setSettings={setSettings} />
+          <CredentialField
+            label="Local API key"
+            settingKey="local_api_key"
+            value={settings.local_api_key}
+            onSave={(value) =>
+              setSettings({ ...settings, local_api_key: value })
+            }
+          />
+          {!listed && (
+            <Field label="Model">
+              {(field) => (
+                <>
+                  <ModelPicker
+                    id={field.id}
+                    label="Local Model"
+                    value={settings.local_model}
+                    catalog={localCatalog}
+                    disabled={catalogBlocked.local}
+                    automaticLabel="Select a model…"
+                    onChange={(local_model) =>
+                      setSettings({ ...settings, local_model })
+                    }
+                  />
+                  <CatalogStatus
+                    blocked={catalogBlocked.local}
+                    catalog={localCatalog}
+                    loading={catalogLoading.local}
+                  />
+                </>
+              )}
+            </Field>
+          )}
+        </section>
+      </div>
+    </>
   );
 }
 
@@ -176,7 +207,7 @@ export function ProvidersSection({
   ) => Promise<void>;
   dependencies?: DepsReport | null;
 }) {
-  // One reader drives the OpenAI card's pill and the account panel.
+  // Read here, so a change of account reaches the reviews part of the card.
   const chatgpt = useChatgptAccount({
     onAccountChange: onCodexAccountChange,
     onStatusChange: onCodexStatusChange,
@@ -195,7 +226,9 @@ export function ProvidersSection({
   return (
     <>
       <SettingsCard id="anthropic-provider">
-        <ProviderHeader name="Anthropic">{check("claude")}</ProviderHeader>
+        <ProviderHeader name={PROVIDER_LABELS.claude} company="Anthropic">
+          {check("claude")}
+        </ProviderHeader>
         <ProviderConnectionSettings
           provider="claude"
           settings={settings}
@@ -204,7 +237,7 @@ export function ProvidersSection({
         />
         {settings.claude_access_mode === "api" ? (
           <CredentialField
-            label="Claude API key"
+            label="Anthropic API key"
             settingKey="anthropic_api_key"
             keyUrl="https://console.anthropic.com/settings/keys"
             value={settings.anthropic_api_key}
@@ -218,16 +251,12 @@ export function ProvidersSection({
               <>
                 Sign in through Claude Code with{" "}
                 <code>claude auth login --console</code> in Terminal. If
-                offered, choose “Create an API key.” Usage is billed to your
-                Console account. Pipeline’s saved API key is only used by the
-                direct API connection.
+                offered, choose “Create an API key.”
               </>
             ) : (
               <>
-                Sign in through <code>claude auth login</code> and choose your
-                Claude subscription. If that sign-in is unavailable, requests
-                stop; Pipeline never switches to API billing. Your saved API key
-                isn’t used in subscription mode.
+                Sign in with <code>claude auth login</code> in Terminal.
+                Pipeline never switches to API billing.
               </>
             )}
           </p>
@@ -255,26 +284,23 @@ export function ProvidersSection({
         <ReviewSaveFeedback />
       </SettingsCard>
       <SettingsCard id="openai-provider">
-        <ProviderHeader name="OpenAI">
-          <ConnectionPill
-            live
-            state={chatgptConnectionState(
-              chatgpt.status ?? undefined,
-              chatgpt.pollError,
-            )}
-          />
-        </ProviderHeader>
+        {/* No status here: the account and reviews below each have their own. */}
+        <ProviderHeader name={PROVIDER_LABELS.codex} company="OpenAI" />
         <section
           id="workspace-provider"
           tabIndex={-1}
           className="settings-anchor settings-provider-scope"
         >
-          <h3>ChatGPT account</h3>
+          <SectionHeading level={3} look="label" className="mb-1">
+            ChatGPT account
+          </SectionHeading>
           <ChatgptConnection account={chatgpt} />
         </section>
         <section className="settings-provider-scope">
           <div className="settings-provider-header">
-            <h3>Reviews</h3>
+            <SectionHeading level={3} look="label" className="mb-1 flex-1">
+              Reviews
+            </SectionHeading>
             {(settings.codex_access_mode === "api" ||
               settings.codex_backend === "legacy_cli") &&
               check("codex")}
@@ -290,50 +316,42 @@ export function ProvidersSection({
               {settings.codex_backend !== "legacy_cli" && (
                 <WorkflowCodexConnection onStatusChange={onCodexStatusChange} />
               )}
-              <details className="settings-disclosure">
-                <summary>Advanced connection settings</summary>
-                <div className="pt-4">
-                  <Field
+              <Fold title="Advanced connection settings" className="mt-3">
+                <SettingRow
+                  label="Reviews connection"
+                  description="Use the older terminal connection only if reviews can’t start with the standard one."
+                >
+                  <SettingSelect
                     label="Reviews connection"
-                    help="Use the older terminal connection only if reviews can’t start with the standard one."
-                  >
-                    <SettingSelect
-                      label="Reviews connection"
-                      value={settings.codex_backend ?? "app_server"}
-                      onChange={(codex_backend) =>
-                        setSettings({
-                          ...settings,
-                          codex_backend,
-                          codex_backend_preference_version: 1,
-                        })
-                      }
-                      options={[
-                        {
-                          value: "app_server",
-                          label: "Standard (recommended)",
-                        },
-                        {
-                          value: "legacy_cli",
-                          label: "Terminal sign-in (older)",
-                        },
-                      ]}
-                    />
-                  </Field>
-                  {settings.codex_backend === "legacy_cli" && (
-                    <p className="settings-row-description mt-3">
-                      This uses your terminal’s account. Run{" "}
-                      <code>codex login</code> in a terminal to sign in. The
-                      terminal sign-in can read files outside the review’s
-                      selected folders, so use it only with documents you trust.
-                    </p>
-                  )}
-                </div>
-              </details>
-              {settings.openai_api_key && (
-                <p className="settings-row-description mt-3">
-                  Your saved API key isn’t used in subscription mode.
-                </p>
-              )}
+                    value={settings.codex_backend ?? "app_server"}
+                    onChange={(codex_backend) =>
+                      setSettings({
+                        ...settings,
+                        codex_backend,
+                        codex_backend_preference_version: 1,
+                      })
+                    }
+                    options={[
+                      {
+                        value: "app_server",
+                        label: "Standard · Default",
+                      },
+                      {
+                        value: "legacy_cli",
+                        label: "Terminal sign-in (older)",
+                      },
+                    ]}
+                  />
+                </SettingRow>
+                {settings.codex_backend === "legacy_cli" && (
+                  <p className="settings-row-description mt-3">
+                    This uses your terminal’s account. Run{" "}
+                    <code>codex login</code> in a terminal to sign in. The
+                    terminal sign-in can read files outside the review’s
+                    selected folders, so use it only with documents you trust.
+                  </p>
+                )}
+              </Fold>
             </>
           ) : (
             <CredentialField
@@ -350,11 +368,10 @@ export function ProvidersSection({
         </section>
       </SettingsCard>
       <SettingsCard id="google-provider">
-        <ProviderHeader name="Google">{check("antigravity")}</ProviderHeader>
-        <p className="settings-row-description">
-          Gemini uses the Google API key saved in Pipeline. API usage is billed
-          separately.
-        </p>
+        <ProviderHeader name={PROVIDER_LABELS.antigravity} company="Google">
+          {check("antigravity")}
+        </ProviderHeader>
+        <p className="settings-row-description">{API_BILLING}</p>
         <CredentialField
           label="Gemini API key"
           settingKey="google_api_key"

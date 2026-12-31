@@ -8,7 +8,13 @@ import threading
 
 with open(sys.argv[1], encoding="utf-8") as source:
     config = json.load(source)
-os.setsid()
+try:
+    os.setsid()
+except PermissionError:
+    # Refused to a program that already leads its process group, which is all
+    # that stopping the turn needs.
+    if os.getpgid(0) != os.getpid():
+        raise
 with open(f"/proc/{os.getpid()}/stat", encoding="utf-8") as source:
     stat = source.read()
 identity = {"pid": os.getpid(), "start": stat[stat.rfind(")") + 2:].split()[19]}

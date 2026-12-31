@@ -171,7 +171,7 @@ describe("evidence opened from Findings", () => {
 });
 
 describe("the reader", () => {
-  it("shows each finding's severity in its meta line and in the contents", async () => {
+  it("shows each finding’s severity in its meta line and in the contents", async () => {
     const titles = ["Sign error", "Small typo"];
     const findings = titles.map((title, i) => ({
       id: "id" + i,
@@ -218,10 +218,10 @@ describe("the reader", () => {
       ),
     );
     expect(nav.getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "#1Sign errorHigh",
-      "#2Small typoLow",
+      "#1Sign error",
+      "#2Small typo",
     ]);
-    const heading = screen.getByText("Finding 1 of 2").parentElement!;
-    expect(heading).toHaveTextContent("Finding 1 of 2HighIdentification");
+    const heading = screen.getByText("Finding 1").parentElement!;
+    expect(heading).toHaveTextContent("Finding 1HighIdentification");
   }, 15_000);
 });

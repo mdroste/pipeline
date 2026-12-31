@@ -1,10 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
-import IconButton from "../ui/IconButton";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import Button from "../ui/Button";
+import Notice from "../ui/Notice";
 import TextField from "../ui/TextField";
-import { Icon } from "../ui/icons";
 import { researchClient } from "../lib/workbench/researchClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 import { appEvents } from "../lib/appEvents";
 
 /** Where a remembered decision came from, in words a researcher can use. */
@@ -16,29 +15,32 @@ function decisionSource(conversationTitle?: string) {
 }
 
 /** Deliberately curated memory: the transcript stays intact and acceptance is
- *  separate. The note names its conversation by title, not by internal IDs. */
+ *  separate. The note names its conversation by title, not by internal IDs.
+ *  A message's menus open the form, which shows under the message. */
 export default function RememberDecision({
   workspaceId,
   conversationTitle,
   text,
   openRequest = 0,
+  returnFocusRef,
 }: {
   workspaceId: string;
   conversationTitle?: string;
   text: string;
-  /** Rises each time the message's menu asks to remember it: opens the form. */
+  /** Rises each time a menu of the message asks to remember it. */
   openRequest?: number;
+  /** Takes the focus when the form closes. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const formId = useId();
   const close = () => {
     setDraft(null);
     requestAnimationFrame(() =>
-      trigger.current?.focus({ preventScroll: true }),
+      returnFocusRef?.current?.focus({ preventScroll: true }),
     );
   };
   // Only a new request opens the form, not one made before this mounted.
@@ -47,39 +49,21 @@ export default function RememberDecision({
     if (openRequest === seenRequest.current) return;
     seenRequest.current = openRequest;
     setDraft((current) => current ?? text);
-    setStatus("");
+    setSaved(false);
+    setError("");
     // After the menu has handed focus back to the message.
     requestAnimationFrame(() => field.current?.focus());
   }, [openRequest, text]);
   return (
     <>
-      <IconButton
-        ref={trigger}
-        label="Remember this decision"
-        size="sm"
-        aria-expanded={draft !== null}
-        aria-controls={draft !== null ? formId : undefined}
-        disabled={saving}
-        onClick={() => {
-          if (draft !== null) close();
-          else {
-            setDraft(text);
-            setStatus("");
-            requestAnimationFrame(() => field.current?.focus());
-          }
-        }}
-      >
-        <Icon name="notes" className="h-4 w-4" />
-      </IconButton>
       {draft !== null && (
         <form
-          id={formId}
           className="workspace-decision-form space-y-2 text-ui-meta"
           onSubmit={(event) => {
             event.preventDefault();
             if (!draft.trim() || saving) return;
             setSaving(true);
-            setStatus("");
+            setError("");
             void researchClient
               .createNote({
                 workspaceId,
@@ -93,14 +77,10 @@ export default function RememberDecision({
               })
               .then(() => {
                 close();
-                setStatus("Saved to suggested project notes for your review.");
+                setSaved(true);
                 appEvents.emit("project-notes-changed", { workspaceId });
               })
-              .catch((error) =>
-                setStatus(
-                  `Couldn’t save the note. ${workbenchErrorMessage(error)}`,
-                ),
-              )
+              .catch((cause) => setError(couldnt("save the note", cause)))
               .finally(() => setSaving(false));
           }}
         >
@@ -129,10 +109,15 @@ export default function RememberDecision({
           </div>
         </form>
       )}
-      {status && (
-        <p className="workspace-decision-status text-ui-meta" role="status">
-          {status}
-        </p>
+      {(saved || error) && (
+        <Notice
+          role="status"
+          tone={error ? "error" : "info"}
+          variant="inline"
+          className="workspace-decision-status"
+        >
+          {error || "Saved to suggested project notes for your review."}
+        </Notice>
       )}
     </>
   );

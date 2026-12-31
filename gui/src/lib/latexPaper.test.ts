@@ -23,7 +23,7 @@ it("forgets the oldest of very many", () => {
   expect(savedPaper("run-100")).toEqual(paper);
 });
 
-it("starts over when the saved choices can't be read", () => {
+it("starts over when the saved choices can’t be read", () => {
   localStorage.setItem("pipeline.ui.latexPapers", '{"a":1}');
   expect(savedPaper("a")).toBeNull();
   localStorage.setItem(

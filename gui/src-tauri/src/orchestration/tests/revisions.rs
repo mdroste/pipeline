@@ -59,7 +59,10 @@ async fn a_revision_needs_a_conversation_that_may_edit() {
     let w = disposable_workspace();
     let (_folder, session) = conversation(&w, json!({"mode":"inspect"}));
     let refused = prepare(&session, &revision()).await.unwrap_err();
-    assert!(refused.contains("Turn on Allow edits"), "{refused}");
+    assert!(
+        refused.contains("Set File changes allowed to Yes"),
+        "{refused}"
+    );
     // Work that changes no file still runs in the same conversation.
     let reply = chain(vec![revision().steps.remove(0)]);
     prepare(&session, &reply).await.unwrap();

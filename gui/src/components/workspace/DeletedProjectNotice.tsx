@@ -38,11 +38,11 @@ export default function DeletedProjectNotice({
         </Button>
       }
     >
-      This project is deleted. Restore it to continue its conversations.
+      This project is in Trash. Restore it to continue its conversations.
       {error && (
-        <span role="alert" className="mt-1 block text-danger">
+        <Notice role="alert" tone="error" variant="inline" className="mt-1">
           Couldn’t restore the project. {error}
-        </span>
+        </Notice>
       )}
     </Notice>
   );

@@ -58,16 +58,6 @@ export const listProjectIndex = () =>
       : invoke<ProjectIndexItem[]>("workbench_project_index"),
   );
 
-export function projectDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      });
-}
-
 const PIN_KEY = "pipeline.projects.pinned";
 export function loadProjectPins(): string[] {
   try {

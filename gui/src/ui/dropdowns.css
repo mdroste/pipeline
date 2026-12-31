@@ -49,12 +49,20 @@
     );
   }
 
+  /* size="xs", the height and label of ui-button--xs. */
+  .ui-select-trigger--xs {
+    min-height: var(--ui-control-height-xs);
+    padding: 0 var(--ui-space-1-5);
+    font-size: var(--ui-text-meta);
+    line-height: var(--ui-leading-snug);
+  }
+
   /* A group heading in ui/Select's list, like an <optgroup> label. */
   .ui-select-group {
     padding: var(--ui-space-1-5) var(--ui-space-2-5) var(--ui-space-1);
     color: var(--ui-muted);
     font-size: var(--ui-text-meta);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
   }
 }
 
@@ -136,7 +144,7 @@
     color: var(--ui-text);
     font-family: inherit;
     font-size: var(--ui-text-label);
-    font-weight: 400;
+    font-weight: var(--ui-weight-regular);
     line-height: 1.25rem;
     box-shadow: var(--ui-shadow-2);
     scrollbar-width: thin;
@@ -151,7 +159,7 @@
     background: transparent;
     padding: var(--ui-space-1-5) var(--ui-space-2-5);
     color: var(--ui-text);
-    font-weight: 400;
+    font-weight: var(--ui-weight-regular);
     white-space: normal;
     overflow-wrap: anywhere;
     cursor: pointer;
@@ -163,7 +171,7 @@
   }
 
   :root select option:checked {
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
   }
 
   :root select option:disabled {
@@ -183,14 +191,14 @@
     padding: 0.1875rem 0;
     color: var(--ui-muted);
     font-size: var(--ui-text-meta);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
   }
 
   :root select optgroup::legend {
     padding: var(--ui-space-1-5) var(--ui-space-2-5) var(--ui-space-1);
     color: var(--ui-muted);
     font-size: var(--ui-text-meta);
-    font-weight: 500;
+    font-weight: var(--ui-weight-medium);
   }
 }
 
@@ -229,7 +237,7 @@
 }
 
 :root .ui-dropdown-item[aria-selected="true"] {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 
 /* A quiet neutral tag beside a choice's label, such as the workflow's default.

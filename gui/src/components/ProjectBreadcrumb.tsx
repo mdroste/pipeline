@@ -25,7 +25,7 @@ export default function ProjectBreadcrumb({
     };
   }, [projectId]);
   return (
-    <nav className="ui-location" aria-label="Location">
+    <nav className="ui-location max-w-[25rem]" aria-label="Location">
       <Button
         size="sm"
         variant="link"
@@ -38,7 +38,7 @@ export default function ProjectBreadcrumb({
           })
         }
       >
-        {name}
+        <span className="truncate">{name}</span>
       </Button>
     </nav>
   );

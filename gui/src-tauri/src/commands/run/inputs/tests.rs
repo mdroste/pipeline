@@ -162,3 +162,53 @@ async fn attachments_capture_code_and_a_bounded_tree_separately_from_planning() 
     assert_eq!(manifest.extra_input_sources, provided);
     assert_eq!(manifest.extra_inputs, captured.persisted_inputs);
 }
+
+#[tokio::test]
+async fn a_document_that_cannot_be_read_is_named() {
+    let selected = tempfile::tempdir().unwrap();
+    let appendix = selected.path().join("Online appendix.docx");
+    std::fs::write(&appendix, "not a Word file").unwrap();
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    config.extraction.method = "pdftotext".into();
+    let mut provided = HashMap::new();
+    crate::commands::attachments::add(&mut provided, vec![appendix.to_string_lossy().into_owned()])
+        .unwrap();
+    let inputs = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    let mut writer = crate::runs::RunWriter::create_in(store.path(), "unreadable").unwrap();
+    let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let active = crate::run_scope::ActiveScope::begin("unreadable-attachment-fixture");
+    let captured = crate::run_scope::scoped(active.scope().clone(), async {
+        let _settings = crate::review_run::settings::freeze_for_run(Default::default());
+        capture_named_inputs(&bus, &config, &provided, 100, &inputs, &mut writer).await
+    })
+    .await;
+    let error = captured.err().unwrap();
+    assert!(
+        error.starts_with("Optional document · Online appendix.docx: "),
+        "{error}"
+    );
+    assert_eq!(
+        name_failure("Appendix", "Pipeline cancelled".into()),
+        "Pipeline cancelled"
+    );
+}
+
+#[test]
+fn a_file_over_the_workflow_limit_is_refused_in_megabytes() {
+    let selected = tempfile::tempdir().unwrap();
+    let data = selected.path().join("data.txt");
+    std::fs::write(&data, vec![b'x'; 1_250_000]).unwrap();
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    config.extraction.extra_inputs = vec![crate::pipeline_config::InputSlot {
+        key: "data".into(),
+        label: "Data".into(),
+        max_bytes: 1_000_000,
+        ..Default::default()
+    }];
+    let provided = HashMap::from([("data".into(), data.to_string_lossy().into_owned())]);
+    assert_eq!(
+        crate::commands::validate_named_input_paths(&config, &provided, true).unwrap_err(),
+        "Named input 'Data' is 1.25 MB; its workflow allows 1 MB"
+    );
+}

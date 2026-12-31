@@ -27,7 +27,7 @@ pub(in crate::workbench) use export::stage_archive;
 pub use format::{ArchiveInspection, ArchiveReport, ExportArchiveRequest, ImportArchiveRequest};
 pub use inspection::inspect_archive;
 pub use omissions::{missing_backup_files, MissingBackupFile};
-pub(in crate::workbench) use portable::FoldedPaths;
+pub(in crate::workbench) use portable::{place_name, FoldedPaths};
 pub(super) use portable::{portable_component, validate_entry_paths, PortablePaths};
 pub use restore::import_archive;
 pub(crate) use transcripts::transcript_role;

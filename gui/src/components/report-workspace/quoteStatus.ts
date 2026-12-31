@@ -1,14 +1,20 @@
-// What Pipeline's own check of a finding's quotations found, in the words the
-// Findings list, its Quote check filter and the evidence labels share.
+// What Pipeline's own check of a finding's quotes found, in the words the
+// Findings list, its Quote check filter, the evidence labels and Details share.
 import type { EvidenceVerificationStatus, Issue } from "../../lib/issues";
 
 export type QuoteCheck = "found" | "partial" | "not_found";
 
-export const QUOTE_CHECK_LABELS: Record<QuoteCheck, string> = {
-  found: "Quote found",
-  partial: "Partial match",
-  not_found: "Quote not found",
-};
+export const QUOTE_CHECK_LABELS: Record<QuoteCheck | "not_checkable", string> =
+  {
+    found: "Found",
+    partial: "Partial match",
+    not_found: "Not found",
+    not_checkable: "Not checkable",
+  };
+
+/** The result where no quote stands beside it, such as "Quote: not found". */
+export const quoteCheckPhrase = (check: QuoteCheck) =>
+  `Quote: ${QUOTE_CHECK_LABELS[check].toLowerCase()}`;
 
 export function quoteCheck(
   status: EvidenceVerificationStatus | undefined,

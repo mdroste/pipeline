@@ -69,9 +69,9 @@ it("edits automatic title preferences and saves each change", async () => {
     expect(await selectOptionLabels(user, modelSelect)).toContain("gpt-mini"),
   );
   const effortSelect = screen.getByRole("combobox", {
-    name: "Title thinking level",
+    name: "Title thinking",
   });
-  expect(await selectOptionLabels(user, effortSelect)).toContain("low");
+  expect(await selectOptionLabels(user, effortSelect)).toContain("Low");
   await chooseOption(user, modelSelect, "gpt-large");
   await waitFor(() =>
     expect(mocks.saveTitlePreferences).toHaveBeenLastCalledWith({
@@ -80,8 +80,8 @@ it("edits automatic title preferences and saves each change", async () => {
       effort: null,
     }),
   );
-  expect(await selectOptionLabels(user, effortSelect)).not.toContain("low");
-  await chooseOption(user, effortSelect, "high");
+  expect(await selectOptionLabels(user, effortSelect)).not.toContain("Low");
+  await chooseOption(user, effortSelect, "High");
   await waitFor(() =>
     expect(mocks.saveTitlePreferences).toHaveBeenLastCalledWith({
       enabled: true,
@@ -117,7 +117,7 @@ it("keeps title settings editable while signed out", async () => {
     "gpt-mini (saved, not available)",
   );
   expect(
-    selectValue(screen.getByRole("combobox", { name: "Title thinking level" })),
+    selectValue(screen.getByRole("combobox", { name: "Title thinking" })),
   ).toBe("low");
   expect(
     screen.getByText("Sign in to ChatGPT to choose a model."),

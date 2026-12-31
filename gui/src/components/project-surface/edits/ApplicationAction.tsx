@@ -1,7 +1,7 @@
 // A restored edit in a different project folder must be checked there
 // before Undo or recovery can be offered. Verification changes no files.
 import type { Application, ProjectRecord } from "../../../lib/projectClient";
-import { Button } from "../../../ui";
+import { Button, Fold } from "../../../ui";
 import type { SurfaceApi } from "../shared";
 
 export default function ApplicationAction({
@@ -20,17 +20,22 @@ export default function ApplicationAction({
   if (body.revalidateIn) {
     const { path, identity } = body.revalidateIn;
     if (!path || !identity)
-      return <p>Connect this project to a folder before restoring files.</p>;
+      return (
+        <p className="edit-history-verify">
+          Connect this project to a folder before restoring files.
+        </p>
+      );
     return (
-      <details className="min-w-0">
-        <summary className="cursor-pointer font-semibold">
-          Verify the new folder
-        </summary>
-        <p className="my-2 break-all">
+      <Fold
+        variant="row"
+        title="Verify the new folder"
+        className="edit-history-verify"
+      >
+        <p className="break-all">
           This edit was saved in a different folder. Confirm that {path} is the
           right project before enabling {undo ? "Undo" : "recovery"}.
         </p>
-        <ul className="mb-2 list-inside list-disc break-all">
+        <ul className="my-2 list-inside list-disc break-all">
           {body.files.map((file) => (
             <li key={file.path}>
               {file.path} ·{" "}
@@ -59,7 +64,7 @@ export default function ApplicationAction({
         >
           Confirm and verify folder
         </Button>
-      </details>
+      </Fold>
     );
   }
   return (

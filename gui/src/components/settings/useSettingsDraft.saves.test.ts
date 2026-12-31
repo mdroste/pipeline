@@ -43,7 +43,7 @@ it("drops a save error once the failed edit is undone", async () => {
 });
 
 it("keeps the stored-key diagnostics after an unrelated save", async () => {
-  const warning = "Could not decrypt OpenAI API key: Decryption failed.";
+  const warning = "Couldn’t decrypt OpenAI API key. Decryption failed.";
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "get_settings")
       return Promise.resolve({

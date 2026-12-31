@@ -122,7 +122,7 @@ describe("report format exports", () => {
       await screen.findByText("Saved paper with review highlights.pdf"),
     ).toBeVisible();
     expect(
-      screen.getByText("3 of 5 findings highlighted; 2 added as page notes."),
+      screen.getByText("3 of 5 findings highlighted. 2 added as page notes."),
     ).toBeVisible();
     expect(notify).not.toHaveBeenCalled();
   });
@@ -149,7 +149,8 @@ describe("report format exports", () => {
     await openMenu();
     await userEvent.setup().click(item("Word…"));
     expect(notify).toHaveBeenCalledWith(
-      "Couldn't export: The Word (.docx) file has changed since this Review ran",
+      "Couldn’t export. The Word (.docx) file has changed since this Review ran",
+      "error",
     );
   });
 
@@ -185,13 +186,13 @@ describe("report format exports", () => {
       return screen.findByRole("button", { name: "PDF with highlights…" });
     };
 
-    it("puts the accepted edits on the manuscript", async () => {
+    it("puts the chosen edits on the manuscript", async () => {
       const button = await open({
         a: { status: "accept" },
         b: { status: "reject" },
       });
       expect(button).toHaveAccessibleDescription(
-        "Your 1 accepted edit, as highlights and notes on a copy of your PDF.",
+        "Your 1 chosen edit, as highlights and notes on a copy of your PDF.",
       );
       await userEvent.setup().click(button);
       expect(invoke).toHaveBeenCalledWith("save_report_annotated_pdf", {
@@ -201,12 +202,12 @@ describe("report format exports", () => {
       // An edit can change several places, so the count is of changes.
       expect(
         await screen.findByText(
-          "2 of 3 changes highlighted; 1 added as page notes.",
+          "2 of 3 changes highlighted. 1 added as page notes.",
         ),
       ).toBeVisible();
     });
 
-    it("puts every edit not skipped there before any is accepted", async () => {
+    it("puts every edit not skipped there before any is chosen", async () => {
       const button = await open({ c: { status: "reject" } });
       expect(button).toHaveAccessibleDescription(
         "2 suggested edits, as highlights and notes on a copy of your PDF.",
@@ -239,6 +240,7 @@ describe("report format exports", () => {
       await openMenu();
       expect(notify).toHaveBeenCalledWith(
         expect.stringContaining("Read failed"),
+        "error",
       );
       expect(screen.queryByRole("button", { name })).toBeNull();
     });

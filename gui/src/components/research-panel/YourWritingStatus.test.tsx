@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("YourWritingStatus", () => {
-  it("says nothing for profiles that don't use Your writing", () => {
+  it("says nothing for profiles that don’t use Your writing", () => {
     for (const preset of [
       { id: "plain", builtIn: true },
       { id: "research", builtIn: true },
@@ -152,7 +152,7 @@ describe("YourWritingStatus", () => {
     );
   });
 
-  it("stays quiet when About you can't be read", async () => {
+  it("stays quiet when About you can’t be read", async () => {
     invoke.mockRejectedValue(new Error("Research data folder is unavailable"));
     const { container } = render(
       <YourWritingStatus effective={harness(WRITING)} />,

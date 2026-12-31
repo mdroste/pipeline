@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ArtifactExplorer from "../ArtifactExplorer";
+import { SourceReading, SourceReadingButtons } from "./SourceReading";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -147,6 +148,28 @@ describe("ArtifactExplorer opened from a finding", () => {
     expect(
       await screen.findByText("Not found in this text"),
     ).toBeInTheDocument();
+  });
+
+  it("leaves Find and the reading settings to the pane around a compact source", async () => {
+    mockBackend({
+      "artifacts/01_technical.md": textContent("markdown", "# Technical"),
+    });
+    const user = userEvent.setup();
+    render(
+      <SourceReading>
+        <SourceReadingButtons />
+        <ArtifactExplorer
+          runId={"run"}
+          fallbackMarkdown=""
+          compact
+          selectionRequest={{ key: 1, relPath: "artifacts/01_technical.md" }}
+        />
+      </SourceReading>,
+    );
+    expect(screen.queryByRole("button", { name: "Find" })).toBeNull();
+    await screen.findByRole("heading", { name: "Technical" });
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(await screen.findByRole("search")).toBeVisible();
   });
 
   it("shows only the requested file in the compact pane", async () => {

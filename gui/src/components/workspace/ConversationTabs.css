@@ -36,7 +36,7 @@
   cursor: default;
 }
 .workspace-conversation-tabs .file-tab[data-active="true"] .file-tab-name {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .workspace-conversation-tabs .file-tab-close {
   width: 1.5rem;
@@ -72,25 +72,6 @@
 }
 .workspace-conversation-tabs .file-tab-name:disabled {
   opacity: 0.5;
-}
-/* The selected conversation is replying. */
-.workspace-tab-working {
-  flex-shrink: 0;
-  width: 0.4375rem;
-  height: 0.4375rem;
-  border-radius: 50%;
-  background: var(--ui-action);
-  animation: workspace-tab-working 1.2s ease-in-out infinite;
-}
-@keyframes workspace-tab-working {
-  50% {
-    opacity: 0.35;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .workspace-tab-working {
-    animation: none;
-  }
 }
 /* Keep the actual tab for keyboard commands, drag and Close. */
 @container (min-width:34rem) {

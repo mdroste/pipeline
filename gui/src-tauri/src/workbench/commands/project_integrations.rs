@@ -329,7 +329,7 @@ pub async fn workbench_github_inspect(workspace_id: String) -> WorkbenchResult<d
             &store,
             &workspace_id,
             "github_collaboration",
-            "GitHub collaboration snapshot",
+            "Pull requests and checks",
             body,
             None,
             &operation,

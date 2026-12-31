@@ -1,10 +1,12 @@
 import { SettingsCardId } from "./SaveState";
 import { useId } from "react";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
-
-import InfoButton from "../InfoButton";
+import { plural } from "../../lib/format";
+import Card from "../../ui/Card";
+import SectionHeading from "../../ui/SectionHeading";
 import Select from "../../ui/Select";
-import { input } from "../../ui/classes";
+import SettingRow from "../../ui/SettingRow";
+import Switch from "../../ui/Switch";
 
 export function SettingsCard({
   id,
@@ -15,26 +17,34 @@ export function SettingsCard({
 }) {
   return (
     <SettingsCardId.Provider value={id}>
-      <section id={id} tabIndex={-1} className="settings-card settings-anchor">
+      <Card id={id} tabIndex={-1} className="settings-card settings-anchor">
         {children}
-      </section>
+      </Card>
     </SettingsCardId.Provider>
   );
 }
 
 export function ProviderHeader({
   name,
+  company,
   description,
   children,
 }: {
   name: string;
+  /** Who runs the provider and issues its keys. */
+  company?: string;
   description?: string;
   children?: React.ReactNode;
 }) {
   return (
     <header className="settings-provider-header">
       <div className="min-w-0 flex-1">
-        <h2 className="settings-section-title">{name}</h2>
+        <SectionHeading level={2}>
+          {name}
+          {company && (
+            <span className="font-normal text-ink-muted"> · {company}</span>
+          )}
+        </SectionHeading>
         {description && (
           <p className="settings-section-description">{description}</p>
         )}
@@ -44,61 +54,50 @@ export function ProviderHeader({
   );
 }
 
+/** How the models of a typed-in server loaded. Its card's Check connection
+ *  loads them again. */
 export function CatalogStatus({
   blocked = false,
   catalog,
   loading,
-  onRefresh,
 }: {
   blocked?: boolean;
   catalog?: ModelCatalog;
   loading?: boolean;
-  onRefresh: () => void;
 }) {
   return (
-    <div className="mt-1.5 flex items-start justify-between gap-3 text-ui-meta text-ink-muted">
-      <span>
-        {loading
-          ? "Loading models…"
-          : blocked
-            ? "Waiting to save. Choose Refresh to load models now."
-            : catalog
-              ? `${catalog.models.length} ${catalog.models.length === 1 ? "model" : "models"}${catalog.stale ? " · list may be out of date" : ""}`
-              : "Models not loaded"}
-        {catalog?.warning && (
-          <span className="block text-warning">{catalog.warning}</span>
-        )}
-      </span>
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={loading}
-        className="shrink-0 underline disabled:opacity-40"
-      >
-        Refresh
-      </button>
+    <div className="mt-1.5 text-ui-meta text-ink-muted">
+      {loading
+        ? "Loading models…"
+        : blocked
+          ? "Models load once this is saved."
+          : catalog
+            ? `${plural(catalog.models.length, "model")}${catalog.stale ? " · list may be out of date" : ""}`
+            : "Models not loaded"}
+      {catalog?.warning && (
+        <span className="block text-warning">{catalog.warning}</span>
+      )}
     </div>
   );
 }
 
 export const selectClass = "w-full";
-export const inputClass = input;
 
 export function SectionHeader({
   title,
   description,
-  help,
+  action,
 }: {
   title: string;
   description?: string;
-  help?: React.ReactNode;
+  /** A count or a small button at the end of the title's line. */
+  action?: React.ReactNode;
 }) {
   return (
     <div className="settings-section-header">
-      <div className="flex items-center gap-1.5">
-        <h2 className="settings-section-title">{title}</h2>
-        {help && <InfoButton label={title}>{help}</InfoButton>}
-      </div>
+      <SectionHeading level={2} action={action}>
+        {title}
+      </SectionHeading>
       {description && (
         <p className="settings-section-description">{description}</p>
       )}
@@ -106,96 +105,43 @@ export function SectionHeader({
   );
 }
 
-export function Field({
-  label,
-  help,
-  children,
-}: {
-  label: string;
-  help?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const labelId = useId();
-  const helpId = useId();
-  return (
-    <div
-      className="settings-field"
-      role="group"
-      aria-labelledby={labelId}
-      aria-describedby={help ? helpId : undefined}
-    >
-      <div id={labelId} className="ui-field-label mb-1.5">
-        <span>{label}</span>
-      </div>
-      {help && (
-        <div id={helpId} className="ui-field-help">
-          {help}
-        </div>
-      )}
-      {children}
-    </div>
-  );
-}
-
-export function SubsectionHeader({
-  label,
-  help,
-}: {
-  label: string;
-  help?: React.ReactNode;
-}) {
-  return (
-    <div className="mb-3 flex items-center gap-1.5 pl-4 text-ui-label font-medium text-ink">
-      <span>{label}</span>
-      {help && <InfoButton label={label}>{help}</InfoButton>}
-    </div>
-  );
-}
-
-/** The on/off control for every settings preference; it looks like
- * ui/Switch, with the description beside the label in a settings row. */
+/** The on/off control for a setting: a Switch in its row. */
 export function Toggle({
+  id,
   label,
   description,
   checked,
   onChange,
   disabled = false,
+  children,
 }: {
+  /** A Settings search target. */
+  id?: string;
   label: string;
   description?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
+  /** How saving it went, under the switch. */
+  children?: React.ReactNode;
 }) {
-  const descriptionId = useId();
+  const switchId = useId();
   return (
-    <div className="settings-toggle">
-      <div className="settings-row-copy">
-        <span className="settings-row-label">{label}</span>
-        {description && (
-          <p id={descriptionId} className="settings-row-description">
-            {description}
-          </p>
-        )}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-label={label}
-        aria-describedby={description ? descriptionId : undefined}
-        aria-checked={checked}
+    <SettingRow
+      id={id}
+      controlId={switchId}
+      label={label}
+      description={description}
+    >
+      <Switch
+        id={switchId}
+        describedBy={description ? `${switchId}-help` : undefined}
+        checked={checked}
         disabled={disabled}
-        onClick={(event) => {
-          event.stopPropagation();
-          onChange(!checked);
-        }}
-        className="ui-toggle"
-      >
-        <span aria-hidden="true" className="ui-toggle-track">
-          <span className="ui-toggle-thumb" />
-        </span>
-      </button>
-    </div>
+        onChange={onChange}
+      />
+      {children}
+    </SettingRow>
   );
 }
 

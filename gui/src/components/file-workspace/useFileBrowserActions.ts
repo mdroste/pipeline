@@ -18,7 +18,7 @@ import {
   parentFolder,
 } from "../../lib/fileTree";
 import { unsavedDraftPaths } from "./useFileBuffers";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { SYSTEM_TRASH } from "../../lib/platform";
 import { confirmDialog, notify, promptDialog } from "../DialogService";
 import type { FileLocation } from "../../lib/fileLinks";
@@ -81,7 +81,7 @@ export function useFileBrowserActions({
       onChanged?.();
       return true;
     } catch (e) {
-      setError(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
+      setError(couldnt(`${what}`, e));
       return false;
     }
   };
@@ -176,7 +176,7 @@ export function useFileBrowserActions({
   };
   const moveTo = async (path = selected) => {
     const target = await promptDialog(
-      `Move ${baseName(path)} to folder (blank for the project's top folder)`,
+      `Move ${baseName(path)} to folder (blank for the project’s top folder)`,
       { defaultValue: parentFolder(path) },
     );
     if (target === null) return;
@@ -218,7 +218,7 @@ export function useFileBrowserActions({
         await refresh([folder]);
         onChanged?.();
       } catch (e) {
-        setError(`Couldn't add the files. ${workbenchErrorMessage(e)}`);
+        setError(couldnt("add the files", e));
       }
     },
     [adapter, refresh, onChanged, setError],

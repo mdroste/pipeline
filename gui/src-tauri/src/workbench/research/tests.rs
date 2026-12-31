@@ -571,7 +571,7 @@ fn derived_availability_and_sections_do_not_change_the_fingerprint() {
     assert!(execution
         .reasons
         .iter()
-        .any(|reason| reason.contains("Needs Allow edits")));
+        .any(|reason| reason.contains("Needs File changes allowed")));
     assert!(execution
         .reasons
         .iter()
@@ -602,6 +602,7 @@ fn derived_availability_and_sections_do_not_change_the_fingerprint() {
     hashed.fingerprint = String::new();
     hashed.module_availability.clear();
     hashed.instruction_sections.clear();
+    super::harness::restore_renamed(&mut hashed);
     let bytes = serde_json::to_vec(&hashed).unwrap();
     assert_eq!(crate::sha256::hex(&bytes), effective.fingerprint);
     assert!(!String::from_utf8(bytes)

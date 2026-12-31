@@ -1,8 +1,15 @@
-// The PDF reader's search bar. The reader keeps what is typed, because its
-// toolbar and keys open, close and repeat the same search.
-import type { RefObject } from "react";
-import IconButton from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
+// The PDF reader's find bar. The reader keeps what is typed, because its
+// toolbar and keys open, close and repeat the same search, and pdf.js
+// searches only when asked.
+import { useState, type RefObject } from "react";
+import FindBar from "../../ui/FindBar";
+
+export interface PdfMatches {
+  current: number;
+  total: number;
+  /** The whole PDF was searched and has none. */
+  missing?: boolean;
+}
 
 export default function PdfFindBar({
   query,
@@ -15,7 +22,7 @@ export default function PdfFindBar({
 }: {
   query: string;
   onQueryChange: (query: string) => void;
-  matches: { current: number; total: number };
+  matches: PdfMatches;
   /** A document is loaded. */
   ready: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -23,66 +30,27 @@ export default function PdfFindBar({
   onSearch: (previous: boolean) => void;
   onClose: () => void;
 }) {
+  // The count belongs to the last search, not to what is typed since.
+  const [searched, setSearched] = useState("");
+  const search = (previous: boolean) => {
+    if (!query.trim() || !ready) return;
+    setSearched(query);
+    onSearch(previous);
+  };
+  const counted = Boolean(query) && searched === query;
   return (
-    <form
-      className="pdf-findbar"
-      aria-label="Search PDF"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        } else if (event.key === "Enter" && event.shiftKey) {
-          event.preventDefault();
-          onSearch(true);
-        }
-      }}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (query.trim() && ready) onSearch(false);
-      }}
-    >
-      <Icon name="search" className="h-4 w-4 shrink-0" />
-      <input
-        ref={inputRef}
-        aria-label="Find in PDF"
-        value={query}
-        placeholder="Find text in PDF"
-        onChange={(e) => onQueryChange(e.target.value)}
-      />
-      <button className="pdf-find-submit" disabled={!query.trim() || !ready}>
-        Find
-      </button>
-      <span
-        className="pdf-find-count"
-        role="status"
-        aria-label="Search matches"
-      >
-        {query ? `${matches.current} / ${matches.total}` : ""}
-      </span>
-      <IconButton
-        label="Previous match"
-        tooltip="Previous match (Shift+Enter)"
-        disabled={!query.trim() || !ready}
-        onClick={() => onSearch(true)}
-      >
-        <Icon name="chevron-left" />
-      </IconButton>
-      <IconButton
-        label="Next match"
-        tooltip="Next match (Enter)"
-        disabled={!query.trim() || !ready}
-        onClick={() => onSearch(false)}
-      >
-        <Icon name="chevron-right" />
-      </IconButton>
-      <IconButton
-        label="Close search"
-        tooltip="Close search (Esc)"
-        onClick={onClose}
-      >
-        <Icon name="close" />
-      </IconButton>
-    </form>
+    <FindBar
+      label="Find in PDF"
+      query={query}
+      onQuery={onQueryChange}
+      found={counted ? matches : null}
+      busy={counted && !matches.total && !matches.missing}
+      ready={ready}
+      inputRef={inputRef}
+      onFind={() => search(false)}
+      onNext={() => search(false)}
+      onPrevious={() => search(true)}
+      onClose={onClose}
+    />
   );
 }

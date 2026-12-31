@@ -9,19 +9,6 @@
 .workspace-model-picker-header {
   padding: var(--ui-space-2-5) var(--ui-space-3) var(--ui-space-2);
 }
-.workspace-model-provider.ui-select-trigger,
-.workspace-model-effort.ui-select-trigger {
-  width: auto;
-  max-width: 75%;
-  min-height: var(--ui-control-height-sm);
-  padding: var(--ui-space-1) var(--ui-space-2);
-  font-size: var(--ui-text-label);
-}
-.workspace-model-provider.ui-select-trigger {
-  border-color: transparent;
-  background: var(--ui-sunken);
-  box-shadow: none;
-}
 .workspace-model-search {
   display: flex;
   align-items: center;
@@ -49,6 +36,18 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 var(--ui-space-1-5) var(--ui-space-1-5);
+}
+.workspace-model-group {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1-5) var(--ui-space-2) var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: var(--ui-weight-medium);
+}
+.workspace-model-group > span {
+  font-weight: var(--ui-weight-regular);
 }
 .workspace-model-option {
   display: flex;
@@ -80,7 +79,7 @@
   margin-top: var(--ui-space-0-5);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
 }
 .workspace-model-tag {
   flex-shrink: 0;
@@ -96,38 +95,4 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
   overflow-wrap: anywhere;
-}
-.workspace-model-account {
-  border-top: 1px solid var(--ui-border);
-  padding: 0 var(--ui-space-3);
-  font-size: var(--ui-text-meta);
-  color: var(--ui-muted);
-}
-.workspace-model-plan {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  padding-block: var(--ui-space-2-5);
-}
-.workspace-model-account[open] {
-  padding-bottom: var(--ui-space-3);
-}
-.workspace-model-account summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-2-5) 0;
-  list-style: none;
-  cursor: pointer;
-}
-.workspace-model-account summary::-webkit-details-marker {
-  display: none;
-}
-.workspace-model-account summary:hover {
-  color: var(--ui-text);
-}
-.workspace-model-account[open] summary svg {
-  transform: rotate(180deg);
 }

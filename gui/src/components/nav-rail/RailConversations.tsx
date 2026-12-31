@@ -23,7 +23,7 @@ const runningBadge = (running: readonly Running[]) => {
   return (
     <Badge
       kind={waiting ? "attention" : "running"}
-      label={waiting ? "Needs your approval" : "Responding"}
+      label={waiting ? "Waiting for your approval" : "Responding"}
     />
   );
 };
@@ -94,7 +94,7 @@ export default function RailConversations({
           disabled={disabled}
           onClick={onCreateSession}
         >
-          <Icon name="plus" className="h-3.5 w-3.5" />
+          <Icon name="plus" />
         </IconButton>
       </div>
       <nav aria-label="Conversations" className="nav-slot">
@@ -169,7 +169,7 @@ export default function RailConversations({
         {!onShowAll && expanded && hasOlderSessions && (
           <NavChild
             quiet
-            label="Show older conversations"
+            label="Show more"
             onClick={() => onLoadOlderSessions?.()}
           />
         )}

@@ -9,9 +9,8 @@ import {
 import { executionClient } from "../../lib/workbench/executionClient";
 import type { DetectedToolchain } from "../../lib/workbench/toolchains";
 import type { BuildConfig } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { Text } from "./shared";
-import { Button, Fold } from "../../ui";
+import { couldnt } from "../../lib/workbenchError";
+import { Button, Fold, Spinner, TextField } from "../../ui";
 
 export default function ManuscriptTexTools({
   workspaceId,
@@ -27,11 +26,12 @@ export default function ManuscriptTexTools({
   const savedChoice = useRef(saved);
   savedChoice.current = saved;
   const [tools, setTools] = useState<DetectedToolchain[]>([]);
-  const [status, setStatus] = useState("Looking for TeX…");
+  /** What was found; null while looking. */
+  const [status, setStatus] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    setStatus("Looking for TeX…");
+    setStatus(null);
     void executionClient
       .detectToolchains(workspaceId)
       .then((report) => {
@@ -66,25 +66,29 @@ export default function ManuscriptTexTools({
           });
       })
       .catch((error) => {
-        if (live)
-          setStatus(`Couldn't look for TeX. ${workbenchErrorMessage(error)}`);
+        if (live) setStatus(couldnt("look for TeX", error));
       });
     return () => {
       live = false;
     };
   }, [workspaceId, attempt]);
   const matching = tools.filter((t) => engineName(t.path) === config.engine);
+  const current = matching.find((t) => t.path === config.executable);
   return (
     <div className="space-y-2">
-      <p className="text-xs text-ink-muted" role="status">
-        {matching.some((t) => t.path === config.executable)
-          ? `${config.engine} detected · ${matching.find((t) => t.path === config.executable)?.version ?? "Ready"}`
-          : status}
-      </p>
+      {current || status ? (
+        <p className="text-ui-meta text-ink-muted" role="status">
+          {current
+            ? `${config.engine} detected · ${current.version ?? "Ready"}`
+            : status}
+        </p>
+      ) : (
+        <Spinner inline label="Looking for TeX…" />
+      )}
       {tools.length > 0 &&
         config.engine !== "latexmk" &&
         !tools.some((t) => engineName(t.path) === "latexmk") && (
-          <p className="text-xs text-ink-muted">
+          <p className="text-ui-meta text-ink-muted">
             latexmk isn’t installed, so a build runs {config.engine} once and
             leaves citations as “?”.
           </p>
@@ -101,11 +105,11 @@ export default function ManuscriptTexTools({
             {tool.version ? ` (${tool.version})` : ""}
           </Button>
         ))}
-        <Text
+        <TextField
           label="TeX executable path (optional)"
           value={config.executable ?? ""}
-          onChange={(executable) =>
-            setConfig((c) => ({ ...c, executable: executable || null }))
+          onChange={(e) =>
+            setConfig((c) => ({ ...c, executable: e.target.value || null }))
           }
         />
         <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>

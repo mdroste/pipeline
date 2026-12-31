@@ -8,14 +8,13 @@ import { open } from "@tauri-apps/plugin-shell";
 import { notify } from "../DialogService";
 import { doiUrl } from "../../lib/issues";
 import { projectIntegrations } from "../../lib/projectIntegrations";
-import { relativeTime } from "../../lib/time";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { useSource } from "./data";
 import { Action, List, project, Row, type Props } from "./Rows";
 import { limitOf } from "./layout";
 
 const link = (url: string) =>
-  void open(url).catch(() => notify("Couldn't open this link."));
+  void open(url).catch(() => notify("Couldn’t open this link.", "error"));
 
 export default function Reading({ tile, projects, revision, refresh }: Props) {
   const ids = projects.map((p) => p.id).slice(0, 100);
@@ -43,7 +42,7 @@ export default function Reading({ tile, projects, revision, refresh }: Props) {
       await projectIntegrations.readingState(workspaceId, id, state);
       refresh();
     } catch (e) {
-      notify(workbenchErrorMessage(e));
+      notify(workbenchErrorMessage(e), "error");
     }
   }
   const rows = [
@@ -53,13 +52,10 @@ export default function Reading({ tile, projects, revision, refresh }: Props) {
         <Row
           key={r.id}
           title={r.title}
-          meta={[
-            name(r.workspaceId),
-            "Reading inbox",
-            r.retrievedAt && relativeTime(r.retrievedAt),
-          ]
+          meta={[name(r.workspaceId), "Reading inbox"]
             .filter(Boolean)
             .join(" · ")}
+          time={r.retrievedAt}
           onClick={() =>
             r.url ? link(r.url) : project(r.workspaceId, "documents")
           }
@@ -81,33 +77,17 @@ export default function Reading({ tile, projects, revision, refresh }: Props) {
       ),
     })),
     ...(zotero.data ?? []).map((z) => {
-      const meta = [
-        "Zotero",
-        z.authors,
-        z.year,
-        z.added && "Added " + relativeTime(z.added),
-      ]
-        .filter(Boolean)
-        .join(" · ");
       const target = z.doi ? doiUrl(z.doi) : z.url;
       return {
         at: z.added,
-        row: target ? (
+        row: (
           <Row
             key={z.key}
             title={z.title}
-            meta={meta}
-            onClick={() => link(target)}
+            meta={["Zotero", z.authors, z.year].filter(Boolean).join(" · ")}
+            time={z.added}
+            onClick={target ? () => link(target) : undefined}
           />
-        ) : (
-          <div key={z.key} className="dash-row">
-            <span className="dash-target">
-              <span className="dash-copy">
-                <strong>{z.title}</strong>
-                <span>{meta}</span>
-              </span>
-            </span>
-          </div>
         ),
       };
     }),
@@ -121,7 +101,7 @@ export default function Reading({ tile, projects, revision, refresh }: Props) {
       ]}
       projects={projects}
       limit={limit}
-      empty="Nothing waiting to be read."
+      empty="Nothing to read."
       rows={rows.map((r) => r.row)}
     />
   );

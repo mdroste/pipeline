@@ -228,6 +228,9 @@ pub struct GoogleFunctionResponse {
 #[derive(Debug, Deserialize)]
 pub struct GoogleResponse {
     pub candidates: Option<Vec<GoogleCandidate>>,
+    /// Says why a prompt was blocked. Such a reply has no candidates.
+    #[serde(rename = "promptFeedback")]
+    pub prompt_feedback: Option<serde_json::Value>,
     pub error: Option<GoogleError>,
     #[serde(rename = "usageMetadata")]
     pub usage_metadata: Option<serde_json::Value>,

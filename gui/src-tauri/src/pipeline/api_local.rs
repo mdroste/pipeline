@@ -114,7 +114,7 @@ pub async fn call_local_api(call: ProviderCall<'_>, settings: &Settings) -> Resu
     if overrides.pdf_attachment.is_some() {
         return Err(
             "Local provider: PDF attachments are not supported by local servers. \
-             Use PaddleOCR-VL or pdftotext extraction with the local provider."
+             Choose Full Parser or Text layer to read the PDF."
                 .into(),
         );
     }

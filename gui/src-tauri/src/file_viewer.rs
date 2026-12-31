@@ -23,9 +23,10 @@ pub fn check_openable(path: &str, executable: bool) -> Result<(), &'static str> 
 
 /// Whether the file behind `file`, named by `path`, is a program as far as
 /// `check_openable` goes. Windows has no execute bits. A volume that keeps them
-/// is taken at its word. On one that invents them every file looks like a
-/// program, so the contents decide, and a name with no extension still counts,
-/// because macOS treats such a file as a program there and runs it in a terminal.
+/// is taken at its word. On one that invents them, or may be passing on invented
+/// ones, every file can look like a program, so the contents decide, and a name
+/// with no extension still counts, because macOS treats such a file as a program
+/// there and runs it in a terminal.
 pub fn marked_as_program(path: &str, file: &std::fs::File) -> std::io::Result<bool> {
     #[cfg(unix)]
     {
@@ -33,7 +34,9 @@ pub fn marked_as_program(path: &str, file: &std::fs::File) -> std::io::Result<bo
         if file.metadata()?.permissions().mode() & 0o111 == 0 {
             return Ok(false);
         }
-        if crate::safety::volume_keeps_permissions(file) {
+        if crate::safety::volume_keeps_permissions(file)
+            && !crate::safety::volume_relays_permissions(file)
+        {
             return Ok(true);
         }
         let mut start = [0; 4];
@@ -88,8 +91,11 @@ pub fn runnable_by_system(path: &str) -> bool {
     };
     matches!(
         extension,
-        "app"
+        "afploc"
+            | "ahk"
+            | "app"
             | "appimage"
+            | "appinstaller"
             | "appref-ms"
             | "application"
             | "appx"
@@ -109,6 +115,8 @@ pub fn runnable_by_system(path: &str) -> bool {
             | "exe"
             | "fileloc"
             | "fish"
+            | "flatpakref"
+            | "ftploc"
             | "gadget"
             | "hta"
             | "img"
@@ -116,6 +124,7 @@ pub fn runnable_by_system(path: &str) -> bool {
             | "inf"
             | "iso"
             | "jar"
+            | "jnlp"
             | "jse"
             | "ksh"
             | "library-ms"
@@ -132,6 +141,7 @@ pub fn runnable_by_system(path: &str) -> bool {
             | "pkg"
             | "ps1"
             | "psm1"
+            | "rdp"
             | "reg"
             | "rpm"
             | "scf"
@@ -151,14 +161,21 @@ pub fn runnable_by_system(path: &str) -> bool {
             | "vbs"
             | "vhd"
             | "vhdx"
+            | "vncloc"
             | "webloc"
+            | "website"
+            | "wll"
             | "workflow"
             | "ws"
             | "wsc"
             | "wsf"
             | "wsh"
+            | "xll"
             | "zsh"
-    ) || (cfg!(windows) && extension == "js")
+    )
+        // Windows itself runs the first; an installed language runs its own.
+        // Elsewhere these open in an editor.
+        || (cfg!(windows) && matches!(extension, "js" | "php" | "pl" | "rb" | "tcl"))
         // The python.org installers make these open by running them.
         || (cfg!(any(windows, target_os = "macos"))
             && matches!(extension, "py" | "pyc" | "pyo" | "pyw" | "pyz" | "pyzw"))
@@ -230,7 +247,7 @@ pub fn reveal(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut c = std::process::Command::new("/usr/bin/open");
-        c.arg("-R").arg(path);
+        c.args(["-R", "--"]).arg(path);
         c
     };
     #[cfg(target_os = "windows")]
@@ -267,7 +284,7 @@ pub fn open_copy_with(application: &Path, name: &Path, bytes: &[u8]) -> Result<(
     let (folder, copy) = stage_editable_copy(name, bytes).map_err(|error| error.to_string())?;
     launch_with(&application, &copy)?;
     // The chosen application may read or save the copy after the launcher
-    // returns. Keep it in the system temporary folder for that app.
+    // returns, so the copy stays for a few days after its last change.
     let _ = folder.keep();
     Ok(())
 }
@@ -286,7 +303,7 @@ fn stage_editable_copy(
         use std::os::unix::fs::PermissionsExt as _;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    let folder = builder.tempdir()?;
+    let folder = builder.tempdir_in(crate::private_temp::kept()?)?;
     let copy = folder.path().join(name);
     std::fs::write(&copy, bytes)?;
     Ok((folder, copy))

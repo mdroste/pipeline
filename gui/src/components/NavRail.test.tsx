@@ -216,7 +216,7 @@ describe("NavRail", () => {
     expect(props.onNewRun).not.toHaveBeenCalled();
   });
 
-  it("marks no Reviews row while New review's setup is open", () => {
+  it("marks no Reviews row while New review’s setup is open", () => {
     render(<NavRail {...railProps({ activePage: "main" })} />);
     const reviews = within(screen.getByRole("group", { name: "Reviews" }));
     for (const row of reviews.getAllByRole("button"))
@@ -539,7 +539,7 @@ describe("NavRail", () => {
     expect(screen.getByLabelText("running")).toBeVisible();
 
     renderRail({ workspaceAttention: true });
-    expect(screen.getByLabelText("needs attention")).toBeVisible();
+    expect(screen.getByLabelText("needs you")).toBeVisible();
   });
 
   it("marks the row each review page belongs to", () => {
@@ -684,7 +684,7 @@ describe("NavRail", () => {
     { dependenciesLoading: true, expected: "Checking tools" },
     { dependenciesError: "Offline", expected: "Check failed" },
   ])(
-    "doesn't claim tools are ready during $expected",
+    "doesn’t claim tools are ready during $expected",
     ({ expected, ...props }) => {
       renderRail({ collapsed: true, dependenciesReady: true, ...props });
       expect(screen.getByRole("button", { name: expected })).toBeVisible();
@@ -712,7 +712,7 @@ describe("NavRail", () => {
     ).toEqual(["Settings", "Help", "Setup needed"]);
   });
 
-  it("shows a row's full name as a tooltip only when the name is cut off", () => {
+  it("shows a row’s full name as a tooltip only when the name is cut off", () => {
     renderRail({ activePage: "history" });
     const row = screen.getByRole("button", { name: "Review history" });
     const label = row.querySelector(".nav-row-label")!;

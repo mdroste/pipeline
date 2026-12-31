@@ -63,6 +63,13 @@ pub fn run(args: Vec<String>) -> ! {
         }
     };
     let code = rt.block_on(async {
+        // The other commands only read or write files, and leave engines alone.
+        if matches!(
+            command,
+            Command::Run(_) | Command::Check(_) | Command::Batch(_) | Command::Models(_)
+        ) {
+            crate::local_models::engine::end_leftover().await;
+        }
         let code = dispatch(command).await;
         crate::pipeline::codex_server::shutdown().await;
         crate::local_models::lm_studio::shutdown().await;

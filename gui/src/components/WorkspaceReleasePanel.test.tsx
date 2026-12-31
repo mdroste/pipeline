@@ -72,10 +72,12 @@ it("maps archived project folders in a form instead of a native prompt", async (
   );
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Restore research backup" }),
+    screen.getByRole("button", { name: "Restore research backup…" }),
   );
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalled());
-  expect(mocks.confirmDialog.mock.calls[0][0]).toContain("/old/paper-a");
+  expect(mocks.confirmDialog.mock.calls[0][0]).toContain(
+    "Restores into an empty research data folder.",
+  );
   // A specific confirm label, never "Continue".
   expect(mocks.confirmDialog.mock.calls[0][1]).toMatchObject({
     title: "Restore this research backup?",
@@ -114,7 +116,7 @@ it("rejects a relative folder path and lets the user cancel the restore", async 
   mocks.confirmDialog.mockResolvedValue(true);
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Restore research backup" }),
+    screen.getByRole("button", { name: "Restore research backup…" }),
   );
   const first = await screen.findByRole("textbox", {
     name: "Folder on this computer for /old/paper-a",
@@ -135,7 +137,7 @@ it("stops before choosing folders when the restore warning is declined", async (
   mocks.confirmDialog.mockResolvedValue(false);
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Restore research backup" }),
+    screen.getByRole("button", { name: "Restore research backup…" }),
   );
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalled());
   expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
@@ -154,7 +156,7 @@ it("reports a finished export without a native alert", async () => {
   });
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Export research backup" }),
+    screen.getByRole("button", { name: "Back up research data…" }),
   );
   await waitFor(() =>
     expect(mocks.notify).toHaveBeenCalledWith(
@@ -188,7 +190,7 @@ it("asks before leaving out missing files and reports what it left out", async (
   });
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Export research backup" }),
+    screen.getByRole("button", { name: "Back up research data…" }),
   );
   await waitFor(() =>
     expect(mocks.exportResearchArchive).toHaveBeenCalledWith(
@@ -222,18 +224,18 @@ it("names every file it left out in a dialog that stays open", async () => {
     portabilityNote: "Folders are not included.",
     omittedFiles: [],
     leftOut: [
-      { reason: "Windows can't use these names.", items: names },
+      { reason: "Windows can’t use these names.", items: names },
       { reason: "One paper in Your writing was left out.", items: [] },
     ],
   });
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Export research backup" }),
+    screen.getByRole("button", { name: "Back up research data…" }),
   );
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(1));
   const [message, options] = mocks.confirmDialog.mock.calls[0];
   expect(message).toContain("Exported 1 project");
-  expect(message).toContain("Windows can't use these names.\n• Paper");
+  expect(message).toContain("Windows can’t use these names.\n• Paper");
   for (const name of names) expect(message).toContain(`• ${name}`);
   expect(message).toContain("One paper in Your writing was left out.");
   expect(message).toContain("Folders are not included.");
@@ -249,7 +251,7 @@ it("saves nothing when leaving out missing files is declined", async () => {
   mocks.confirmDialog.mockResolvedValue(false);
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Export research backup" }),
+    screen.getByRole("button", { name: "Back up research data…" }),
   );
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalled());
   expect(mocks.save).not.toHaveBeenCalled();
@@ -278,7 +280,7 @@ it("warns before restoring a backup with left-out files and lists them after", a
   });
   render(panel());
   fireEvent.click(
-    screen.getByRole("button", { name: "Restore research backup" }),
+    screen.getByRole("button", { name: "Restore research backup…" }),
   );
   await waitFor(() => expect(reload).toHaveBeenCalled());
   Object.defineProperty(window, "location", {

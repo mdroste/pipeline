@@ -73,6 +73,7 @@ const EMPTIED: &[&str] = &[
     "chat_approvals",
     "execution_authorizations",
     "execution_plan_state",
+    "folder_volumes",
     "project_operations",
     "research_fts",
     "storage_trash",

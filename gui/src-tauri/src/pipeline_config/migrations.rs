@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+mod adoption;
 mod catalog;
 mod declaude;
 mod prompts;
@@ -18,6 +19,7 @@ mod read_only;
 mod retirement;
 mod suites;
 
+use adoption::adopt_new_builtins;
 pub(super) use catalog::{migrate_builtin_catalog, record_fresh_install_markers};
 use retirement::archive_profile_file;
 pub(super) use retirement::migrate_renamed_builtin_ids;
@@ -210,8 +212,7 @@ pub(super) fn ensure_migrated() -> Result<(), String> {
         // hidden markers. Preserve edits before declaring that step complete.
         initialize_catalog(&profiles, &crate::settings::replace_active_profile_if)?;
     }
-    migrate_builtin_catalog(&profiles, &crate::settings::replace_active_profile_if)?;
-    refresh_builtins_once(&profiles)?;
+    update_builtins(&profiles, &crate::settings::replace_active_profile_if)?;
 
     // Self-heal settings that still point at a retired or renamed built-in
     // whose file no longer exists (a restored older settings backup, or a
@@ -236,6 +237,17 @@ pub(super) fn ensure_migrated() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Bring the built-in files to this release. Whatever in them is the
+/// researcher's is kept as a workflow of its own before anything is rewritten.
+pub(super) fn update_builtins(
+    profiles: &Path,
+    switch: &impl Fn(&str, &str) -> Result<bool, String>,
+) -> Result<(), String> {
+    migrate_builtin_catalog(profiles, switch)?;
+    adopt_new_builtins(profiles, switch)?;
+    refresh_builtins_once(profiles)
 }
 
 /// The profile stores whose built-ins this process has already brought to the

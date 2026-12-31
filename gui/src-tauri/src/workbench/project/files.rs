@@ -554,6 +554,7 @@ impl SafeRoot {
                 ));
             }
             let _ = is_executable;
+            let mut attributes = 0;
             if let Some(expected) = expected {
                 // The exclusive handle admits no writer from this check through
                 // the rename, so the claimed bytes are the verified bytes.
@@ -565,6 +566,7 @@ impl SafeRoot {
                 if hash(&Self::windows_bytes(&mut original)?) != expected {
                     return Err(external());
                 }
+                attributes = windows::attributes(&original).map_err(err)?;
                 windows::rename_new(&original, &claim_name).map_err(err)?;
             } else if windows::exists(&directory, name).map_err(err)? {
                 return Err(WorkbenchError::conflict(format!(
@@ -582,6 +584,8 @@ impl SafeRoot {
                     let _ = windows::delete(&file);
                     return Err(WorkbenchError::conflict(format!("Could not place {path} without overwriting another edit: {placement_error}. Recover this application.")));
                 }
+                // The new content is in place whether or not the drive keeps these.
+                let _ = windows::set_attributes(&file, attributes);
             }
             Ok(())
         }

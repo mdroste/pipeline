@@ -47,7 +47,7 @@ fn after_screen(p: &mut Portfolio) {
         p.run.reason="No candidate cleared the feasibility and contribution screen; all proposals and objections are retained".into();
         p.run.due_at = None;
     } else if p.run.definition.proposal_reviewers == 0 {
-        ready(p, Phase::Shortlist, "Preparing the project shortlist");
+        ready(p, Phase::Shortlist, "Preparing the shortlist");
     } else {
         ready(
             p,
@@ -256,7 +256,7 @@ pub fn consume(
             }
             let count = p.run.definition.idea_agents;
             if count == 0 || output["completedIdeaAgents"].as_u64() != Some(u64::from(count)) {
-                return Err("The provider did not confirm the requested idea subagents".into());
+                return Err("The provider did not confirm the requested idea assistants".into());
             }
             let Ideas { ideas } = validate::response(output)?;
             if ideas.len() != p.run.definition.candidate_count {
@@ -400,7 +400,7 @@ pub fn consume(
                 p.run.phase = Phase::Select;
                 p.run.selection_since = Some(now());
                 p.run.due_at = None;
-                p.run.reason = "Choose the projects to develop from the reviewed shortlist".into();
+                p.run.reason = "Choose the ideas to develop from the shortlist".into();
             } else {
                 p.run.selected = s.recommended.clone();
                 p.papers = s.recommended.into_iter().map(Paper::new).collect();
@@ -533,7 +533,7 @@ pub fn consume(
                 "partial"
             }
             .into();
-            p.run.reason=format!("Delivered {n} paper drafts of {} requested. Evidence requirements met for {supported}; researcher acceptance is separate.",p.run.definition.paper_count);
+            p.run.reason=format!("Delivered {n} paper drafts of {} requested. Evidence is complete for {supported}. Whether to accept them is your decision.",p.run.definition.paper_count);
             p.run.due_at = None;
         }
         Phase::Select => return Err("Project selection requires a saved selection decision".into()),

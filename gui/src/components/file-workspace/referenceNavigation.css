@@ -1,3 +1,4 @@
+/* The panel under the editor: Back, and the preview of a reference. */
 .reference-tools {
   flex: 0 1 auto;
   max-height: 45%;
@@ -8,48 +9,40 @@
   font-size: var(--ui-text-meta);
   overflow-wrap: anywhere;
 }
-.reference-tools section,
-.reference-tools p,
-.reference-tools details {
-  padding: var(--ui-space-1) var(--ui-space-2-5);
+.reference-tools section {
+  padding: 0 var(--ui-space-3) var(--ui-space-2);
+}
+.reference-tools p {
+  padding-block: var(--ui-space-1);
 }
 .reference-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-0-5) var(--ui-space-2);
-  padding: var(--ui-space-0-5) var(--ui-space-1-5);
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-3);
   position: sticky;
   top: 0;
   background: var(--ui-sunken);
 }
-.reference-tools button:not(.ui-select-trigger) {
-  padding: 3px 6px;
-  border-radius: var(--ui-radius-sm);
-  color: inherit;
-  text-align: left;
+.reference-close {
+  margin-left: auto;
 }
-.reference-tools button:not(.ui-select-trigger):hover {
-  background: var(--ui-sunken);
+.reference-root + .reference-close {
+  margin-left: 0;
 }
 .reference-root {
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
-}
-.reference-root .ui-select-trigger {
-  max-width: 75%;
+  min-width: 0;
+  margin-left: auto;
 }
 .reference-hit {
   border-top: 1px solid var(--ui-border);
   padding: var(--ui-space-1) 0;
 }
-.reference-hit button {
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 .reference-hit pre {
-  margin: var(--ui-space-1) var(--ui-space-1-5);
+  margin: var(--ui-space-1) 0;
   white-space: pre-wrap;
   font: 12px/1.5 var(--file-mono);
 }

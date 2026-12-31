@@ -13,6 +13,7 @@ import Badge from "../ui/Badge";
 import IconButton from "../ui/IconButton";
 import Skeleton from "../ui/Skeleton";
 import Tooltip from "../ui/Tooltip";
+import WorkStatus from "../ui/WorkStatus";
 import { Icon } from "../ui/icons";
 import { withShortcut } from "./app/shortcuts";
 import ActivityTray, { type ActivityTrayProps } from "./nav-rail/ActivityTray";
@@ -193,13 +194,15 @@ export default function NavRail({
     workspaceAttention || workspaceActive ? (
       <Badge
         kind={workspaceAttention ? "attention" : "running"}
-        label={workspaceAttention ? "needs attention" : "running"}
+        label={workspaceAttention ? "needs you" : "running"}
       />
     ) : undefined;
   const reviewStatus = reviewsRunning > 0 && (
-    <span className="nav-count" aria-label={`${reviewsRunning} running`}>
-      <span aria-hidden="true" className="nav-spinner" />
-    </span>
+    <WorkStatus
+      state="running"
+      size="row"
+      label={`${reviewsRunning} running`}
+    />
   );
   const automationStatus = tasksAttention ? (
     <Badge kind="attention" label="Automation update" />
@@ -585,7 +588,7 @@ export default function NavRail({
             className="nav-search"
             onClick={onSearch}
           >
-            <Icon name="search" className="h-[17px] w-[17px]" />
+            <Icon name="search" />
           </IconButton>
         )}
       </div>

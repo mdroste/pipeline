@@ -13,14 +13,16 @@ import {
   type SchedulePreset,
 } from "./schedulePresentation";
 import { type Trigger } from "../../lib/taskTypes";
-import {
-  localDateTime,
-  localDateTimeHint,
-  readLocalDateTime,
-} from "../../lib/localDateTime";
-import { NumberField } from "./NumberField";
+import { localDateTime, readLocalDateTime } from "../../lib/localDateTime";
+import Button from "../../ui/Button";
+import Field from "../../ui/Field";
+import NumberField from "../../ui/NumberField";
+import Notice from "../../ui/Notice";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
+import Tag from "../../ui/Tag";
+import TextField from "../../ui/TextField";
 import { EventTiming, eventNote, startingEvent } from "./EventTiming";
 
 /** The one choice under When. Repeat covers both saved forms of a repeating
@@ -54,7 +56,6 @@ export function Timing({
     value.kind === "interval" ? intervalUnit(value.seconds) : 86400,
   );
   const zoneList = useId();
-  const hintId = useId();
   const zones = useMemo(
     () =>
       [
@@ -144,10 +145,9 @@ export function Timing({
         )}
         {value.kind === "once" && (
           <>
-            <input
-              className="ui-input"
-              aria-label="Start date and time"
-              aria-describedby={hintId}
+            <TextField
+              label="Start date and time"
+              hideLabel
               type="datetime-local"
               value={localDateTime(new Date(value.at * 1000))}
               onChange={(e) => {
@@ -159,9 +159,8 @@ export function Timing({
                   });
               }}
             />
-            <button
-              type="button"
-              className="ui-button ui-button--sm"
+            <Button
+              size="sm"
               onClick={() =>
                 onChange({
                   kind: "once",
@@ -170,23 +169,26 @@ export function Timing({
               }
             >
               In one hour
-            </button>
+            </Button>
           </>
         )}
         {value.kind === "interval" && (
           <>
-            <label className="task-field">
-              Every{" "}
-              <NumberField
-                aria-label="Interval amount"
-                min={1}
-                max={31536000 / unit}
-                value={value.seconds / unit}
-                onChange={(amount) =>
-                  onChange({ ...value, seconds: amount * unit })
-                }
-              />{" "}
-            </label>
+            <Field label="Every">
+              {(field) => (
+                <NumberField
+                  id={field.id}
+                  className="w-24"
+                  aria-label="Interval amount"
+                  min={1}
+                  max={31536000 / unit}
+                  value={value.seconds / unit}
+                  onChange={(amount) =>
+                    onChange({ ...value, seconds: amount * unit })
+                  }
+                />
+              )}
+            </Field>
             <Select
               label="Interval unit"
               value={String(unit)}
@@ -207,31 +209,26 @@ export function Timing({
                 { value: "86400", label: "days" },
               ]}
             />
-            <label className="task-field">
-              First run{" "}
-              <input
-                className="ui-input"
-                aria-label="First run"
-                aria-describedby={hintId}
-                type="datetime-local"
-                value={localDateTime(new Date(value.anchor * 1000))}
-                onChange={(e) => {
-                  const anchor = readLocalDateTime(e.target);
-                  if (anchor !== null)
-                    onChange({
-                      ...value,
-                      anchor,
-                    });
-                }}
-              />
-            </label>
+            <TextField
+              label="First run"
+              type="datetime-local"
+              value={localDateTime(new Date(value.anchor * 1000))}
+              onChange={(e) => {
+                const anchor = readLocalDateTime(e.target);
+                if (anchor !== null)
+                  onChange({
+                    ...value,
+                    anchor,
+                  });
+              }}
+            />
           </>
         )}
         {value.kind === "calendar" && (
           <>
-            <input
-              className="ui-input"
-              aria-label="Time of day"
+            <TextField
+              label="Time of day"
+              hideLabel
               type="time"
               value={`${String(value.hour).padStart(2, "0")}:${String(value.minute).padStart(2, "0")}`}
               onChange={(e) => {
@@ -240,9 +237,9 @@ export function Timing({
                   onChange({ ...value, hour, minute });
               }}
             />
-            <input
-              className="ui-input"
-              aria-label="Time zone"
+            <TextField
+              label="Time zone"
+              hideLabel
               list={zoneList}
               value={value.timezone}
               onChange={(e) => onChange({ ...value, timezone: e.target.value })}
@@ -254,18 +251,16 @@ export function Timing({
                 </option>
               ))}
             </datalist>
-            <p className="task-muted">
-              {zoneLabel(value.timezone)}
-              {value.timezone === zone() ? " · This computer’s time zone" : ""}
-            </p>
-            <div className="task-weekdays" aria-label="Days of the week">
+            <div
+              className="flex flex-wrap gap-1"
+              role="group"
+              aria-label="Days of the week"
+            >
               {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(
                 (day, i) => (
-                  <button
+                  <Tag
                     key={day}
-                    type="button"
-                    className="ui-button ui-button--sm"
-                    aria-pressed={value.weekdays.includes(i)}
+                    pressed={value.weekdays.includes(i)}
                     onClick={() =>
                       onChange({
                         ...value,
@@ -276,28 +271,23 @@ export function Timing({
                     }
                   >
                     {day}
-                  </button>
+                  </Tag>
                 ),
               )}
             </div>
           </>
         )}
       </div>
-      {(value.kind === "once" || value.kind === "interval") && (
-        <p className="task-muted" id={hintId}>
-          {localDateTimeHint}
-        </p>
-      )}
       {error ? (
-        <p role="alert">{error}</p>
+        <Notice variant="inline" tone="error" role="alert">
+          {error}
+        </Notice>
       ) : loading ? (
-        <p className="task-muted" role="status">
-          Checking upcoming times…
-        </p>
+        <Spinner inline label="Checking upcoming times…" />
       ) : (
         times &&
         times.length > 0 && (
-          <p className="task-muted">
+          <p className="ui-muted">
             {(value.kind === "interval" || value.kind === "calendar") && (
               <>
                 <strong>{describeTrigger(value)}</strong>
@@ -312,20 +302,15 @@ export function Timing({
                   value.kind === "calendar" ? value.timezone : zone(),
                 ),
               )
-              .join(" · ")}{" "}
-            · {value.kind === "calendar" ? value.timezone : zone()}
+              .join(" · ")}
+            {value.kind === "calendar" &&
+              value.timezone !== zone() &&
+              ` · ${value.timezone}`}
           </p>
         )
       )}
-      {value.kind === "event" ? (
-        <p className="task-muted">{eventNote(value.on)}</p>
-      ) : (
-        value.kind !== "now" && (
-          <p className="task-muted">
-            Requires Pipeline to be running and this computer awake. Missed runs
-            combine into one; runs never overlap.
-          </p>
-        )
+      {value.kind === "event" && (
+        <p className="ui-muted">{eventNote(value.on)}</p>
       )}
     </fieldset>
   );

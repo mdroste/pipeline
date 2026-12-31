@@ -1,6 +1,6 @@
+import { useState } from "react";
 import { readArgvText } from "../../lib/argvText";
-import { input } from "../../ui/classes";
-import { Button, TextField } from "../../ui";
+import { Button, Fold, TextField } from "../../ui";
 
 /** Each field is one argument; spaces and Windows paths need no shell quoting. */
 export default function ExecutionArguments({
@@ -11,6 +11,9 @@ export default function ExecutionArguments({
   onChange: (value: string) => void;
 }) {
   const args = readArgvText(value);
+  // Text that is not a list has no fields to edit, so it opens as JSON, and
+  // stays open while it is being corrected.
+  const [asJson, setAsJson] = useState(false);
   const set = (index: number, value: string) =>
     onChange(
       JSON.stringify((args ?? []).map((arg, i) => (i === index ? value : arg))),
@@ -43,16 +46,17 @@ export default function ExecutionArguments({
           Add argument
         </Button>
       )}
-      <details open={!args || undefined}>
-        <summary className="text-ui-label">Advanced argument JSON</summary>
-        <textarea
+      <Fold title="Edit as JSON" open={asJson || !args} onToggle={setAsJson}>
+        <TextField
+          multiline
+          label="Arguments as JSON"
+          hideLabel
           value={value}
           onChange={(event) => onChange(event.target.value)}
           rows={3}
-          aria-label="Argument vector JSON"
-          className={input}
+          spellCheck={false}
         />
-      </details>
+      </Fold>
     </div>
   );
 }

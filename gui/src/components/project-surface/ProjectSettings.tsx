@@ -18,19 +18,24 @@ import ProjectConnections from "./ProjectConnections";
 import ProjectSnapshots from "./ProjectSnapshots";
 import ProjectChecks from "./ProjectChecks";
 import ProjectAssistantAccess from "./ProjectAssistantAccess";
+import { plural } from "../../lib/format";
+import { dateTimeLabel } from "../../lib/time";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import SaveFeedback from "../SaveFeedback";
 import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
+import Field from "../../ui/Field";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
 import { useEarlierVersionDates } from "./useEarlierVersionDates";
+import useSaveFeedback from "./useSaveFeedback";
 import {
   Card,
-  input,
   muted,
   earlierVersionLabel,
   versionLabel,
-  formatDate,
   type SurfaceApi,
 } from "./shared";
 
@@ -41,6 +46,28 @@ const fileStatusLabels: Record<string, string> = {
   unhashed_large_file: "larger than 32 MB, not read",
   unhashed_capture_limit: "not read, the 256 MB limit for one pass was reached",
 };
+
+const pathLines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+/** Saves one of the project's settings and tells how it went, for the control
+ * that changed it. The project's store still does the saving. */
+function useSettingSave(saveSettings: SurfaceApi["saveSettings"]) {
+  const { feedback, run } = useSaveFeedback();
+  // Retry starts from the settings as they are then, not as they were.
+  const latest = useRef(saveSettings);
+  latest.current = saveSettings;
+  const save = (patch: Parameters<SurfaceApi["saveSettings"]>[0]) =>
+    void run(async () => {
+      let failure: unknown = null;
+      await latest.current(patch, (cause) => (failure = cause));
+      if (failure) throw failure;
+    });
+  return { feedback, save };
+}
 
 export type ProjectSettingsSection =
   | "assistants"
@@ -100,16 +127,18 @@ export default function ProjectSettings({
     const previous = previousSettings.current;
     const current = data.settings.body;
     setIgnoreDraft((draft) =>
-      draft
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .join("\n") === previous.ignoredPaths.join("\n")
+      pathLines(draft).join("\n") === previous.ignoredPaths.join("\n")
         ? current.ignoredPaths.join("\n")
         : draft,
     );
     previousSettings.current = current;
   }, [data.settings.body]);
+  const ignored = pathLines(ignoreDraft);
+  const ignoredChanged =
+    ignored.join("\n") !== data.settings.body.ignoredPaths.join("\n");
+  const primary = useSettingSave(saveSettings);
+  const reference = useSettingSave(saveSettings);
+  const exclusions = useSettingSave(saveSettings);
   // Local Git state of the attached folder; null when it is not a repository.
   const [repository, setRepository] = useState<RepositoryStatus | null>(null);
   const [checking, setChecking] = useState(false);
@@ -171,51 +200,55 @@ export default function ProjectSettings({
       {!versions.length && (
         <p className={muted}>No paper selected. A paper is optional.</p>
       )}
-      <div className="space-y-1">
-        <span id={`${workspaceId}-primary`} className="block text-ui-label">
-          Primary manuscript
-        </span>
-        <Select
-          labelledBy={`${workspaceId}-primary`}
-          value={
-            currentManuscript(data).chosen
-              ? (currentManuscript(data).paper?.paper.id ?? "")
-              : ""
-          }
-          options={[
-            { value: "", label: "Not chosen" },
-            ...versions.map((p) => ({
-              value: p.paper.id,
-              label: p.paper.title,
-            })),
-          ]}
-          onChange={(id) =>
-            void saveSettings({ primaryDocumentId: id || null })
-          }
-        />
+      <div>
+        <Field label="Primary manuscript">
+          {(field) => (
+            <Select
+              id={field.id}
+              labelledBy={field.labelId}
+              value={
+                currentManuscript(data).chosen
+                  ? (currentManuscript(data).paper?.paper.id ?? "")
+                  : ""
+              }
+              options={[
+                { value: "", label: "Not chosen" },
+                ...versions.map((p) => ({
+                  value: p.paper.id,
+                  label: p.paper.title,
+                })),
+              ]}
+              onChange={(id) => primary.save({ primaryDocumentId: id || null })}
+            />
+          )}
+        </Field>
+        <SaveFeedback {...primary.feedback} />
       </div>
-      <div className="space-y-1">
-        <span id={`${workspaceId}-reference`} className="block text-ui-label">
-          Reference version
-        </span>
-        <Select
-          labelledBy={`${workspaceId}-reference`}
-          value={data.settings.body.manuscriptRevisionId ?? ""}
-          options={[
-            { value: "", label: "Not chosen" },
-            ...versions.map((p) => ({
-              value: p.revision!.id,
-              label: versionLabel(p),
-            })),
-            ...earlier.map((id) => ({
-              value: id,
-              label: earlierVersionLabel(earlierDates[id]),
-            })),
-          ]}
-          onChange={(id) =>
-            void saveSettings({ manuscriptRevisionId: id || null })
-          }
-        />
+      <div>
+        <Field label="Reference version">
+          {(field) => (
+            <Select
+              id={field.id}
+              labelledBy={field.labelId}
+              value={data.settings.body.manuscriptRevisionId ?? ""}
+              options={[
+                { value: "", label: "Not chosen" },
+                ...versions.map((p) => ({
+                  value: p.revision!.id,
+                  label: versionLabel(p),
+                })),
+                ...earlier.map((id) => ({
+                  value: id,
+                  label: earlierVersionLabel(earlierDates[id]),
+                })),
+              ]}
+              onChange={(id) =>
+                reference.save({ manuscriptRevisionId: id || null })
+              }
+            />
+          )}
+        </Field>
+        <SaveFeedback {...reference.feedback} />
       </div>
       <p className={muted}>
         The manuscript uses its latest saved version. The reference stays on the
@@ -235,26 +268,22 @@ export default function ProjectSettings({
           </Button>
         )}
       </div>
-      <p className="text-sm">
+      <p className="text-ui-body">
         {repository.remote
           ? remoteSummary(repository.remote)
           : repository.destinationNeeded
-            ? "No destination chosen"
+            ? "No remote chosen"
             : "Local Git repository with no remote"}
         {repository.branch ? ` · branch ${repository.branch}` : ""}
       </p>
       <p className={muted}>
         {repository.upstream
           ? repository.fetchedAt
-            ? `${repository.ahead} to push, ${repository.behind} to pull, as of ${formatDate(repository.fetchedAt)}.`
+            ? `${repository.ahead} to push, ${repository.behind} to pull, as of ${dateTimeLabel(repository.fetchedAt)}.`
             : `${repository.ahead} to push and ${repository.behind} to pull. Not checked against the remote yet.`
           : "This branch does not track a remote branch."}{" "}
         {repository.changed + repository.untracked > 0 &&
           `${repository.changed} uncommitted and ${repository.untracked} untracked files.`}
-      </p>
-      <p className={muted}>
-        Checking fetches updates from the remote using your Git credentials,
-        without merging or publishing anything.
       </p>
     </section>
   );
@@ -288,7 +317,7 @@ export default function ProjectSettings({
           ? "Folder exclusions"
           : section === "folder"
             ? "Folder"
-            : "Folder & exclusions"
+            : "Folder and exclusions"
       }
       action={
         <Button onClick={onAttachFolder}>
@@ -298,7 +327,7 @@ export default function ProjectSettings({
     >
       <div hidden={section === "exclusions"}>
         {workspace?.root ? (
-          <p className="break-all font-mono text-xs">
+          <p className="break-all font-mono text-ui-meta">
             {displayPath(workspace.root)}
           </p>
         ) : (
@@ -333,83 +362,82 @@ export default function ProjectSettings({
             <p className={muted}>{data.workingCopyStatus}</p>
             {inventory && (
               <p className={muted}>
-                {inventory.files.length} files listed, last refreshed{" "}
-                {formatDate(inventory.capturedAt)}.
+                {plural(inventory.files.length, "file")} listed, last refreshed{" "}
+                {dateTimeLabel(inventory.capturedAt)}.
                 {!inventory.complete &&
                   " Some files could not be read or were skipped."}
               </p>
             )}
-            {unreadable.slice(0, 10).map((f) => (
-              <p key={f.path} className="text-xs text-warning">
-                {f.path}: {fileStatusLabels[f.status] ?? f.status}
-              </p>
-            ))}
-            {inventory?.warnings.map((w) => (
-              <p key={w} className="text-xs text-warning">
-                {w}
-              </p>
-            ))}
+            {(unreadable.length > 0 || Boolean(inventory?.warnings.length)) && (
+              <Notice variant="inline" tone="warning">
+                {unreadable.slice(0, 10).map((f) => (
+                  <p key={f.path}>
+                    {f.path}: {fileStatusLabels[f.status] ?? f.status}
+                  </p>
+                ))}
+                {inventory?.warnings.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
+              </Notice>
+            )}
             {!data.fileAcceptance && (
               <Notice>
-                On this platform the assistant can edit a working copy, but its
-                edits cannot be copied back into this folder.
+                On this platform assistant edits stay in the edit’s copy and
+                cannot be copied back into this folder.
               </Notice>
             )}
           </div>
           {section !== "exclusions" && (
             <AgentFileLocks workspaceId={workspaceId} />
           )}
-          <details
+          <Fold
+            title="Folders and files to leave out"
             hidden={section === "folder"}
-            open={section === "exclusions" || undefined}
+            open={section === "exclusions"}
           >
-            <summary className={`cursor-pointer ${muted}`}>
-              Folders and files to leave out
-            </summary>
-            <textarea
-              aria-label="Paths to leave out"
-              className={`${input} mt-2`}
+            <TextField
+              multiline
+              hideLabel
+              label="Paths to leave out"
               value={ignoreDraft}
               onChange={(e) => setIgnoreDraft(e.target.value)}
               rows={3}
               placeholder="One path per line, relative to the folder"
+              help="Build, cache, and version-control folders, and Git worktrees nested in this folder, are always left out."
             />
-            <p className={`my-2 ${muted}`}>
-              Build, cache, and version-control folders, and Git worktrees
-              nested in this folder, are always left out.
-            </p>
-            <Button
-              onClick={() =>
-                void saveSettings({
-                  ignoredPaths: ignoreDraft
-                    .split("\n")
-                    .map((p) => p.trim())
-                    .filter(Boolean),
-                })
-              }
-            >
-              Save
-            </Button>
-          </details>
+            <div>
+              <Button
+                disabled={!ignoredChanged || exclusions.feedback.pending}
+                onClick={() => exclusions.save({ ignoredPaths: ignored })}
+              >
+                Save
+              </Button>
+              <SaveFeedback
+                {...exclusions.feedback}
+                dirty={ignoredChanged}
+                retry={() => exclusions.save({ ignoredPaths: ignored })}
+              />
+            </div>
+          </Fold>
         </>
       )}
     </Card>
   );
   const records = show("records") && (
-    <Card title="Milestones & checks">
-      <ProjectChecks workspaceId={workspaceId} />
+    <>
       <ProjectSnapshots workspaceId={workspaceId} data={data} />
+      <ProjectChecks workspaceId={workspaceId} active={active} />
       <EarlierRecords
         workspaceId={workspaceId}
         root={workspace?.root ?? null}
         reportError={reportError}
         onChanged={onChanged}
       />
-    </Card>
+    </>
   );
   // One page, in a fixed order: assistants, documents, the folder, version
-  // control, then milestones and checks. Commands and sharing are the page's
-  // other tabs.
+  // control, snapshots, the citation check, then earlier records. Commands and
+  // sharing are the page's other tabs.
   return (
     <div className="project-settings" data-section={section}>
       {show("assistants") && (

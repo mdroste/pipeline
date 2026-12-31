@@ -97,9 +97,10 @@ export function prepareExtractionChange(
   const namedKeys = new Set(
     (extraction.extra_inputs ?? []).map((slot) => slot.key),
   );
-  let removedSelectors = 0;
+  // Steps that can no longer read something they read now.
+  let affectedSteps = 0;
   const steps = config.steps.map((step) => {
-    const include = step.context.include
+    const kept = step.context.include
       .map((selector): ArtifactSelector => {
         if (
           selector.kind === "named_input" &&
@@ -109,16 +110,15 @@ export function prepareExtractionChange(
         }
         return selector;
       })
-      .filter((selector) => {
-        const remove =
-          (selector.kind === "primary" && extraction.input_mode === "none") ||
-          (selector.kind === "named_input" && !namedKeys.has(selector.key));
-        if (remove) removedSelectors += 1;
-        return !remove;
-      });
-    return { ...step, context: { ...step.context, include } };
+      .filter(
+        (selector) =>
+          !(selector.kind === "primary" && extraction.input_mode === "none") &&
+          !(selector.kind === "named_input" && !namedKeys.has(selector.key)),
+      );
+    if (kept.length < step.context.include.length) affectedSteps += 1;
+    return { ...step, context: { ...step.context, include: kept } };
   });
-  return { config: { ...config, extraction, steps }, removedSelectors };
+  return { config: { ...config, extraction, steps }, affectedSteps };
 }
 
 export function referencingSteps(config: PipelineConfig, id: string) {

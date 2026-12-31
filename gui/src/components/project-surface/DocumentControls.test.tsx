@@ -50,7 +50,7 @@ const docs = [
   document("paper", "Main paper", "paper"),
   document("seminar", "Seminar deck", "slides"),
   document("conference", "Conference deck", "slides"),
-  document("old", "Last year's talk", "slides", true),
+  document("old", "Last year’s talk", "slides", true),
 ];
 const error = vi.fn();
 function Harness() {
@@ -107,7 +107,7 @@ it("lists the documents on the page, filters them and opens the chosen one", asy
   render(<ListHarness />);
   const table = screen.getByRole("table", { name: "Documents" });
   expect(within(table).getAllByRole("row")).toHaveLength(4);
-  expect(within(table).queryByText("Last year's talk")).toBeNull();
+  expect(within(table).queryByText("Last year’s talk")).toBeNull();
   expect(await within(table).findAllByRole("cell", { name: "2" })).toHaveLength(
     3,
   );
@@ -156,7 +156,7 @@ it("clears a search without changing the archived scope", () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(
-    screen.getByRole("button", { name: "Last year's talk" }),
+    screen.getByRole("button", { name: "Last year’s talk" }),
   ).toBeVisible();
 });
 it("offers Clear filters when nothing matches", () => {
@@ -181,7 +181,7 @@ it("switches documents from the reader without listing archived ones", () => {
     screen.getByRole("button", { name: "Choose document and version" }),
   );
   const browser = screen.getByRole("region", { name: "Document browser" });
-  expect(within(browser).queryByText("Last year's talk")).toBeNull();
+  expect(within(browser).queryByText("Last year’s talk")).toBeNull();
   fireEvent.click(within(browser).getByRole("button", { name: /Main paper/ }));
   expect(screen.getByRole("status")).toHaveTextContent("paper-2");
 });
@@ -201,7 +201,7 @@ it("keeps document identity while reading an old version and selecting it as cur
   expect(
     screen.getByRole("button", { name: "Choose document and version" }),
   ).toHaveTextContent("Seminar deck");
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(
     screen.getByRole("menuitem", { name: "Make current version" }),
   );
@@ -222,8 +222,8 @@ it("keeps document identity while reading an old version and selecting it as cur
 });
 it("edits title and document type without creating a new document or revision", async () => {
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Document details…" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Details…" }));
   fireEvent.change(screen.getByLabelText("Document name"), {
     target: { value: "Response to referees" },
   });
@@ -268,7 +268,7 @@ it("captures a saved Office package against its current head and compares the tw
       }}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(
     screen.getByRole("menuitem", { name: "Capture and compare saved version" }),
   );
@@ -314,10 +314,10 @@ it("locks the working pair of an archived deck through its Documents menu", asyn
     screen.getByRole("button", { name: "Choose document and version" }),
   );
   fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Assistant file locks…" }),
+    await screen.findByRole("menuitem", { name: "Assistant locks…" }),
   );
   const dialog = within(
-    await screen.findByRole("dialog", { name: "Assistant file locks" }),
+    await screen.findByRole("dialog", { name: "Assistant locks" }),
   );
   fireEvent.click(
     await dialog.findByRole("button", { name: "Lock both files" }),
@@ -333,7 +333,7 @@ it("locks the working pair of an archived deck through its Documents menu", asyn
   ).toBeEnabled();
 });
 
-it("finds a manually imported deck's PDF in its own talk folder", async () => {
+it("finds a manually imported deck’s PDF in its own talk folder", async () => {
   const talk = document("talk", "Seminar", "slides");
   Object.assign(talk.revision!, {
     inputKind: "tex",
@@ -372,10 +372,10 @@ it("finds a manually imported deck's PDF in its own talk folder", async () => {
       screen.getByRole("button", { name: "Choose document and version" }),
     );
     fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Assistant file locks…" }),
+      await screen.findByRole("menuitem", { name: "Assistant locks…" }),
     );
     const dialog = within(
-      await screen.findByRole("dialog", { name: "Assistant file locks" }),
+      await screen.findByRole("dialog", { name: "Assistant locks" }),
     );
     expect(await dialog.findByText("NBER/build/main.pdf")).toBeVisible();
     fireEvent.click(dialog.getByRole("button", { name: "Lock both files" }));
@@ -449,23 +449,23 @@ it("locks the archived talks in a collection of 20 imported decks with one write
       target: { value: "Talk" },
     });
     fireEvent.click(screen.getByRole("radio", { name: "Archived" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Document list actions" }),
-    );
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
+      screen.getByRole("menuitem", { name: "Lock several documents…" }),
     );
     const dialog = within(
-      screen.getByRole("dialog", { name: "Lock multiple outputs" }),
+      screen.getByRole("dialog", { name: "Lock several documents" }),
     );
     expect(dialog.getByLabelText("Archived only")).toBeChecked();
     expect(
-      dialog.getByLabelText("Search outputs by title or path"),
+      dialog.getByLabelText("Search documents by title or path"),
     ).toHaveValue("Talk");
     expect(
-      dialog.getByRole("combobox", { name: "Filter by output type" }),
+      dialog.getByRole("combobox", { name: "Filter by document type" }),
     ).toHaveAttribute("data-value", "slides");
-    const all = await dialog.findByLabelText("Select all matching outputs (9)");
+    const all = await dialog.findByLabelText(
+      "Select all matching documents (9)",
+    );
     expect(
       dialog.getByLabelText("Lock Talk 0 · venue0/main.tex"),
     ).toBeDisabled();
@@ -474,7 +474,7 @@ it("locks the archived talks in a collection of 20 imported decks with one write
     fireEvent.click(dialog.getByRole("button", { name: "Lock 18 files" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Lock multiple outputs" }),
+        screen.queryByRole("dialog", { name: "Lock several documents" }),
       ).toBeNull(),
     );
     expect(api.setOutputLocks).toHaveBeenCalledTimes(1);
@@ -505,14 +505,12 @@ it("keeps imported decks with a shared source independently selectable", async (
       importedTalk(venue, "main.tex", venue + "/main.pdf"),
     ),
   );
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(
-    screen.getByRole("button", { name: "Document list actions" }),
-  );
-  fireEvent.click(
-    screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
+    screen.getByRole("menuitem", { name: "Lock several documents…" }),
   );
   const dialog = within(
-    screen.getByRole("dialog", { name: "Lock multiple outputs" }),
+    screen.getByRole("dialog", { name: "Lock several documents" }),
   );
   const aea = dialog.getByLabelText("Lock AEA · main.tex");
   await waitFor(() => expect(aea).toBeEnabled());
@@ -555,21 +553,19 @@ it("resolves source-only and PDF-only imports in one lookup while omitting unimp
   api.setOutputLocks.mockResolvedValue([]);
   try {
     openImportedOutputs(talks);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Document list actions" }),
-    );
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
+      screen.getByRole("menuitem", { name: "Lock several documents…" }),
     );
     const dialog = within(
-      screen.getByRole("dialog", { name: "Lock multiple outputs" }),
+      screen.getByRole("dialog", { name: "Lock several documents" }),
     );
     await dialog.findByText("Compiled PDF · AEA/build/main.pdf");
     expect(
       dialog.getByLabelText("Lock NBER seminar · NBER/main.tex"),
     ).toBeEnabled();
     expect(dialog.queryByText(/Other/)).toBeNull();
-    fireEvent.click(dialog.getByLabelText("Select all matching outputs (2)"));
+    fireEvent.click(dialog.getByLabelText("Select all matching documents (2)"));
     fireEvent.click(dialog.getByRole("button", { name: "Lock 4 files" }));
     expect(api.setOutputLocks).toHaveBeenCalledWith(
       "ws",
@@ -616,14 +612,12 @@ it("lets the user retry a failed pair lookup before locking a manually imported 
   api.setOutputLocks.mockResolvedValue([]);
   try {
     openImportedOutputs([talk]);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Document list actions" }),
-    );
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
+      screen.getByRole("menuitem", { name: "Lock several documents…" }),
     );
     const dialog = within(
-      screen.getByRole("dialog", { name: "Lock multiple outputs" }),
+      screen.getByRole("dialog", { name: "Lock several documents" }),
     );
     await dialog.findByText("PDF only · seminar/slides.pdf");
     fireEvent.click(dialog.getByLabelText("Lock Seminar · seminar/slides.pdf"));

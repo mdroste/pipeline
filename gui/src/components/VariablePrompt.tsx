@@ -1,13 +1,14 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import ReviewInputs from "./review-setup/ReviewInputs";
 import type { VarSpec, InputSlot } from "../lib/workflowTypes";
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
+import Field from "../ui/Field";
 import Notice from "../ui/Notice";
 import Select from "../ui/Select";
-import ReportIssueLink from "./ReportIssueLink";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { plural } from "../lib/format";
+import { couldnt } from "../lib/workbenchError";
 
 interface Props {
   variables: VarSpec[];
@@ -24,9 +25,6 @@ interface Props {
   onCancel: () => void;
 }
 
-const characters = (count: number) =>
-  `${count} character${count === 1 ? "" : "s"}`;
-
 /** The backend's rules for a variable value, checked here so a value is
  *  corrected in the dialog instead of failing the launch. The backend stays
  *  authoritative: a pattern this browser cannot read is left to it. */
@@ -35,9 +33,9 @@ function variableError(variable: VarSpec, value: string): string | null {
   const { min_length, max_length, pattern } = variable.validation ?? {};
   const length = Array.from(value).length;
   if (min_length != null && length < min_length)
-    return `Enter at least ${characters(min_length)}.`;
+    return `Enter at least ${plural(min_length, "character")}.`;
   if (max_length != null && length > max_length)
-    return `Enter no more than ${characters(max_length)}.`;
+    return `Enter no more than ${plural(max_length, "character")}.`;
   if (pattern) {
     let expression: RegExp | null = null;
     try {
@@ -73,7 +71,6 @@ export default function VariablePrompt({
   onSubmit,
   onCancel,
 }: Props) {
-  const idPrefix = useId();
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       variables.map((v) => [v.key, initialValues?.[v.key] ?? initialValue(v)]),
@@ -95,9 +92,11 @@ export default function VariablePrompt({
       const path = await open({ multiple: false, directory: false });
       if (typeof path === "string") set(variable.key, path);
     } catch (error) {
-      const message = workbenchErrorMessage(error);
       setPickerError(
-        `Couldn't open the file picker for “${variable.label || variable.key}”: ${message}`,
+        couldnt(
+          `open the file picker for “${variable.label || variable.key}”`,
+          error,
+        ),
       );
     }
   };
@@ -116,7 +115,7 @@ export default function VariablePrompt({
     <Dialog
       open
       onClose={onCancel}
-      title="Report options"
+      title="Review options"
       description="This review asks for a few values before it starts."
       bodyClassName="space-y-3"
       footer={
@@ -144,37 +143,30 @@ export default function VariablePrompt({
       {launchError && (
         <Notice tone="error" role="alert" className="break-words">
           {launchError}
-          <ReportIssueLink />
         </Notice>
       )}
       {pickerError && (
         <Notice tone="error" role="alert">
           {pickerError}
-          <ReportIssueLink />
         </Notice>
       )}
-      {variables.map((v) => {
-        const error = errors[v.key];
-        const errorId = `${idPrefix}-variable-${v.key}-error`;
-        const errorProps = {
-          "aria-invalid": error ? true : undefined,
-          "aria-describedby": error ? errorId : undefined,
-        };
-        return (
-          <div key={v.key}>
-            <label
-              id={`${idPrefix}-variable-${v.key}-label`}
-              htmlFor={`${idPrefix}-variable-${v.key}`}
-              className="ui-field-label mb-1"
-            >
+      {variables.map((v) => (
+        <Field
+          key={v.key}
+          label={
+            <>
               {v.label || v.key}
               {v.required && <span className="text-danger"> *</span>}
-            </label>
-            {isChoice(v) && v.choices ? (
+            </>
+          }
+          error={errors[v.key]}
+        >
+          {({ id, labelId, describedBy, invalid: wrong }) =>
+            isChoice(v) && v.choices ? (
               <Select
-                id={`${idPrefix}-variable-${v.key}`}
-                labelledBy={`${idPrefix}-variable-${v.key}-label`}
-                describedBy={error ? errorId : undefined}
+                id={id}
+                labelledBy={labelId}
+                describedBy={describedBy}
                 value={
                   v.choices.includes(values[v.key] ?? "")
                     ? (values[v.key] ?? "")
@@ -187,10 +179,11 @@ export default function VariablePrompt({
             ) : v.kind === "file" ? (
               <div className="flex gap-2">
                 <input
-                  id={`${idPrefix}-variable-${v.key}`}
+                  id={id}
                   value={values[v.key] ?? ""}
                   onChange={(e) => set(v.key, e.target.value)}
-                  {...errorProps}
+                  aria-invalid={wrong}
+                  aria-describedby={describedBy}
                   placeholder="path to a file"
                   className="ui-input min-w-0 flex-1"
                 />
@@ -200,23 +193,19 @@ export default function VariablePrompt({
               </div>
             ) : (
               <input
-                id={`${idPrefix}-variable-${v.key}`}
+                id={id}
                 type={v.secret ? "password" : "text"}
                 aria-required={v.required || undefined}
                 value={values[v.key] ?? ""}
                 onChange={(e) => set(v.key, e.target.value)}
-                {...errorProps}
+                aria-invalid={wrong}
+                aria-describedby={describedBy}
                 className="ui-input w-full"
               />
-            )}
-            {error && (
-              <p id={errorId} className="ui-field-error">
-                {error}
-              </p>
-            )}
-          </div>
-        );
-      })}
+            )
+          }
+        </Field>
+      ))}
 
       {inputSlots.length > 0 && (
         <ReviewInputs

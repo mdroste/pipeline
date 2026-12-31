@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import {
   PANGRAM_KEYS_URL,
   pangramClient,
@@ -8,6 +7,7 @@ import {
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
+import ExternalLink from "../ui/ExternalLink";
 import TextField from "../ui/TextField";
 
 /** Pastes a Pangram API key. Pangram has to accept the key before it is saved,
@@ -74,17 +74,7 @@ export default function PangramConnectDialog({
         help={
           <>
             Stored encrypted.{" "}
-            <button
-              type="button"
-              className="underline hover:text-ink"
-              onClick={() =>
-                void openUrl(PANGRAM_KEYS_URL).catch(() =>
-                  setError("Couldn’t open Pangram’s website."),
-                )
-              }
-            >
-              Get an API key <span aria-hidden="true">↗</span>
-            </button>
+            <ExternalLink url={PANGRAM_KEYS_URL}>Get an API key</ExternalLink>
           </>
         }
         onChange={(event) => setKey(event.target.value)}

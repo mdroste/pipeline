@@ -3,6 +3,7 @@ import {
   type ProjectRecord,
 } from "../../../lib/projectClient";
 import { dateTimeLabel } from "../../../lib/time";
+import Fold from "../../../ui/Fold";
 import ApplicationAction from "./ApplicationAction";
 import { type SurfaceApi } from "../shared";
 
@@ -16,17 +17,11 @@ export default function OwnSaves({
 }) {
   if (!saves.length) return null;
   return (
-    <details>
-      <summary className="cursor-pointer text-sm font-semibold">
-        Your saves
-      </summary>
-      <ul className="mt-2 divide-y divide-line text-xs">
+    <Fold title="Your saves">
+      <ul className="edit-history">
         {saves.map((save) => (
-          <li
-            key={save.id}
-            className="flex items-center justify-between gap-3 py-2"
-          >
-            <span className="min-w-0">
+          <li key={save.id}>
+            <span className="edit-history-text">
               <span className="block truncate">
                 {save.body.files.map((file) => file.path).join(", ")}
               </span>
@@ -45,6 +40,6 @@ export default function OwnSaves({
           </li>
         ))}
       </ul>
-    </details>
+    </Fold>
   );
 }

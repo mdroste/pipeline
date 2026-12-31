@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const VERSION: &str = "b13672";
+const UNSUPPORTED: &str =
+    "Pipeline can’t run models itself on this computer. Use LM Studio or Ollama.";
 
 struct Archive {
     os: &'static str,
@@ -53,6 +55,12 @@ fn archive() -> Option<&'static Archive> {
 
 pub fn supported() -> bool {
     archive().is_some()
+}
+
+pub fn check_supported() -> Result<(), String> {
+    supported()
+        .then_some(())
+        .ok_or_else(|| UNSUPPORTED.to_owned())
 }
 
 pub fn download_bytes() -> u64 {
@@ -108,8 +116,7 @@ pub async fn install() -> Result<(), String> {
     if installed().is_some() {
         return Ok(());
     }
-    let archive = archive()
-        .ok_or("Pipeline can’t run models itself on this computer. Use LM Studio or Ollama.")?;
+    let archive = archive().ok_or(UNSUPPORTED)?;
     let root = root().ok_or("Pipeline couldn’t find its data folder.")?;
     let _owner = super::record::acquire()?;
     let handle = Handle::default();

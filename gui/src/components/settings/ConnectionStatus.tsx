@@ -3,7 +3,6 @@ import { appClient } from "../../lib/appClient";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 import { ReviewSaveState } from "./SaveState";
-import ReportIssueLink from "../ReportIssueLink";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ConnectionState } from "../../lib/connectionStatus";
 import { claudePlanConfirmed } from "../../lib/claudePlanNotice";
@@ -159,7 +158,6 @@ export default function ConnectionStatus({
             (provider === "local" && Boolean(settings.local_model))))) && (
         <Notice tone="error" role="alert" className="mt-2">
           <p>{error || catalog?.warning}</p>
-          <ReportIssueLink />
         </Notice>
       )}
     </div>

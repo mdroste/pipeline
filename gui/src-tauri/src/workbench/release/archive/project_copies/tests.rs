@@ -101,7 +101,7 @@ fn explicit_discard_of_a_settled_oversized_copy_unblocks_backup_and_preserves_sn
     );
     let error = export(&f.store, &f.temp.path().join("blocked.pwrx")).unwrap_err();
     assert!(error.message.contains("“Edit” in “Copy backup”"));
-    assert!(error.message.contains("Delete retained copy"));
+    assert!(error.message.contains("Delete the edit’s copy"));
     let discarded = mutate(
         &f.store,
         &f.ws,
@@ -286,7 +286,7 @@ fn an_unfinished_edit_in_a_deleted_project_says_to_restore_the_project_first() {
         .unwrap_err()
         .message;
     assert!(
-        error.contains("First restore “Copy backup” under Deleted projects."),
+        error.contains("First restore “Copy backup” from Trash."),
         "{error}"
     );
 }

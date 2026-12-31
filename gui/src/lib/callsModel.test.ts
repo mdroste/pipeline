@@ -98,7 +98,7 @@ describe("makesOverview", () => {
     expect(makesOverview({ steps: [list, reader] })).toBe(false);
   });
 
-  it("is true for a prompt, a schema, or a step that isn't given its text", () => {
+  it("is true for a prompt, a schema, or a step that isn’t given its text", () => {
     const steps = [list, reader];
     expect(makesOverview({ steps, orientation_prompt: "Read it." })).toBe(true);
     expect(makesOverview({ steps, orientation_schema: {} })).toBe(true);

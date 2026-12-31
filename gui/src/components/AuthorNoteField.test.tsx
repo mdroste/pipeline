@@ -22,7 +22,6 @@ it("keeps instructions visible and restores focus after clearing", async () => {
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(input).toHaveValue("");
   expect(input).toHaveFocus();
-  expect(screen.getByText("Optional")).toBeVisible();
   expect(
     screen.queryByText("Shared with every review agent."),
   ).not.toBeInTheDocument();

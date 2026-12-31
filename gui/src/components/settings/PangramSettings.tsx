@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import {
   creditAmount,
   PANGRAM_KEYS_URL,
@@ -8,7 +7,9 @@ import {
 } from "../../lib/pangramClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
 import Notice from "../../ui/Notice";
+import SettingRow from "../../ui/SettingRow";
 import { confirmDialog } from "../DialogService";
 import PangramConnectDialog from "../PangramConnectDialog";
 import { SectionHeader } from "./controls";
@@ -79,45 +80,35 @@ export default function PangramSettings() {
           {error}
         </Notice>
       )}
-      <div className="settings-row">
-        <div className="settings-row-copy">
-          <span className="settings-row-label">API key</span>
-          {connected && (
-            <p className="settings-row-description">Saved · encrypted</p>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button
-            disabled={account === null && error === null}
-            onClick={() => setConnecting(true)}
-          >
-            {saved ? "Change…" : "Connect…"}
-          </Button>
-          {saved && <Button onClick={() => void remove()}>Remove</Button>}
-        </div>
-      </div>
+      <SettingRow
+        label="API key"
+        description={connected ? "API key saved" : undefined}
+      >
+        <Button
+          disabled={account === null && error === null}
+          onClick={() => setConnecting(true)}
+        >
+          {saved ? "Change…" : "Connect…"}
+        </Button>
+        {saved && <Button onClick={() => void remove()}>Remove</Button>}
+      </SettingRow>
       {connected && (
-        <div className="settings-row">
-          <div className="settings-row-copy">
-            <span className="settings-row-label">Credits</span>
-            <p className="settings-row-description" role="status">
+        <SettingRow
+          label="Credits"
+          description={
+            <span role="status">
               {account.credits !== null
                 ? `${creditAmount(account.credits)} left`
                 : reading
                   ? "Checking…"
                   : "Unknown"}
-            </p>
-          </div>
-          <Button
-            onClick={() =>
-              void openUrl(PANGRAM_KEYS_URL).catch(() =>
-                setError("Couldn’t open Pangram’s website."),
-              )
-            }
-          >
-            Add credits <span aria-hidden="true">↗</span>
-          </Button>
-        </div>
+            </span>
+          }
+        >
+          <ExternalLink url={PANGRAM_KEYS_URL} look="button">
+            Add credits
+          </ExternalLink>
+        </SettingRow>
       )}
       {connecting && (
         <PangramConnectDialog

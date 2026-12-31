@@ -30,7 +30,7 @@ pub async fn prepare_with(
             let binding = tasks::binding(&s, &session)?;
             let snapshot = s.session_snapshot(&session)?;
             if revises && resolve_automation_harness(&s, &session)?.mode != "edit" {
-                return Err(WorkbenchError::invalid("This automation revises a file in the conversation's folder. Turn on Allow edits in that conversation, or choose another conversation."));
+                return Err(WorkbenchError::invalid("This automation revises a file in the conversation's folder. Set File changes allowed to Yes in that conversation, or choose another conversation."));
             }
             Ok((binding, snapshot))
         })
@@ -94,7 +94,7 @@ pub async fn prepare_with(
                         .iter()
                         .any(|v| v.secret && variables.contains_key(&v.key))
                     {
-                        return Err("Secret Review variables cannot be stored in task definitions. Configure them in Review settings.".into());
+                        return Err("Secret Review variables cannot be stored in task definitions. Enter them when you start the review.".into());
                     }
                 }
                 let document =

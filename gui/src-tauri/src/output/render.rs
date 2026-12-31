@@ -2,7 +2,7 @@
 use super::markdown::{RUN_DETAILS_END, RUN_DETAILS_START};
 use super::summary::{format_duration, render_run_summary};
 use super::{normalize_math_delimiters, report_body, status_label, status_notes, strip_to_report};
-use crate::models::PipelineReport;
+use crate::models::{CallUsage, PipelineReport};
 use crate::settings::Settings;
 use std::time::Duration;
 
@@ -33,6 +33,29 @@ pub fn render_markdown(
     diff_text: Option<&str>,
     elapsed: Duration,
     settings: &Settings,
+) -> String {
+    render(report, workflow, diff_text, elapsed, settings, None)
+}
+
+/// The same for a report rebuilt from checkpoints, which hold only the steps:
+/// `run_usage` is what the run record says the whole run used.
+pub(crate) fn render_recovered_markdown(
+    report: &PipelineReport,
+    workflow: &str,
+    elapsed: Duration,
+    settings: &Settings,
+    run_usage: &CallUsage,
+) -> String {
+    render(report, workflow, None, elapsed, settings, Some(run_usage))
+}
+
+fn render(
+    report: &PipelineReport,
+    workflow: &str,
+    diff_text: Option<&str>,
+    elapsed: Duration,
+    settings: &Settings,
+    run_usage: Option<&CallUsage>,
 ) -> String {
     // Paper-shaped surveys get title/authors/type headers; custom surveys
     // get a generic header.
@@ -184,7 +207,7 @@ pub fn render_markdown(
     render_quality_section(&mut md, report, &status_label);
 
     // Per-step timing / tokens / cost, when the run recorded any.
-    if let Some(summary) = render_run_summary(report, settings) {
+    if let Some(summary) = render_run_summary(report, settings, run_usage) {
         md.push_str(RUN_DETAILS_START);
         md.push('\n');
         md.push_str("---\n\n");

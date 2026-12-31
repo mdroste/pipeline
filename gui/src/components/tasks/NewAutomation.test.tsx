@@ -77,7 +77,7 @@ const picker = { name: "Use a saved template" };
 const selectSaved = async () =>
   choose(await screen.findByRole("combobox", picker), chain.name);
 
-it.each(["Follow up", "Investigate a question", "Discover research projects"])(
+it.each(["Follow up", "Investigate a question", "Discover research ideas"])(
   "keeps a conversation-only edit when reopening %s from a deep link",
   async (type) => {
     setup("session");
@@ -139,7 +139,7 @@ it("shows the saved template inputs and prepared project, access, schedule and l
     screen.getByLabelText("Project conversation"),
     "My paper · Economics",
   );
-  fireEvent.click(button("Review automation →"));
+  fireEvent.click(button("Check setup"));
   const field = screen.getByLabelText("Named inputs");
   await waitFor(() => expect(field).toHaveFocus());
   expect(screen.getByRole("alert")).toHaveTextContent(
@@ -147,15 +147,15 @@ it("shows the saved template inputs and prepared project, access, schedule and l
   );
   fireEvent.change(field, { target: { value: '{"topic":"monopsony"}' } });
   fireEvent.click(screen.getByRole("radio", { name: "Repeat" }));
-  fireEvent.click(button("Review automation →"));
+  fireEvent.click(button("Check setup"));
   await screen.findByRole("button", { name: "Start automation" });
-  expect(title()).toHaveTextContent("Review automation");
+  expect(title()).toHaveTextContent("Check setup");
   expect(screen.getByText("Economics")).toBeVisible();
   expect(screen.getByText("Read only · No network")).toBeVisible();
   expect(screen.getByText("monopsony")).toBeVisible();
   expect(screen.queryByText("__trigger")).toBeNull();
   expect(screen.getByText("Repeats")).toBeVisible();
-  expect(screen.getByText(/API allowance: \$5\.00/)).toBeVisible();
+  expect(screen.getByText("$5.00")).toBeVisible();
   expect(invoke).toHaveBeenCalledWith("task_prepare", {
     request: expect.objectContaining({
       sessionId: "session",
@@ -177,7 +177,7 @@ it("keeps both exits blocked until a failed local save succeeds or the researche
   const field = screen.getByLabelText("What should happen next?");
   fireEvent.change(field, { target: { value: "Keep my work" } });
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not save this draft",
+    "Couldn’t save this draft",
   );
   expect(button("All automations")).toBeDisabled();
   expect(button("Change type")).toBeDisabled();
@@ -216,9 +216,11 @@ it("reviews an immediate follow-up without recurring schedule or workflow guidan
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "Summarize the estimates." },
   });
-  fireEvent.click(button("Review automation →"));
+  fireEvent.click(button("Check setup"));
   await screen.findByRole("button", { name: "Start automation" });
-  expect(screen.getByText(/1 action before retries/)).toBeVisible();
+  expect(
+    screen.getByText("Expected actions").nextElementSibling,
+  ).toHaveTextContent(/^1$/);
   expect(
     screen.queryByText(/Repeats|Missed runs|Reviews use this automation/),
   ).toBeNull();

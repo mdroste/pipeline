@@ -11,7 +11,7 @@ export default function ReviewTutorialCoach(
     <TutorialCoach
       {...props}
       steps={REVIEW_TUTORIAL_STEPS}
-      label="Review tutorial"
+      label="Example review"
       icon="review"
       completionTitle="Try it with your own paper"
       skipLabel={

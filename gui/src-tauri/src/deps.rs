@@ -37,6 +37,11 @@ pub struct DepStatus {
     /// confirmed on this computer. Sign-in state stays in `cli_auth_status`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub plan_notice_needed: bool,
+    /// Claude Code is signed in to a plan whose notice has not been confirmed,
+    /// whatever reviews are billed to: a conversation can still use the plan.
+    /// It says nothing about readiness.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plan_waits_for_notice: bool,
 }
 
 fn cli_setup_recommendation(

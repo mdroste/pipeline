@@ -49,9 +49,7 @@ import {
 } from "../transcriptPreload";
 import { useWorkspacePaneVisible } from "../workspacePaneVisibility";
 import ConversationAnnouncer from "./ConversationAnnouncer";
-import ConversationEmptyState, {
-  type SourceSummary,
-} from "./ConversationEmptyState";
+import ConversationEmptyState from "./ConversationEmptyState";
 import ConversationReadingArea from "./ConversationReadingArea";
 import type {
   ConversationNames,
@@ -109,16 +107,15 @@ export interface ConversationInspector {
   onClose?: () => void;
 }
 
-/** What an empty conversation says it can work with. */
+/** What an empty conversation starts from. */
 export interface ConversationStart {
-  sources?: SourceSummary[];
-  /** What the assistant may do, as the Access selector names it. */
-  access?: string;
+  /** The roles of the conversation's sources, as saved. */
+  sourceRoles?: string[];
   /** Set only while no conversation is selected, when the message box cannot open. */
   onNewConversation?: () => void;
 }
 
-const NO_SOURCES: SourceSummary[] = [];
+const NO_ROLES: string[] = [];
 
 export default function ConversationTranscript({
   snapshot,
@@ -179,7 +176,7 @@ export default function ConversationTranscript({
     showNewer: onNewer,
   } = transcript;
   const { active, submitting, starting = false, stopping = false } = progress;
-  const { sources = NO_SOURCES, access, onNewConversation } = start;
+  const { sourceRoles = NO_ROLES, onNewConversation } = start;
   const hasEarlier = transcript.hasEarlier ?? Boolean(snapshot?.olderCursor);
   const visible = useWorkspacePaneVisible();
   const { answerBubbles } = useAppPreferences();
@@ -299,10 +296,7 @@ export default function ConversationTranscript({
     : null;
   const empty =
     !snapshot || (!totalItems && !hasEarlier && !pendingUser && !streaming);
-  const roles = useMemo(
-    () => new Set(sources.map((source) => source.role)),
-    [sources],
-  );
+  const roles = useMemo(() => new Set(sourceRoles), [sourceRoles]);
   /** Second opinion under the latest answer; replies under the second model's. */
   const messageActions = (
     kind: ReturnType<typeof secondKinds.get> | null,
@@ -332,7 +326,7 @@ export default function ConversationTranscript({
               disabled={!idle}
               onClick={second.respond}
             >
-              <Icon name="assistant" className="h-4 w-4" />
+              <Icon name="assistant" />
             </IconButton>
           )}
         </>
@@ -372,10 +366,8 @@ export default function ConversationTranscript({
             {empty && (
               <ConversationEmptyState
                 started={Boolean(snapshot)}
-                projectName={snapshot?.workspace?.name}
-                sources={sources}
+                inProject={Boolean(snapshot?.workspace)}
                 roles={roles}
-                access={access}
                 onStarter={write?.replace}
                 onNewConversation={onNewConversation}
               />
@@ -487,7 +479,6 @@ export default function ConversationTranscript({
                     : names.live || undefined
                 }
                 second={Boolean(second?.live)}
-                active={active}
                 onMenu={messageMenu.onContextMenu}
               />
             )}

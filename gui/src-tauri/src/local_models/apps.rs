@@ -126,7 +126,7 @@ pub async fn start(app: LocalApp) -> Result<(), String> {
         return Ok(());
     }
     Err(match app {
-        LocalApp::Pipeline => "Set up Pipeline’s engine in Settings → Models.".into(),
+        LocalApp::Pipeline => "Set up Pipeline to run models in Settings → Models.".into(),
         LocalApp::Ollama => "Ollama didn’t start. Open it yourself, then try again.".into(),
         LocalApp::LmStudio => {
             "LM Studio didn’t start its server. Open LM Studio, turn the server on in its Developer tab, then try again.".into()

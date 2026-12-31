@@ -50,7 +50,7 @@ beforeEach(() => {
   });
 });
 
-it("shows nothing when no review was left waiting or the list can't be read", async () => {
+it("shows nothing when no review was left waiting or the list can’t be read", async () => {
   mocks.leftReviews.mockResolvedValue([]);
   const { container, unmount } = show();
   await waitFor(() => expect(mocks.leftReviews).toHaveBeenCalled());
@@ -130,7 +130,8 @@ it("keeps a re-run on the list when its original is in Trash", async () => {
     screen.getByRole("button", { name: "Open in Review history" }),
   );
   expect(mocks.notify).toHaveBeenCalledWith(
-    "Couldn't open Re-run · Trade paper. The original review is in Trash or was deleted.",
+    "Couldn’t open Re-run · Trade paper. The original review is in Trash or was deleted.",
+    "error",
   );
   expect(onOpenRun).not.toHaveBeenCalled();
   expect(mocks.dismissLeftReviews).not.toHaveBeenCalled();
@@ -159,4 +160,50 @@ it("offers the documents of one workflow and project together", async () => {
     expect.objectContaining({ key: "b" }),
   ]);
   expect(mocks.dismissLeftReviews).toHaveBeenCalledWith(["a", "b"]);
+});
+
+it("says when a review was still reading its document", async () => {
+  const user = userEvent.setup();
+  mocks.leftReviews.mockResolvedValue([review("scan", { started: true })]);
+  const { unmount } = show();
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "1 review was still reading its document when Pipeline closed.",
+  );
+  await user.click(screen.getByRole("button", { name: "Show review" }));
+  const list = screen.getByRole("dialog", {
+    name: "Reviews that stopped while reading",
+  });
+  expect(within(list).queryByText(/Stopped while reading/)).toBeNull();
+  await user.click(within(list).getByRole("button", { name: "Set up again" }));
+  expect(onSetUp).toHaveBeenCalledExactlyOnceWith([
+    expect.objectContaining({ key: "scan" }),
+  ]);
+  unmount();
+
+  mocks.leftReviews.mockResolvedValue([
+    review("a", { started: true }),
+    review("b", { started: true }),
+  ]);
+  show();
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "2 reviews were still reading their documents when Pipeline closed.",
+  );
+});
+
+it("tells reviews that were reading from those that never started", async () => {
+  const user = userEvent.setup();
+  mocks.leftReviews.mockResolvedValue([
+    review("scan", { started: true }),
+    review("next"),
+    review("again", { runId: "run-7", started: true }),
+  ]);
+  show();
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "3 reviews were waiting or still reading when Pipeline closed.",
+  );
+  await user.click(screen.getByRole("button", { name: "Show reviews" }));
+  const rows = within(screen.getByRole("dialog")).getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("Stopped while reading");
+  expect(rows[1]).not.toHaveTextContent("Stopped while reading");
+  expect(rows[2]).not.toHaveTextContent("Stopped while reading");
 });

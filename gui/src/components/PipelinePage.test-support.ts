@@ -146,7 +146,7 @@ export async function addBlankStep(
   name = "Custom Step",
   phase: "parallel" | "sequential" = "parallel",
 ) {
-  await user.click(screen.getByRole("button", { name: "+ Add step" }));
+  await user.click(screen.getByRole("button", { name: "Add step" }));
   await user.click(screen.getByRole("tab", { name: "Blank step" }));
   await user.type(screen.getByRole("textbox", { name: "Step name" }), name);
   if (phase === "sequential") {
@@ -160,7 +160,24 @@ export async function addBlankStep(
 export async function useAdvancedEditor(
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  await user.click(screen.getByRole("button", { name: "Advanced" }));
+  await user.click(screen.getByRole("radio", { name: "Advanced" }));
+}
+
+/** Opens the output schemas, the last stage of the Advanced list. */
+export async function openSchemas(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("combobox", { name: "Choose a stage" }));
+  await user.click(screen.getByRole("option", { name: /^Schemas/ }));
+}
+
+/** Chooses one entry of the workflow’s ⋯ menu. */
+export async function workflowAction(
+  user: ReturnType<typeof userEvent.setup>,
+  name: RegExp,
+) {
+  await user.click(
+    screen.getByRole("button", { name: "More workflow actions" }),
+  );
+  await user.click(screen.getByRole("menuitem", { name }));
 }
 
 export function resetPipelinePageMocks() {

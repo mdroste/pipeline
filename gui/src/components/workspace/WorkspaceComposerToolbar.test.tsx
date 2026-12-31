@@ -60,7 +60,7 @@ it("shows the approval mode the backend applies when none is saved", () => {
   expect(defaultApprovalMode("codex")).toBe("ask");
 });
 
-it("names inherited access at once and follows a change to the project's", async () => {
+it("names inherited access at once and follows a change to the project’s", async () => {
   render(<Toolbar />);
   // Correct on first paint, without reading any settings.
   expect(

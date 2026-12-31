@@ -7,15 +7,15 @@ import {
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useState, useEffect, useRef } from "react";
 import { useComposerRequest } from "./composerRequest";
-import { Button, Fold, IconButton, Menu, TextField } from "../../ui";
+import { Button, Fold, IconButton, Menu, Notice, TextField } from "../../ui";
 import { Icon } from "../../ui/icons";
 import EmptyState from "../../ui/EmptyState";
 import Skeleton from "../../ui/Skeleton";
 import Select from "../../ui/Select";
 import { type ProjectRecord, type ResearchTask } from "../../lib/projectClient";
+import { useUnsavedText } from "../../lib/unsavedText";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { TASK_STATUSES, isOpenTask, type SurfaceApi } from "./shared";
-import ReportIssueLink from "../ReportIssueLink";
 import { copyText } from "../../lib/clipboard";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { MenuGroups, MenuItem, MenuLabel } from "../../ui/Menu";
@@ -62,7 +62,7 @@ function ListActions({
             })
           }
         >
-          Add to Dashboard
+          Add this list to Dashboard
         </MenuItem>
       </Menu>
     </>
@@ -86,7 +86,7 @@ function ActionItemMenuItems({
       groups={[
         [
           showPassage && (
-            <MenuItem onSelect={showPassage}>Show passage</MenuItem>
+            <MenuItem onSelect={showPassage}>Show in document</MenuItem>
           ),
           startEdit && <MenuItem onSelect={startEdit}>Start an edit</MenuItem>,
         ],
@@ -168,6 +168,13 @@ export default function ProjectActionItems(
   const [expectedOutputs, setExpectedOutputs] = useState("");
   const [expectedChecks, setExpectedChecks] = useState("");
   const [saving, setSaving] = useState(false);
+  // Closing the form keeps its text; only Cancel clears it. The sample
+  // project's action items are not the researcher's work.
+  useUnsavedText(
+    "new action item",
+    !embeddedDialogs &&
+      `${objective}${expectedOutputs}${expectedChecks}`.trim() !== "",
+  );
   const [history, setHistory] = useState(data.tasks);
   const [cursor, setCursor] = useState(data.tasksCursor);
   const [pageError, setPageError] = useState("");
@@ -345,8 +352,8 @@ export default function ProjectActionItems(
         filters={[
           { value: "open", label: "Open" },
           { value: "all", label: "All" },
-          { value: "completed", label: "Completed" },
-          { value: "rejected", label: "Rejected" },
+          { value: "completed", label: "Done" },
+          { value: "rejected", label: "Dropped" },
         ]}
       />
       {creating && (
@@ -429,7 +436,7 @@ export default function ProjectActionItems(
             </span>
             {t.body.anchorId && (
               <Button size="sm" variant="link" onClick={passageOf(t)}>
-                Show passage
+                Show in document
               </Button>
             )}
             {editFor(t) && (
@@ -462,15 +469,22 @@ export default function ProjectActionItems(
         )}
       </ContextMenu>
       {pageError && (
-        <p role="alert">
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn’t load the action items."
+          action={
+            <Button size="sm" onClick={() => setAttempt((v) => v + 1)}>
+              Retry
+            </Button>
+          }
+        >
           {pageError}
-          <ReportIssueLink />
-          <Button onClick={() => setAttempt((v) => v + 1)}>Retry</Button>
-        </p>
+        </Notice>
       )}
       {cursor && (
         <Button disabled={loading} onClick={() => void earlier()}>
-          {loading ? "Loading older action items…" : "Show older action items"}
+          {loading ? "Loading…" : "Show more"}
         </Button>
       )}
     </section>

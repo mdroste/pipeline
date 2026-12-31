@@ -6,18 +6,41 @@
 
 use super::{wire, Turn, TurnEvents};
 use crate::agent_runtime::events::COMMAND_APPROVAL;
+use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::host_requests::{self, Answer, Request};
+use crate::workbench::runtime_kind::chosen_approval_mode;
+use crate::workbench::store::run_store;
 use serde_json::json;
 
-/// Whether the call may run. Only a command asks here.
+/// The folder of a command that needs an answer before it runs. Only a command
+/// asks here.
+pub(super) async fn asks(turn: &Turn, call: &wire::Call) -> Option<String> {
+    if call.name != "shell" {
+        return None;
+    }
+    if turn.asks.is_some() {
+        return turn.asks.clone();
+    }
+    // The researcher can choose to be asked while the turn runs. That counts
+    // from the next command, as it does for a change to their files.
+    let root = turn.unasked.clone()?;
+    let conversation = turn.conversation.clone();
+    run_store(move |store| {
+        let overrides = store.session_snapshot(&conversation)?.session.overrides;
+        Ok(chosen_approval_mode(&overrides)? == ApprovalMode::Ask)
+    })
+    .await
+    .unwrap_or(true)
+    .then_some(root)
+}
+
+/// Whether the researcher lets the command run in `root`.
 pub(super) async fn allowed(
     app: &impl TurnEvents,
     turn: &Turn,
     call: &wire::Call,
+    root: &str,
 ) -> Result<bool, String> {
-    let Some(root) = turn.asks.as_ref().filter(|_| call.name == "shell") else {
-        return Ok(true);
-    };
     let event = Request {
         epoch: turn.epoch,
         thread: &turn.thread,
@@ -46,6 +69,7 @@ pub(super) const DECLINED: &str = "The researcher declined this command, so it d
 mod tests {
     use super::super::NormalizedEvent;
     use super::*;
+    use crate::workbench::store::{CreateSessionRequest, UpdateSessionRequest};
     use crate::workbench::turn_loop::RecordedEvents;
     use serde_json::Value;
     use std::time::Duration;
@@ -79,12 +103,13 @@ mod tests {
         let events = RecordedEvents::default();
         let shell = call("shell", json!({"command":"make tables"}));
         // Working freely never asks.
-        assert!(allowed(&events, &turn, &shell).await.unwrap());
+        assert_eq!(asks(&turn, &shell).await, None);
         turn.local.asks = Some("/project".into());
         let read = call("workbench_paper_read", json!({"id":"p"}));
-        assert!(allowed(&events, &turn, &read).await.unwrap());
+        assert_eq!(asks(&turn, &read).await, None);
+        let root = asks(&turn, &shell).await.unwrap();
         for (answer, runs) in [("accept", true), ("decline", false)] {
-            let mut asked = Box::pin(allowed(&events, &turn, &shell));
+            let mut asked = Box::pin(allowed(&events, &turn, &shell, &root));
             tokio::select! {
                 biased;
                 _ = &mut asked => panic!("ran before an answer"),
@@ -97,7 +122,7 @@ mod tests {
             assert_eq!(asked.await.unwrap(), runs);
         }
         // Stopping the turn withdraws the request, and nothing runs.
-        let mut asked = Box::pin(allowed(&events, &turn, &shell));
+        let mut asked = Box::pin(allowed(&events, &turn, &shell, &root));
         tokio::select! {
             biased;
             _ = &mut asked => panic!("ran before an answer"),
@@ -106,5 +131,40 @@ mod tests {
         host_requests::withdraw_turn(&turn.thread, &turn.id);
         assert!(!asked.await.unwrap());
         assert!(waiting(&turn).is_none());
+    }
+
+    #[tokio::test]
+    async fn choosing_to_be_asked_counts_from_the_next_command() {
+        let store = crate::test_support::disposable_workspace();
+        let session = store
+            .create_session(CreateSessionRequest {
+                workspace_id: None,
+                title: "Tables".into(),
+                operation_id: "asked-during-a-turn".into(),
+            })
+            .unwrap()
+            .record;
+        let mut turn = super::super::tests::turn("api-asked-during-a-turn");
+        turn.conversation = session.id.clone();
+        turn.unasked = Some("/project".into());
+        let shell = call("shell", json!({"command":"make tables"}));
+        let mut revision = session.revision;
+        for (mode, expected) in [("sandbox", None), ("ask", turn.unasked.clone())] {
+            let saved = store
+                .update_session(UpdateSessionRequest {
+                    overrides: Some(json!({"connection":"openai-api","approvalMode":mode})),
+                    ..UpdateSessionRequest::at(
+                        session.id.clone(),
+                        revision,
+                        format!("asked-{mode}"),
+                    )
+                })
+                .unwrap();
+            revision = saved.record.revision;
+            assert_eq!(asks(&turn, &shell).await, expected, "{mode}");
+        }
+        // A turn that never asks, as in an automation, still doesn't.
+        turn.unasked = None;
+        assert_eq!(asks(&turn, &shell).await, None);
     }
 }

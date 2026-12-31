@@ -1,24 +1,27 @@
 /**
  * The one setup layout for every automation type. Setup is a heading with
- * the type and Change type (the page's path leads out); Where, What, When and Limits as labelled
- * sections; and a sticky footer with the draft status and "Review automation
- * →". Review is a second screen that lists what will run, with "Edit setup"
- * and "Start automation". Each type keeps its own fields, validation,
- * preparation and start command; this module owns only the layout and the
- * words every type shares.
+ * the type and Change type (the page's path leads out); Where, What and
+ * Limits as labelled sections, with When for a type that can wait or repeat;
+ * and a sticky footer with "Check setup" and, once it has been pressed, what
+ * is still missing. The check is a second screen that lists what will run,
+ * with "Edit setup" and "Start automation". Each type keeps its own fields,
+ * validation, preparation and start command; this module owns only the layout
+ * and the words every type shares.
  */
 import type { ReactNode, Ref } from "react";
 import Button from "../../ui/Button";
+import { Fact, Facts } from "../../ui/Facts";
+import { Icon } from "../../ui/icons";
 import Notice from "../../ui/Notice";
-import ReportIssueLink from "../ReportIssueLink";
+import { confirmDialog } from "../DialogService";
+import KeepRunning from "./KeepRunning";
 import "./BuilderShell.css";
 
 /** The conversation picker's label in every builder. */
 export const PICKER_LABEL = "Project conversation";
-const REVIEW_LABEL = "Review automation →";
-const START_LABEL = "Start automation";
-/** The When section of a type that cannot repeat. */
-export const STARTS_ON_START = "Starts when you choose Start automation.";
+const CHECK_TITLE = "Check setup";
+/** The start action, here and in a draft's pane. */
+export const START_LABEL = "Start automation";
 
 export function BuilderHeading({
   title,
@@ -65,36 +68,50 @@ export function BuilderSection({
   );
 }
 
-/** "Draft saved on this device" with Discard, once the researcher edits. */
+/** Discard draft, once the researcher edits, and whether the fields came from
+ * an earlier visit. */
 export function DraftStatus({
   shown,
   recovered,
+  written,
   error,
   disabled = false,
   onDiscard,
 }: {
   shown: boolean;
   recovered: boolean;
+  /** Whether the draft holds typed instructions, which discarding would lose. */
+  written: boolean;
   error: string;
   disabled?: boolean;
   onDiscard: () => void;
 }) {
+  async function discard() {
+    if (
+      written &&
+      !(await confirmDialog(
+        "The instructions you typed for this automation will be lost.",
+        {
+          title: "Discard this draft?",
+          confirmLabel: "Discard draft",
+          cancelLabel: "Keep editing",
+          destructive: true,
+        },
+      ))
+    )
+      return;
+    onDiscard();
+  }
   return (
     <>
       {shown && (
         <div className="automation-draft-status">
-          {!error && (
-            <span>
-              {recovered
-                ? "Draft restored from this device."
-                : "Draft saved on this device."}
-            </span>
-          )}
+          {recovered && !error && <span>Draft restored from this device.</span>}
           <Button
             size="sm"
             variant="quiet"
             disabled={disabled}
-            onClick={onDiscard}
+            onClick={() => void discard()}
           >
             Discard draft
           </Button>
@@ -109,6 +126,35 @@ export function DraftStatus({
   );
 }
 
+/** The first thing setup still needs, at the footer. Every builder keeps
+ * "Check setup" enabled, shows this once it has been pressed, and takes the
+ * researcher to the field with `revealField`. */
+export function BuilderBlocked({
+  id,
+  children,
+}: {
+  /** For the button's and the field's aria-describedby. */
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <Notice id={id} variant="inline" tone="error" role="alert">
+      {children}
+    </Notice>
+  );
+}
+
+/** Opens every fold around a field, then focuses it, or the first control in
+ * it when it is a group. */
+export function revealField(field: HTMLElement | null) {
+  for (let around = field; around; around = around.parentElement)
+    if (around instanceof HTMLDetailsElement) around.open = true;
+  (
+    field?.querySelector<HTMLElement>("input, button, select, textarea") ??
+    field
+  )?.focus();
+}
+
 /** A failure the researcher can report, opening with "Couldn't …". */
 export function BuilderError({
   title,
@@ -119,12 +165,12 @@ export function BuilderError({
 }) {
   return error ? (
     <Notice tone="error" role="alert" title={title}>
-      {error} <ReportIssueLink />
+      {error}
     </Notice>
   ) : null;
 }
 
-/** The sticky footer: status lines on the left, "Review automation →". */
+/** The sticky footer: status lines on the left, "Check setup" on the right. */
 export function BuilderFooter({
   children,
   busy,
@@ -144,12 +190,20 @@ export function BuilderFooter({
       <div className="automation-builder-status">{children}</div>
       <Button
         variant="primary"
+        className="shrink-0"
         type={onReview ? "button" : "submit"}
         disabled={busy || disabled}
         aria-describedby={describedBy}
         onClick={onReview}
       >
-        {busy ? "Preparing…" : REVIEW_LABEL}
+        {busy ? (
+          "Preparing…"
+        ) : (
+          <>
+            {CHECK_TITLE}
+            <Icon name="chevron-right" />
+          </>
+        )}
       </Button>
     </footer>
   );
@@ -158,20 +212,25 @@ export function BuilderFooter({
 /** What will run, before anything starts. Children list the type's plan. */
 export function ReviewScreen({
   type,
+  name,
   headingRef,
   children,
-  note,
+  background,
+  onBackgroundSetup,
   error,
   busy,
   startDisabled = false,
   onEdit,
   onStart,
 }: {
+  /** The type as the Automations list names it, such as "Investigation". */
   type: string;
+  name: string;
   headingRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
-  /** One line on what starting does, above the buttons. */
-  note?: ReactNode;
+  /** Whether Pipeline keeps running with its window closed. */
+  background: boolean | null;
+  onBackgroundSetup?: () => void;
   error: string;
   busy: boolean;
   startDisabled?: boolean;
@@ -179,21 +238,21 @@ export function ReviewScreen({
   onStart: () => void;
 }) {
   return (
-    <section className="automation-review" aria-label="Review automation">
+    <section className="automation-review" aria-label={CHECK_TITLE}>
       <div className="automation-shell-heading">
         <div>
           <h1 className="ui-workspace-title" ref={headingRef} tabIndex={-1}>
-            Review automation
+            {CHECK_TITLE}
           </h1>
-          <p className="task-muted">{type}</p>
+          <p className="ui-muted">
+            {name && name !== type ? `${type} · ${name}` : type}
+          </p>
         </div>
       </div>
       {children}
-      <BuilderError title="Couldn't start the automation." error={error} />
+      <KeepRunning background={background} onTurnOn={onBackgroundSetup} />
+      <BuilderError title="Couldn’t start the automation." error={error} />
       <footer className="automation-builder-footer">
-        <div className="automation-builder-status">
-          {note && <p className="task-muted">{note}</p>}
-        </div>
         <div className="automation-heading-actions">
           <Button disabled={busy} onClick={onEdit}>
             Edit setup
@@ -218,13 +277,12 @@ export function ReviewFacts({
   rows: [label: string, value: ReactNode][];
 }) {
   return (
-    <dl className="automation-review-facts">
+    <Facts className="mb-4">
       {rows.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
+        <Fact key={label} label={label}>
+          {value}
+        </Fact>
       ))}
-    </dl>
+    </Facts>
   );
 }

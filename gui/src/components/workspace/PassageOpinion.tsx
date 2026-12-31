@@ -149,7 +149,6 @@ export default function PassageOpinion({
         second={asking}
         disabled={disabled}
         selected={selected}
-        className="workspace-copy-button"
         onMenu={(open) => {
           choosing.current = open;
           if (!open) read();

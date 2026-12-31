@@ -1,5 +1,5 @@
-import { Fragment } from "react";
 import type { ReviewRoutingSummary } from "../../lib/reviewRuntimeTypes";
+import { Fact, Facts } from "../../ui/Facts";
 import Tag from "../../ui/Tag";
 
 /** "Economics — Labor Macroeconomics" reads "Labor Macroeconomics" under an
@@ -39,37 +39,32 @@ export default function ReviewRoutingCard({
       className={`rounded-ui-lg border border-line bg-surface px-5 py-4 ${className}`}
     >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="ui-section-label">About this paper</h3>
-        {domain && (
-          <span className="rounded-full bg-sunken px-2 py-0.5 text-ui-meta font-medium text-ink-muted">
-            {domain}
-          </span>
-        )}
+        <h3 className="text-ui-body font-semibold text-ink">
+          About this paper
+        </h3>
+        {domain && <Tag>{domain}</Tag>}
       </div>
       {routing.subject && (
-        <p className="mt-1.5 text-sm leading-5 text-ink">{routing.subject}</p>
+        <p className="mt-1.5 text-ui-body leading-5 text-ink">
+          {routing.subject}
+        </p>
       )}
       {shown.length > 0 && (
-        <dl className="mt-3 grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-2 border-t border-line pt-3">
+        <Facts className="mt-3">
           {shown.map((group) => (
-            <Fragment key={group.label}>
-              <dt className="text-xs leading-[1.625rem] text-ink-muted">
-                {group.label}
-              </dt>
-              <dd>
-                <ul className="flex flex-wrap gap-1.5">
-                  {group.items.map((item, index) => (
-                    <li key={`${item}-${index}`}>
-                      <Tag title={item}>
-                        {shortSpecialistLabel(item, domainKey)}
-                      </Tag>
-                    </li>
-                  ))}
-                </ul>
-              </dd>
-            </Fragment>
+            <Fact key={group.label} label={group.label}>
+              <ul className="flex flex-wrap gap-1.5">
+                {group.items.map((item, index) => (
+                  <li key={`${item}-${index}`}>
+                    <Tag title={item}>
+                      {shortSpecialistLabel(item, domainKey)}
+                    </Tag>
+                  </li>
+                ))}
+              </ul>
+            </Fact>
           ))}
-        </dl>
+        </Facts>
       )}
     </section>
   );

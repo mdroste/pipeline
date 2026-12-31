@@ -38,7 +38,7 @@ export const DIALECT_KEYWORDS: [string, string][] = [
   ],
   [
     "x-pipeline-preserve-findings-from",
-    "root-only: the response must keep the named step's finding ids, in order",
+    "root-only: the response must keep the named step’s finding ids, in order",
   ],
   [
     "x-pipeline-editorial-stage",

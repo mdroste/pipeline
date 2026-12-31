@@ -469,7 +469,7 @@ fn assert_local_results_and_the_outage_are_reported(output: &Value, retractions:
         finding_with_id(output, "references-undefined-citations")["problem"]
             .as_str()
             .unwrap(),
-        "These keys are cited but missing from the bibliography files: missing."
+        "This key is cited but missing from the bibliography files: missing."
     );
     finding_with_id(output, "references-duplicate-key-a-key-c");
     finding_with_id(output, "references-malformed-dois");
@@ -603,7 +603,10 @@ async fn a_failed_retraction_lookup_is_reported() {
     .unwrap();
     assert_eq!(output["references"][0]["status"], "matched");
     let text = whole_report(&output);
-    assert!(text.contains("The retraction check failed for 1"), "{text}");
+    assert!(
+        text.contains("The retraction check failed for 1 reference, so a retraction or correction of this work would not appear"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -904,6 +907,34 @@ async fn a_bibtex_title_without_its_subtitle_still_carries_a_retraction() {
     item.bibtex_title = Some("{Prospect Theory}".into());
     let found = one_lookup(item, (PROSPECT, "Kahneman", 1979), true).await;
     assert_eq!(found["status"], "retracted", "{found}");
+}
+
+#[tokio::test]
+async fn a_bibtex_author_list_wrapped_at_and_matches_and_carries_a_retraction() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("refs.bib"),
+        "@inproceedings{vaswani2017,\n  author    = {Ashish Vaswani and\n               Noam Shazeer and\n               Illia Polosukhin},\n  title     = {Attention is All you Need},\n  year      = {2017},\n  doi       = {10.1/found}\n}\n",
+    )
+    .unwrap();
+    let tex = dir.path().join("paper.tex");
+    std::fs::write(&tex, "x").unwrap();
+    let cited = || {
+        let (mut references, _) = collect(
+            None,
+            r"\cite{vaswani2017} \bibliography{refs}",
+            tex.to_str().unwrap(),
+        );
+        references.remove(0)
+    };
+    const TITLE: &str = "Attention is All you Need";
+    let found = one_lookup(cited(), (TITLE, "Vaswani", 2017), false).await;
+    assert_eq!(found["status"], "matched", "{found}");
+    let found = one_lookup(cited(), (TITLE, "Vaswani", 2017), true).await;
+    assert_eq!(found["status"], "retracted", "{found}");
+    // A record by other authors is still a mismatch.
+    let found = one_lookup(cited(), (TITLE, "Polosukhin", 2017), false).await;
+    assert_eq!(found["status"], "metadata_mismatch", "{found}");
 }
 
 #[tokio::test]

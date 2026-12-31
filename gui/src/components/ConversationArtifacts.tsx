@@ -2,7 +2,8 @@
 // working folder. In projects the list comes from assistant messages, so a
 // large shared folder is never scanned to find a conversation's files.
 import { pathIn } from "../lib/projectFolders";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
@@ -22,8 +23,9 @@ import type {
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
 import { isMessage, payloadText } from "../lib/workspaceTranscript";
-import { Button, Spinner } from "../ui";
+import { Button, Notice, Spinner, Tag } from "../ui";
 import FileWorkspace from "./file-workspace/FileWorkspace";
+import { ArtifactsHeaderSlot } from "./WorkspaceArtifactsPane";
 
 const CONVERSATION_PATH = "conversation.md";
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
@@ -101,6 +103,7 @@ export default function ConversationArtifacts({
   initial: FileLocation | null;
   onClose: () => void;
 }) {
+  const header = useContext(ArtifactsHeaderSlot);
   const sessionId = snapshot.session.id;
   const [scope, setScope] = useState<Awaited<
     ReturnType<typeof conversationClient.listConversationFiles>
@@ -222,7 +225,7 @@ export default function ConversationArtifacts({
     try {
       while (cursor && scan.current === generation) {
         const key = JSON.stringify(cursor);
-        if (visited.has(key)) throw new Error("Couldn't read earlier history.");
+        if (visited.has(key)) throw new Error("Couldn’t read earlier history.");
         visited.add(key);
         const page = await conversationClient.transcriptPage(sessionId, cursor);
         if (scan.current !== generation) return;
@@ -255,26 +258,41 @@ export default function ConversationArtifacts({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {(scopeError || error) && (
-        <p className="file-error" role="alert">
+        <Notice
+          tone="error"
+          role="alert"
+          className="m-3"
+          action={
+            !scope && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setScopeError("");
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                Retry
+              </Button>
+            )
+          }
+        >
           {scopeError || error}
-        </p>
+        </Notice>
       )}
       {scope ? (
         <>
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-ui-meta text-ink-muted">
-            <span>
-              {privateFolder ? "Working folder" : "Linked in this conversation"}
-              {!privateFolder &&
-                (before
-                  ? " · Earlier messages not fully searched"
-                  : " · All messages searched")}
-            </span>
-            {projectId && (
-              <Button variant="quiet" size="sm" onClick={openProjectFiles}>
-                Open project files
-              </Button>
+          {header &&
+            createPortal(
+              <>
+                {privateFolder && <Tag>Working folder</Tag>}
+                {projectId && (
+                  <Button variant="quiet" size="sm" onClick={openProjectFiles}>
+                    Open project files
+                  </Button>
+                )}
+              </>,
+              header,
             )}
-          </div>
           <div className="min-h-0 flex-1">
             <FileWorkspace
               key={adapter.id}
@@ -292,7 +310,7 @@ export default function ConversationArtifacts({
             />
           </div>
           {!privateFolder && before && (
-            <div className="shrink-0 border-t border-line px-4 py-2">
+            <div className="flex shrink-0 flex-wrap gap-2 border-t border-line px-4 py-2">
               <Button disabled={loadingOlder} onClick={() => void loadOlder()}>
                 {loadingOlder
                   ? "Finding files…"
@@ -311,19 +329,8 @@ export default function ConversationArtifacts({
             </div>
           )}
         </>
-      ) : scopeError ? (
-        <div className="px-4 py-2">
-          <Button
-            onClick={() => {
-              setScopeError("");
-              setAttempt((value) => value + 1);
-            }}
-          >
-            Retry
-          </Button>
-        </div>
       ) : (
-        <Spinner label="Loading files…" />
+        !scopeError && <Spinner label="Loading files…" />
       )}
     </div>
   );

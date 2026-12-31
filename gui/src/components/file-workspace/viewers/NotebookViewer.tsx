@@ -2,15 +2,13 @@
 // so HTML and JavaScript outputs are never run: their plain text is shown instead.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ReportMarkdownBlock } from "../../ReportViewer";
+import FindBar from "../../report-viewer/FindBar";
 import HighlightedCode from "../HighlightedCode";
-import ReportIssueLink from "../../ReportIssueLink";
 import { useFindBar } from "../../../hooks/useFindBar";
-import IconButton from "../../../ui/IconButton";
 import Button from "../../../ui/Button";
 import Notice from "../../../ui/Notice";
 import Spinner from "../../../ui/Spinner";
-import { Icon } from "../../../ui/icons";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import { couldnt } from "../../../lib/workbenchError";
 
 type Multiline = string | string[];
 interface NotebookOutput {
@@ -132,9 +130,7 @@ export default function NotebookViewer({
     let live = true;
     load().then(
       (value) => live && setLoaded(value),
-      (e) =>
-        live &&
-        setError(`Couldn't read this notebook. ${workbenchErrorMessage(e)}`),
+      (e) => live && setError(couldnt("read this notebook", e)),
     );
     return () => {
       live = false;
@@ -162,16 +158,14 @@ export default function NotebookViewer({
     return (
       <Notice tone="error" role="alert" className="file-pane-notice">
         {error}
-        <ReportIssueLink />
       </Notice>
     );
   if (text === null && loaded === null)
-    return <Spinner label="Reading notebook…" />;
+    return <Spinner label={`Opening ${path}…`} />;
   if (!notebook)
     return (
       <Notice tone="error" role="alert" className="file-pane-notice">
-        Couldn't read this notebook. Use Source to inspect it.
-        <ReportIssueLink />
+        Couldn’t read this notebook. Use Source to inspect it.
       </Notice>
     );
   const language =
@@ -207,58 +201,9 @@ export default function NotebookViewer({
         target.focus({ preventScroll: true });
       }}
     >
-      {find.open && (
-        <div className="sticky top-0 z-ui-sticky h-0">
-          <div className="ui-overlay-frame absolute right-0 top-0 flex max-w-full flex-wrap items-center gap-1 p-2">
-            <input
-              autoFocus
-              aria-label="Find in notebook"
-              value={find.query}
-              onChange={(e) => find.setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (e.shiftKey) find.prev();
-                  else find.next();
-                }
-                if (e.key === "Escape") find.close();
-              }}
-              placeholder="Find in notebook…"
-              className="w-44 bg-transparent px-1.5 py-0.5 text-sm text-ink"
-            />
-            <span className="min-w-[3rem] text-right text-xs tabular-nums text-ink-muted">
-              {find.count > 0
-                ? `${find.current + 1}/${find.count}${find.capped ? "+" : ""}`
-                : "0/0"}
-            </span>
-            <IconButton
-              size="sm"
-              label="Previous match"
-              tooltip="Previous match (Shift+Enter)"
-              onClick={find.prev}
-              disabled={find.count === 0}
-            >
-              <Icon name="arrow-up" className="h-4 w-4" />
-            </IconButton>
-            <IconButton
-              size="sm"
-              label="Next match"
-              tooltip="Next match (Enter)"
-              onClick={find.next}
-              disabled={find.count === 0}
-            >
-              <Icon name="arrow-down" className="h-4 w-4" />
-            </IconButton>
-            <IconButton
-              label="Close find"
-              onClick={find.close}
-              tooltip="Close (Esc)"
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
-        </div>
-      )}
+      <div className="sticky top-0 z-ui-sticky h-0">
+        <FindBar find={find} label="Find in notebook" />
+      </div>
       <div key={cellsKey} ref={cellsRef} className="file-notebook-cells">
         {cells.slice(0, shown).map((cell, index) => (
           <Cell key={index} cell={cell} language={language} />

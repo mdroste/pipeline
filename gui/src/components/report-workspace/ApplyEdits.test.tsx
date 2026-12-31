@@ -130,7 +130,7 @@ it("plans the accepted edits for the project that holds the paper", async () => 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("says when the paper already has the accepted edits", async () => {
+it("says when the paper already has the chosen edits", async () => {
   const answer = invoke.getMockImplementation()!;
   let again = { ...plan, files: [], placed: [], done: 3 };
   invoke.mockImplementation(async (command: string) =>
@@ -146,7 +146,7 @@ it("says when the paper already has the accepted edits", async () => {
   const { dialog: next } = await open();
   expect(
     await within(next).findByText(
-      "This paper already has all the edits you accepted.",
+      "This paper already has all the edits you chose.",
     ),
   ).toBeVisible();
   expect(
@@ -180,11 +180,11 @@ it("asks for a project when none holds the reviewed file", async () => {
   );
 });
 
-it("asks for a decision first when nothing is accepted", async () => {
+it("asks for a decision first when nothing is chosen", async () => {
   notes = { a: { status: "reject" } };
   const { dialog } = await open();
   expect(
-    await within(dialog).findByText("Accept the edits you want first."),
+    await within(dialog).findByText("Choose the edits you want first."),
   ).toBeVisible();
   expect(invoke).not.toHaveBeenCalledWith(
     "workbench_review_edit_plan",
@@ -210,7 +210,7 @@ it("plans unsaved wording and invalidates that plan on rejection", async () => {
     publishDecisions(runId, { c: { status: "reject", note: "" } }, base),
   );
   expect(
-    await screen.findByText("Accept the edits you want first."),
+    await screen.findByText("Choose the edits you want first."),
   ).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Propose changes" }),
@@ -236,7 +236,7 @@ it("keeps the dialog open and plans again when the files moved on", async () => 
   expect(plans).toHaveLength(2);
 });
 
-it("lists what the author's own paragraph no longer has", async () => {
+it("lists what the author’s own paragraph no longer has", async () => {
   const reading = {
     edits: [
       { id: "P2", paragraph: 2, whole: true, page: 3, versions: [] },

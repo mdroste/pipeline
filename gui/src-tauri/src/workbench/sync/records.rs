@@ -3,6 +3,7 @@
 use super::blobs::{Exporter, BLOB_PREFIX, REFERENCE_COLUMNS, TREE_PREFIX, WAITING};
 use super::protocol::{identifier, value_hash_of_encoded, Entity, Version, ACTIVITY_DATE};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::release::place_name;
 use crate::workbench::research::{legacy_document_type, validate_document_type};
 use crate::workbench::store::is_left_out_reference;
 use rusqlite::{
@@ -244,9 +245,7 @@ pub fn validate(kind: &str, id: &str, value: &Value) -> WorkbenchResult<()> {
     }
     if kind == "paper_revisions"
         && value["entrypoint"].as_str().is_some_and(|p| {
-            Path::new(p).is_absolute()
-                || p.contains(":")
-                || p.split(['/', '\\']).any(|part| part == "..")
+            place_name(p).is_some() || p.split(['/', '\\']).any(|part| part == "..")
         })
     {
         return Err(WorkbenchError::invalid(
@@ -279,7 +278,7 @@ pub fn layout_key(key: &str) -> bool {
 pub fn validate_layout(value: &Value) -> WorkbenchResult<()> {
     let map = value
         .as_object()
-        .ok_or_else(|| WorkbenchError::invalid("Invalid workspace layout."))?;
+        .ok_or_else(|| WorkbenchError::invalid("Invalid window layout."))?;
     if map.len() > 1000
         || serde_json::to_vec(value).map_err(err)?.len() > 512 * 1024
         || map.iter().any(|(key, value)| {
@@ -289,7 +288,7 @@ pub fn validate_layout(value: &Value) -> WorkbenchResult<()> {
         })
     {
         return Err(WorkbenchError::invalid(
-            "Workspace layout contains unsupported settings or exceeds its limit.",
+            "Window layout contains unsupported settings or exceeds its limit.",
         ));
     }
     Ok(())
@@ -554,12 +553,8 @@ pub fn capture(
                 let date = value.as_object_mut().and_then(|v| v.remove(ACTIVITY_DATE));
                 // A source entrypoint is a relative locator, never another computer's path.
                 if kind == "paper_revisions" {
-                    if let Some(path) = value["entrypoint"]
-                        .as_str()
-                        .filter(|p| Path::new(p).is_absolute() || p.contains(":\\"))
-                    {
-                        value["entrypoint"] =
-                            json!(path.rsplit(['/', '\\']).next().unwrap_or("document"));
+                    if let Some(name) = value["entrypoint"].as_str().and_then(place_name) {
+                        value["entrypoint"] = json!(name);
                     }
                 }
                 exporter.export(connection, &mut value)?;
@@ -902,7 +897,7 @@ fn noun(kind: &str, value: &Value) -> &'static str {
         "source_versions" => "Source version",
         "turns" => "Response",
         "transcript_items" => "Message",
-        "layout" => "Workspace layout",
+        "layout" => "Window layout",
         _ => match value["kind"].as_str() {
             Some("home") => "Project settings",
             Some("task") => "Action item",
@@ -931,6 +926,21 @@ pub fn described(
             .map_err(err)?;
         if let Some(project) = project {
             return Ok(format!("{} · {project}", noun(kind, value)));
+        }
+    }
+    // A version has no title of its own, and its ID means nothing to a reader.
+    if kind == "paper_revisions" {
+        let document: Option<String> = connection
+            .query_row(
+                "SELECT p.title FROM paper_revisions r JOIN papers p ON p.id=r.paper_id WHERE r.id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        if let Some(document) = document.filter(|title| !title.trim().is_empty()) {
+            let document = document.chars().take(120).collect::<String>();
+            return Ok(format!("{} · {document}", noun(kind, value)));
         }
     }
     Ok(title(kind, value, id))

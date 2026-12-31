@@ -9,7 +9,6 @@
 }
 .file-image-facts {
   margin-left: auto;
-  color: var(--ui-muted);
 }
 .file-image-frame {
   flex: 1;
@@ -73,7 +72,10 @@
   min-height: 0;
   overflow: auto;
 }
+/* On .ui-table: columns as wide as their values, under a header and beside row
+   numbers that stay in view. */
 .file-table table {
+  width: auto;
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--ui-text-meta);
@@ -83,19 +85,15 @@
   max-width: 320px;
   padding: var(--ui-space-1) var(--ui-space-3);
   overflow: hidden;
-  border-bottom: 1px solid var(--ui-border);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .file-table thead th {
   position: sticky;
-  z-index: 2;
+  z-index: calc(var(--ui-z-raised) + 1);
   top: 0;
   background: var(--ui-sunken);
-  color: var(--ui-muted);
-  font-weight: 500;
-  text-align: left;
 }
 .file-table tbody th {
   position: sticky;
@@ -103,7 +101,6 @@
   left: 0;
   background: var(--ui-surface);
   color: var(--ui-muted);
-  font-weight: 400;
   text-align: right;
 }
 .file-table tbody tr:hover td {
@@ -112,61 +109,13 @@
 .file-table td[data-missing="true"] {
   color: var(--ui-muted);
 }
-.file-table-clipped {
-  margin-right: var(--ui-space-1-5);
-  padding: 0 var(--ui-space-1);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  font-weight: 400;
-}
-.file-table-note {
-  margin-inline-start: var(--ui-space-2);
-  color: var(--ui-muted);
-}
-/* A data file's header sits above either view, so the segmented control keeps
-   its own styling instead of the table toolbar's buttons. */
-.file-data-header {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-1) var(--ui-space-3);
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border);
-  font-size: var(--ui-text-meta);
-}
-.file-data-facts,
-.file-data-notes {
-  color: var(--ui-muted);
-}
-.file-data-notes {
-  flex-shrink: 0;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border);
-  font-size: var(--ui-text-meta);
-}
 .file-data-labels {
   padding: var(--ui-space-3);
-  font-size: var(--ui-text-meta);
 }
 .file-data-labels h3 {
   margin-bottom: var(--ui-space-1);
-  font-weight: 600;
-}
-.file-data-labels dl > div {
-  display: flex;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-0-5) 0;
-}
-.file-data-labels dt {
-  flex-shrink: 0;
-  min-width: 8rem;
-  font-weight: 500;
-}
-.file-data-labels dd {
-  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: var(--ui-weight-semibold);
 }
 .file-notebook {
   flex: 1;
@@ -224,11 +173,8 @@
   white-space: pre-wrap;
 }
 
-.file-data-search input {
-  min-width: 0;
-  flex: 1 1 16rem;
-  max-width: 28rem;
-  padding: var(--ui-space-1) var(--ui-space-2);
+.file-data-search {
+  width: min(18rem, 100%);
 }
 .file-data-copy {
   padding: 0;

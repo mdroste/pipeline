@@ -3,15 +3,15 @@
     {"id": "claude", "label": "Claude"},
     {"id": "codex", "label": "ChatGPT"},
     {"id": "antigravity", "label": "Gemini"},
-    {"id": "local", "label": "Local"}
+    {"id": "local", "label": "Local models"}
   ],
   "connections": [
-    {"id": "codex", "label": "ChatGPT", "family": "codex", "access": "subscription"},
-    {"id": "claude", "label": "Claude Code", "family": "claude", "access": "subscription"},
-    {"id": "claude-code-api", "label": "Claude Code (API)", "family": "claude", "access": "code_api"},
-    {"id": "openai-api", "label": "OpenAI API", "family": "codex", "access": "api"},
-    {"id": "anthropic-api", "label": "Anthropic API", "family": "claude", "access": "api"},
-    {"id": "google-api", "label": "Gemini API", "family": "antigravity", "access": "api"},
-    {"id": "local", "label": "Local / custom", "family": "local", "access": "api"}
+    {"id": "codex", "label": "ChatGPT plan", "service": "ChatGPT", "family": "codex", "access": "subscription"},
+    {"id": "claude", "label": "Claude plan", "service": "Claude Code", "family": "claude", "access": "subscription"},
+    {"id": "claude-code-api", "label": "Claude Code with Console billing", "service": "Claude Code", "family": "claude", "access": "code_api"},
+    {"id": "openai-api", "label": "OpenAI API key", "service": "OpenAI API", "family": "codex", "access": "api"},
+    {"id": "anthropic-api", "label": "Anthropic API key", "service": "Anthropic API", "family": "claude", "access": "api"},
+    {"id": "google-api", "label": "Gemini API key", "service": "Gemini API", "family": "antigravity", "access": "api"},
+    {"id": "local", "label": "Local or custom server", "service": "Local server", "family": "local", "access": "api"}
   ]
 }

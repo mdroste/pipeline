@@ -43,6 +43,31 @@ fn plain_text_drops_markup_and_accents_but_keeps_symbols() {
         bibtex::plain(r#"Gr{\"o}bner \& {Sons} 50\%~off"#),
         "Grobner & Sons 50% off"
     );
+    // An accent named with a letter takes the space before the letter it
+    // goes on, so the name stays one word.
+    for (written, read) in [
+        (r"Fran\c cois", "Francois"),
+        (r"Fran\c{c}ois", "Francois"),
+        (r"Ho{\v s}ek", "Hosek"),
+        (r"Erd{\H o}s", "Erdos"),
+        (r"Erd\H{o}s", "Erdos"),
+        (r"{\L}ukasz Wo\'zniak", "Łukasz Wozniak"),
+    ] {
+        assert_eq!(bibtex::plain(written), read, "{written}");
+    }
+    // The space after any other command separates words.
+    assert_eq!(
+        bibtex::plain(r"\emph{Journal} of \LaTeX Notes"),
+        "Journal of Notes"
+    );
+    assert_eq!(
+        bibtex::family_names(r"Fran\c cois Bourguignon and Jaroslav Ha\v sek and Erd{\H o}s, Paul"),
+        vec!["Bourguignon", "Hasek", "Erdos"]
+    );
+    assert_eq!(
+        bibtex::family_names(r"Ha\v sek, Jaroslav and Thomas Fran\c cois"),
+        vec!["Hasek", "Francois"]
+    );
     assert_eq!(
         bibtex::family_names("Alan B. Krueger and others"),
         vec!["Krueger"]
@@ -53,6 +78,74 @@ fn plain_text_drops_markup_and_accents_but_keeps_symbols() {
         ),
         vec!["Van Reenen", "Lucas", "Lucas", "von Wachter"]
     );
+}
+
+const WRAPPED_AUTHORS_BIB: &str = "@inproceedings{vaswani2017,
+  author    = {Ashish Vaswani and
+               Noam Shazeer and
+               Illia Polosukhin},
+  title     = {Attention is All you Need},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2017}
+}
+";
+
+#[test]
+fn an_author_list_wrapped_at_and_holds_every_author() {
+    for authors in [
+        // The layout DBLP exports.
+        "Ashish Vaswani and\n               Noam Shazeer and\n               Illia Polosukhin",
+        "Ashish Vaswani and\r\n  Noam Shazeer and\r\n  Illia Polosukhin",
+        "Ashish Vaswani\tand\tNoam Shazeer and\tIllia Polosukhin",
+        "Ashish Vaswani\nand Noam Shazeer\nand Illia Polosukhin",
+        "Ashish Vaswani and Noam Shazeer and Illia Polosukhin",
+    ] {
+        assert_eq!(
+            bibtex::family_names(authors),
+            vec!["Vaswani", "Shazeer", "Polosukhin"],
+            "{authors:?}"
+        );
+    }
+    assert_eq!(
+        bibtex::family_names("Ashish Vaswani and\n  others"),
+        vec!["Vaswani"]
+    );
+    assert_eq!(
+        bibtex::family_names("Vaswani, Ashish and\n  Shazeer, Noam"),
+        vec!["Vaswani", "Shazeer"]
+    );
+
+    // The reader keeps a field's line breaks, so the split has to allow them.
+    let parsed = bibtex::parse(WRAPPED_AUTHORS_BIB);
+    assert!(parsed.entries[0].fields["author"].contains('\n'));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("refs.bib"), WRAPPED_AUTHORS_BIB).unwrap();
+    let tex = dir.path().join("paper.tex");
+    std::fs::write(&tex, "x").unwrap();
+    let (references, _) = collect(
+        None,
+        r"\cite{vaswani2017} \bibliography{refs}",
+        tex.to_str().unwrap(),
+    );
+    assert_eq!(references[0].first_author.as_deref(), Some("Vaswani"));
+    assert!(
+        references[0]
+            .text
+            .starts_with("Vaswani, Shazeer, Polosukhin. 2017."),
+        "{}",
+        references[0].text
+    );
+}
+
+#[test]
+fn a_document_entry_wrapped_at_and_ends_its_first_author_there() {
+    let entries = from_entries(vec![bibliography::RawEntry {
+        node_id: "n1".into(),
+        text: "David Card and\nAlan Krueger (1994). Minimum Wages and Employment. AER.".into(),
+    }]);
+    assert_eq!(entries[0].first_author.as_deref(), Some("Card"));
+    // The entry itself is quoted as it stands in the document.
+    assert!(entries[0].text.contains("and\nAlan"));
 }
 
 #[test]
@@ -419,6 +512,75 @@ fn counts_of_undefined_keys_and_duplicates_are_the_true_counts() {
     assert_eq!(
         more["title"],
         "3 more pairs of references may be duplicates"
+    );
+}
+
+#[test]
+fn a_count_of_one_is_written_as_one() {
+    // One reference past those that get a finding of their own, one pair of
+    // duplicates past those listed, one undefined key, one malformed DOI.
+    let references: Vec<Reference> = (0..=MAX_REFERENCE_FINDINGS)
+        .map(|index| {
+            let mut item = reference("Nobody, A. 2031. A paper that does not exist.");
+            item.index = index + 1;
+            item.status = "not_found";
+            item
+        })
+        .collect();
+    let checks = LocalChecks {
+        undefined_citations: vec!["forgotten".into()],
+        undefined_citation_count: 1,
+        duplicates: (0..=MAX_LISTED_DUPLICATES)
+            .map(|index| (2 * index + 1, 2 * index + 2))
+            .collect(),
+        malformed_dois: vec![1],
+        ..Default::default()
+    };
+    let items = findings(&references, &checks);
+    let said = |id: &str, field: &str| -> String {
+        let item = items.iter().find(|item| item["id"] == id).unwrap();
+        item[field].as_str().unwrap().to_string()
+    };
+    assert_eq!(said("references-more", "title"), "1 more reference issue");
+    assert!(said("references-more", "problem").starts_with("1 further reference has an issue;"));
+    let undefined = "references-undefined-citations";
+    assert_eq!(
+        said(undefined, "title"),
+        "1 citation key has no bibliography entry"
+    );
+    assert_eq!(
+        said(undefined, "problem"),
+        "This key is cited but missing from the bibliography files: forgotten."
+    );
+    let more = "references-duplicates-more";
+    assert_eq!(
+        said(more, "title"),
+        "1 more pair of references may be duplicates"
+    );
+    assert!(said(more, "problem").starts_with("1 further pair of references shares a DOI"));
+    let malformed = "references-malformed-dois";
+    assert_eq!(said(malformed, "title"), "1 reference has a malformed DOI");
+    assert!(said(malformed, "problem").starts_with("This reference gives a DOI"));
+
+    // More than one reads as before.
+    let checks = LocalChecks {
+        undefined_citations: vec!["one".into(), "other".into()],
+        undefined_citation_count: 2,
+        malformed_dois: vec![1, 2],
+        ..Default::default()
+    };
+    let items = findings(&references[..2], &checks);
+    let title = |id: &str| {
+        let item = items.iter().find(|item| item["id"] == id).unwrap();
+        item["title"].as_str().unwrap().to_string()
+    };
+    assert_eq!(
+        title(undefined),
+        "2 citation keys have no bibliography entry"
+    );
+    assert_eq!(
+        title("references-malformed-dois"),
+        "2 references have a malformed DOI"
     );
 }
 

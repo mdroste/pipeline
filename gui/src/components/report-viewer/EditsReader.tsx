@@ -1,10 +1,10 @@
 // The Deslopify report. A review whose reader judged every paragraph has a
 // report of its own, `ReadingReader`. In the ones before those, marked
 // sentences are `MarkCard`s with versions to pick from, and the first ones show
-// each accepted edit as a card with the passage's changes marked, a reason, and
-// Accept or Skip. It draws the structured edit list, so the text it copies is
-// the exact replacement, and it shares the report reader's header, contents,
-// find bar and reading settings.
+// each edit as a card with the passage's changes marked, a reason, and Use or
+// Keep mine. It draws the structured edit list, so the text it copies is the
+// exact replacement, and it shares the report reader's header, contents, find
+// bar and reading settings.
 import {
   Fragment,
   lazy,
@@ -20,7 +20,6 @@ import {
 } from "react";
 import useContainerWidth from "../../hooks/useContainerWidth";
 import { useFindBar } from "../../hooks/useFindBar";
-import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import { copyText } from "../../lib/clipboard";
 import {
   editDecision,
@@ -32,6 +31,7 @@ import {
 import type { ReportNavigationEntry } from "../../lib/reportNavigation";
 import type { DocumentEdit, EditChange, EditSet } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
 import DecisionNotice from "./DecisionNotice";
 import Spinner from "../../ui/Spinner";
 import useFindingNotes from "../report-workspace/useFindingNotes";
@@ -42,6 +42,7 @@ import MarkCard, { type OwnBox } from "./MarkCard";
 import type { LoadSource } from "./ParagraphCard";
 import MarkOverview, { type MarkFilter } from "./MarkOverview";
 import {
+  lineHeight,
   ReaderSettingsContext,
   useReaderSettingsState,
 } from "./ReaderSettings";
@@ -134,7 +135,7 @@ function Passage({
       </>
     );
   return (
-    <blockquote className="edit-passage">
+    <blockquote className="edit-passage ui-diff">
       {pieces.map((piece, index) =>
         piece.type === "same" ? (
           <Source key={index} text={piece.text} />
@@ -159,7 +160,6 @@ function Passage({
 function EditCard({
   edit,
   number,
-  total,
   id,
   verdict,
   companions,
@@ -169,7 +169,6 @@ function EditCard({
 }: {
   edit: DocumentEdit;
   number: number;
-  total: number;
   id: string;
   verdict: EditVerdict;
   /** The edits accepted with this one, by number and anchor. */
@@ -179,6 +178,17 @@ function EditCard({
   onOpen?: OpenPassage;
   onDecide: (verdict: EditVerdict) => void;
 }) {
+  const card = useRef<HTMLElement>(null);
+  // The pressed button goes away with the choice it made, so the keyboard
+  // moves to the control that takes its place.
+  const decide = (next: EditVerdict) => {
+    onDecide(next);
+    requestAnimationFrame(() =>
+      card.current
+        ?.querySelector<HTMLElement>(".edit-actions button")
+        ?.focus({ preventScroll: true }),
+    );
+  };
   const kept = [
     ...new Map(
       (edit.retained ?? []).flatMap((passage) =>
@@ -188,13 +198,14 @@ function EditCard({
   ];
   return (
     <article
+      ref={card}
       className="edit-card"
       aria-label={`Edit ${number}, ${editName(edit)}`}
       data-verdict={verdict || undefined}
     >
       <FindingHeader
         id={id}
-        position={`Edit ${number} of ${total}`}
+        position={`Edit ${number}`}
         topic={
           [edit.kind, edit.optional ? "Optional" : ""]
             .filter(Boolean)
@@ -271,23 +282,42 @@ function EditCard({
         <InlineMathText text={edit.reason} />
       </p>
       <div className="edit-actions">
-        <Button
-          size="sm"
-          variant={verdict ? "default" : "primary"}
-          aria-pressed={verdict === "accept"}
-          disabled={!ready}
-          onClick={() => onDecide(verdict === "accept" ? "" : "accept")}
-        >
-          {verdict === "accept" ? "Accepted" : "Accept"}
-        </Button>
-        <Button
-          size="sm"
-          aria-pressed={verdict === "reject"}
-          disabled={!ready}
-          onClick={() => onDecide(verdict === "reject" ? "" : "reject")}
-        >
-          {verdict === "reject" ? "Skipped" : "Skip"}
-        </Button>
+        {verdict ? (
+          <>
+            <span className="edit-decision">
+              {verdict === "reject"
+                ? "Kept as it is"
+                : edit.replacement
+                  ? "Reworded by AI"
+                  : "Cut"}
+            </span>
+            <Button
+              size="sm"
+              variant="quiet"
+              disabled={!ready}
+              onClick={() => decide("")}
+            >
+              Change
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              disabled={!ready}
+              onClick={() => decide("accept")}
+            >
+              {edit.replacement ? "Use" : "Cut"}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!ready}
+              onClick={() => decide("reject")}
+            >
+              Keep mine
+            </Button>
+          </>
+        )}
         {edit.replacement && (
           <Button
             size="sm"
@@ -394,18 +424,11 @@ function EditList({ set, runId, onOpen, notice }: Props) {
   const instance = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const prefix = `edits-${instance}-`;
   const contentRef = useRef<HTMLDivElement>(null);
-  const contentsToggle = useRef<HTMLButtonElement>(null);
   const [readerRef, readerWidth] = useContainerWidth<HTMLDivElement>();
   const localSettings = useReaderSettingsState(true);
   const settings = useContext(ReaderSettingsContext) ?? localSettings;
   const [contentsOpen, setContentsOpen] = useState(true);
   const [compactOpen, setCompactOpen] = useState(false);
-  const [contentsWidth, setContentsWidth] = usePersistentPanelWidth(
-    "pipeline.ui.reportContentsWidth",
-    240,
-    184,
-    360,
-  );
   const topicOrder = useState(false);
   const [active, setActive] = useState<string | null>(null);
 
@@ -553,22 +576,10 @@ function EditList({ set, runId, onOpen, notice }: Props) {
         topicOrder={topicOrder}
         compact={compact}
         contents={contents}
-        contentsToggle={contentsToggle}
-        outlineVisible={compact ? compactOpen : contentsOpen}
-        outlineId={`${prefix}contents`}
-        setCompactContentsOpen={setCompactOpen}
-        contentsWidth={contentsWidth}
-        hideContents={() => {
-          if (compact) setCompactOpen(false);
-          else setContentsOpen(false);
-          requestAnimationFrame(() => contentsToggle.current?.focus());
-        }}
+        open={compact ? compactOpen : contentsOpen}
+        setOpen={compact ? setCompactOpen : setContentsOpen}
         anchorPrefix={prefix}
         activeAnchor={active ?? `${prefix}1`}
-        setContentsWidth={setContentsWidth}
-        contentsOpen={contentsOpen}
-        setContentsOpen={setContentsOpen}
-        heading="Edits"
         summary={
           decidedCount ? `${decidedCount} of ${shownCount} decided` : undefined
         }
@@ -602,7 +613,7 @@ function EditList({ set, runId, onOpen, notice }: Props) {
                 ? '"Source Serif 4", Georgia, serif'
                 : "var(--ui-font-sans)",
               "--report-unit": `${settings.fontScale / 100}px`,
-              lineHeight: settings.relaxedLeading ? 1.7 : 1.5,
+              lineHeight: lineHeight(settings),
               maxWidth: settings.wideReading
                 ? "calc(84ch + 6rem)"
                 : "calc(68ch + 6rem)",
@@ -613,11 +624,13 @@ function EditList({ set, runId, onOpen, notice }: Props) {
           <DecisionNotice notes={notes} />
           {!marks && repeats}
           {edits.length === 0 && (
-            <p className="text-ink-muted">
-              {marks
-                ? "No sentence sounded like a language model wrote it."
-                : "The editors read the document and found no edits worth making."}
-            </p>
+            <EmptyState
+              title={
+                marks
+                  ? "No sentence sounded like a language model wrote it."
+                  : "The editors read the document and found no edits worth making."
+              }
+            />
           )}
           {marks && (
             <MarkOverview set={set} filter={filter} onFilter={setFilter} />
@@ -647,7 +660,6 @@ function EditList({ set, runId, onOpen, notice }: Props) {
               key={edit.id}
               edit={edit}
               number={index + 1}
-              total={edits.length}
               id={`${prefix}${index + 1}`}
               verdict={verdicts[index]}
               companions={(edit.requires ?? []).flatMap(

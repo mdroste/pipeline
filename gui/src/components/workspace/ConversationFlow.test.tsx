@@ -11,6 +11,7 @@ import { saveAppPreferences } from "../../lib/appPreferences";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { conversationView as view } from "../../test/conversationView";
 import { preloadTranscript } from "../transcriptPreload";
+import WorkspaceComposerMenu from "../WorkspaceComposerMenu";
 import { createStreamStore } from "../../hooks/workspace/streamStore";
 import type {
   ConversationSnapshot,
@@ -89,7 +90,7 @@ it("offers Retry for the newest failed response and a shortcut for a usage limit
   const asked = item("q", "userMessage", "Rerun table 2", "t1");
   const failed = turn({
     state: "failed",
-    error: { message: "You've hit your usage limit. Try again at 3:04 PM." },
+    error: { message: "You’ve hit your usage limit. Try again at 3:04 PM." },
   });
   render(
     view({
@@ -98,18 +99,20 @@ it("offers Retry for the newest failed response and a shortcut for a usage limit
       onRetry,
     }),
   );
-  const row = screen.getByRole("group", { name: "Response failed" });
+  const row = screen.getByRole("group", { name: "Answer failed" });
   expect(row).toHaveTextContent(
-    "The response failed: You've hit your usage limit.",
+    "The answer failed: You’ve hit your usage limit.",
   );
   expect(
     within(row).getByRole("button", { name: "Change model" }),
   ).toBeVisible();
   // A known cause is not framed as a possible bug.
-  expect(within(row).queryByText(/GitHub Issues/)).toBeNull();
+  expect(within(row).queryByText(/Report this/)).toBeNull();
   fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
   expect(onRetry).toHaveBeenCalledExactlyOnceWith("Rerun table 2");
-  fireEvent.click(within(row).getByRole("button", { name: "Copy details" }));
+  fireEvent.click(
+    within(row).getByRole("button", { name: "Copy error details" }),
+  );
   expect(copied).toHaveBeenCalledWith(
     expect.stringContaining("usage limit"),
     "error details",
@@ -136,9 +139,9 @@ it("keeps Retry to the newest response and the report link to unknown causes", (
       onRetry: vi.fn(),
     }),
   );
-  const row = screen.getByRole("group", { name: "Response failed" });
+  const row = screen.getByRole("group", { name: "Answer failed" });
   expect(within(row).queryByRole("button", { name: "Retry" })).toBeNull();
-  expect(row).toHaveTextContent(/GitHub Issues/);
+  expect(row).toHaveTextContent(/Report this/);
 });
 
 it("shows approvals at the end of the transcript and brings them back from the pill", () => {
@@ -192,7 +195,7 @@ it("shows approvals at the end of the transcript and brings them back from the p
   expect(scrolled).toHaveBeenCalled();
 });
 
-it("announces when a reply starts and ends, with the start of what it says", async () => {
+it("announces when an answer starts and ends, with the start of what it says", async () => {
   vi.useFakeTimers();
   try {
     const streamStore = createStreamStore();
@@ -207,7 +210,7 @@ it("announces when a reply starts and ends, with the start of what it says", asy
     page.rerender(view({ snapshot: snapshot(), streamStore }));
     await act(async () => void vi.advanceTimersByTime(300));
     expect(
-      screen.getByText("ChatGPT replied: The coefficient falls to 0.31."),
+      screen.getByText("ChatGPT answered: The coefficient falls to 0.31."),
     ).toHaveAttribute("role", "status");
   } finally {
     vi.useRealTimers();
@@ -251,7 +254,7 @@ it("queues by button while an approval waits, then edits or removes without stop
       action.action === "enqueue" ? [waiting({ automatic: true })] : [],
   );
   const page = render(view({ ...props, draft: "  " }));
-  const stop = screen.getByRole("button", { name: "Stop response" });
+  const stop = screen.getByRole("button", { name: "Stop answer" });
   expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
   for (const action of ["Edit", "Remove"]) {
     page.rerender(view({ ...props, draft: "Then cluster by state" }));
@@ -418,6 +421,59 @@ it("queues the draft on Enter and leaves sending it to the host", async () => {
   );
 });
 
+it("queues a draft without sending it while nothing runs", async () => {
+  let rows: unknown[] = [];
+  queue.mockImplementation(async (_s: string, action: { action: string }) => {
+    if (action.action === "enqueue") rows = [waiting()];
+    return rows;
+  });
+  const onDraft = vi.fn();
+  const onSend = vi.fn();
+  const shown = snapshot([turn()]);
+  const props = {
+    snapshot: shown,
+    canEditDraft: true,
+    onDraft,
+    onSend,
+    queue: queueOptions(),
+    composerMenu: (onQueueDraft?: () => void) => (
+      <WorkspaceComposerMenu
+        snapshot={shown}
+        disabled={false}
+        onSnapshot={vi.fn()}
+        onBusy={vi.fn()}
+        onMoveToProject={vi.fn(async () => true)}
+        onProjectCreated={vi.fn()}
+        onQueueDraft={onQueueDraft}
+      />
+    ),
+  };
+  const page = render(view({ ...props, draft: "" }));
+  const open = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+    return screen.getByRole("menuitem", { name: "Queue without sending" });
+  };
+  expect(open()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  page.rerender(view({ ...props, draft: "Then cluster by state" }));
+  fireEvent.click(open());
+  await waitFor(() => expect(onDraft).toHaveBeenCalledWith(""));
+  expect(queue).toHaveBeenCalledWith(
+    "s",
+    expect.objectContaining({
+      action: "enqueue",
+      text: "Then cluster by state",
+      whenDone: false,
+    }),
+  );
+  expect(screen.getByRole("button", { name: "Send now" })).toBeEnabled();
+  expect(onSend).not.toHaveBeenCalled();
+  expect(queue).not.toHaveBeenCalledWith(
+    "s",
+    expect.objectContaining({ action: "run" }),
+  );
+});
+
 it("holds a queued message when the response is stopped", async () => {
   queue.mockResolvedValue([waiting({ automatic: true })]);
   const options = queueOptions();
@@ -441,7 +497,7 @@ it("holds a queued message when the response is stopped", async () => {
     }),
   );
   expect(
-    await screen.findByText("Queued. Not sent because the response stopped."),
+    await screen.findByText("Queued. Not sent because the answer stopped."),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   await waitFor(() =>
@@ -462,7 +518,7 @@ it("shows waiting messages whenever their conversation opens, with why one was r
             result: {
               lastAttempt: {
                 notSent: true,
-                error: { message: "The folder Code isn't set up here." },
+                error: { message: "The folder Code isn’t set up here." },
               },
             },
           }),
@@ -473,7 +529,7 @@ it("shows waiting messages whenever their conversation opens, with why one was r
   const page = render(view(props));
   expect(
     await screen.findByText(
-      "Queued. Not sent: The folder Code isn't set up here.",
+      "Queued. Not sent: The folder Code isn’t set up here.",
     ),
   ).toBeVisible();
   const other = {
@@ -513,7 +569,7 @@ it("offers no Stop and no Dismiss while the host sends a waiting message", async
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   rerender(view({ ...props, active: true, starting: true }));
   expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Stop response" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stop answer" })).toBeNull();
   fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
   expect(onStop).not.toHaveBeenCalled();
 });
@@ -583,7 +639,7 @@ it("offers Retry on the newest failed response of a longer conversation", () => 
             id: "t2",
             state: "failed",
             createdAt: "2026-12-18T10:01:00Z",
-            error: { message: "You've hit your usage limit." },
+            error: { message: "You’ve hit your usage limit." },
           }),
         ],
         items,
@@ -592,7 +648,7 @@ it("offers Retry on the newest failed response of a longer conversation", () => 
       onRetry,
     }),
   );
-  const row = screen.getByRole("group", { name: "Response failed" });
+  const row = screen.getByRole("group", { name: "Answer failed" });
   fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
   expect(onRetry).toHaveBeenCalledWith("Rerun table 2");
 });
@@ -696,7 +752,7 @@ it("keeps an added message in the queue when the response had already ended", as
   expect(screen.queryByText("Sent to ChatGPT")).toBeNull();
 });
 
-it("opens an empty conversation with its project, sources, access and starting points", () => {
+it("opens an empty conversation with starting points that fit its sources", () => {
   const onDraft = vi.fn();
   render(
     view({
@@ -705,18 +761,11 @@ it("opens an empty conversation with its project, sources, access and starting p
         name: "Minimum wage",
         root: null,
       }),
-      sources: [
-        { name: "main.pdf", role: "main" },
-        { name: "Codebook", role: "data_dictionary" },
-      ],
-      access: "Ask before changes",
+      sourceRoles: ["main", "data_dictionary"],
       onDraft,
     }),
   );
-  expect(screen.getByText("Minimum wage")).toBeVisible();
-  expect(
-    screen.getByText("Using main.pdf and Codebook · Ask before changes."),
-  ).toBeVisible();
+  expect(screen.getByText("What are you working on?")).toBeVisible();
   const starters = screen.getByRole("group", { name: "Starting points" });
   fireEvent.click(
     within(starters).getByRole("button", { name: "Summarize the main paper" }),
@@ -724,7 +773,7 @@ it("opens an empty conversation with its project, sources, access and starting p
   expect(onDraft).toHaveBeenCalledWith("Summarize the main paper");
 });
 
-it("orders message actions, keeps the latest answer's in view, and edits the last prompt", () => {
+it("orders message actions, keeps the latest answer’s in view, and edits the last prompt", () => {
   const onDraft = vi.fn();
   const asked = item("q", "userMessage", "Which tables changed?");
   const answer = item("a", "agentMessage", "Table 2 changed.", null, {
@@ -744,23 +793,23 @@ it("orders message actions, keeps the latest answer's in view, and edits the las
   expect(reply).toHaveAttribute("data-latest", "true");
   expect(reply).toHaveTextContent("Claude· Opus");
   const actions = within(reply).getByRole("group", {
-    name: "Response actions",
+    name: "Answer actions",
   });
   expect(
     within(actions)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label")),
-  ).toEqual(["Copy response", "Quote in reply", "More response actions"]);
+  ).toEqual(["Copy answer", "Quote in reply", "More answer actions"]);
   fireEvent.click(
     within(actions).getByRole("button", { name: "Quote in reply" }),
   );
   expect(onDraft).toHaveBeenLastCalledWith("> Table 2 changed.\n\n");
   fireEvent.click(
-    within(actions).getByRole("button", { name: "More response actions" }),
+    within(actions).getByRole("button", { name: "More answer actions" }),
   );
   expect(
     screen.getAllByRole("menuitem").map((entry) => entry.textContent),
-  ).toEqual(["Copy as Markdown", "Copy as plain text"]);
+  ).toEqual(["Copy as plain text"]);
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   const prompt = screen.getByRole("article", { name: "You message" });
   expect(prompt).not.toHaveAttribute("data-latest");
@@ -811,9 +860,11 @@ it("says what to do with a pasted picture, and lets text through", () => {
   fireEvent.paste(field, {
     clipboardData: { files, getData: () => "a\tb" },
   });
-  expect(screen.queryByText(/Pictures can't be pasted/)).toBeNull();
+  expect(screen.queryByText(/Pictures can’t be pasted/)).toBeNull();
   fireEvent.paste(field, { clipboardData: { files, getData: () => "" } });
-  expect(screen.getByText(/Pictures can't be pasted/)).toBeVisible();
+  expect(
+    screen.getByText(/Pictures can’t be pasted.*Files from this computer/),
+  ).toBeVisible();
   fireEvent.change(field, { target: { value: "Look at figure 2" } });
-  expect(screen.queryByText(/Pictures can't be pasted/)).toBeNull();
+  expect(screen.queryByText(/Pictures can’t be pasted/)).toBeNull();
 });

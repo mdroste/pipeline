@@ -4,6 +4,9 @@ import { openChatgptUsage } from "../../lib/chatgptNotes";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
 import { router } from "../../lib/router";
+import { formatTokens } from "../../lib/usageEstimate";
+import Notice from "../../ui/Notice";
+import Progress from "../../ui/Progress";
 import { useSource } from "./data";
 import { date, Row } from "./Rows";
 
@@ -28,10 +31,10 @@ function Meter({
         <span>{expired ? "Refresh needed" : remaining + "% left"}</span>
       </div>
       {!expired && (
-        <progress
-          max={100}
+        <Progress
+          label={label + " remaining"}
           value={remaining}
-          aria-label={label + " remaining"}
+          tone="neutral"
         />
       )}
       <span className="dash-meta">
@@ -128,7 +131,7 @@ export default function Usage({
       )}
       <Row
         title={
-          reported.length ? count.toLocaleString() + " tokens" : "Review usage"
+          reported.length ? formatTokens(count) + " tokens" : "Review usage"
         }
         meta={
           history.pending
@@ -143,9 +146,9 @@ export default function Usage({
         onClick={() => void router.navigate({ page: "history" })}
       />
       {[gpt, claude, history].some((r) => r.error) && (
-        <span className="dash-meta">
+        <Notice tone="error" variant="inline">
           Some usage reports could not be refreshed.
-        </span>
+        </Notice>
       )}
     </>
   );

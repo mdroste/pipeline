@@ -143,7 +143,7 @@ async fn two_isolated_groups_publish_one_ranked_report_under_custom_step_ids() {
             (
                 200,
                 json!({"choices":[{"finish_reason":"stop","message":message}],
-                   "usage":{"prompt_tokens":6,"completion_tokens":3}}),
+                   "usage":{"prompt_tokens":6000,"completion_tokens":3}}),
             )
         })
         .collect();
@@ -219,7 +219,7 @@ async fn two_isolated_groups_publish_one_ranked_report_under_custom_step_ids() {
 
 fn chat(content: &Value) -> Value {
     json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":content.to_string()}}],
-        "usage":{"prompt_tokens":6,"completion_tokens":3}})
+        "usage":{"prompt_tokens":6000,"completion_tokens":3}})
 }
 
 fn comment(title: &str) -> Value {

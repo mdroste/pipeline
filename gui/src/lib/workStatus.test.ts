@@ -37,7 +37,7 @@ it("keeps one label for every kind and adds only a detail line", () => {
   expect(workStatus("completed", "discovery").detail).toBeUndefined();
   expect(workStatus("awaitingSelection", "discovery")).toMatchObject({
     label: "Needs you",
-    detail: "Choose which projects to continue",
+    detail: "Choose which ideas to develop",
   });
   expect(workStatus("awaitingInput")).toMatchObject({
     label: "Needs you",

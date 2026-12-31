@@ -5,7 +5,7 @@ import { appEvents } from "../../lib/appEvents";
 import { router } from "../../lib/router";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { workStatus } from "../../lib/workStatus";
-import { relativeTime } from "../../lib/time";
+import Button from "../../ui/Button";
 import WorkStatus from "../../ui/WorkStatus";
 import {
   automationFilterLabels,
@@ -26,7 +26,7 @@ import {
   useRows,
   type FolderCommit,
 } from "./data";
-import { Action, List, project, quiet, Row, type Props } from "./Rows";
+import { Action, List, project, Row, type Props } from "./Rows";
 import { loadAttentionPreferences } from "../../lib/project-overview/attention";
 import { Commit } from "./commit";
 import { limitOf } from "./layout";
@@ -38,15 +38,14 @@ export function Projects({ projects, tile }: Props) {
         <Row
           key={p.id}
           title={p.name}
-          meta={
-            p.nextTask?.title ?? p.activity?.title ?? relativeTime(p.updatedAt)
-          }
+          meta={p.nextTask?.title ?? p.activity?.title}
+          time={p.updatedAt}
           onClick={() => project(p.id, "overview")}
         />
       ))}
       limit={limitOf(tile)}
       pending={false}
-      empty="No projects in this view."
+      empty="No projects."
     />
   );
 }
@@ -115,11 +114,8 @@ export function Conversations({
           <Row
             key={session.id}
             title={session.title}
-            meta={
-              (projectName || "Unfiled") +
-              " · " +
-              relativeTime(session.updatedAt)
-            }
+            meta={projectName || "Unfiled"}
+            time={session.updatedAt}
             onClick={() => onConversation(session.id)}
             extra={
               all.length > 0 && (
@@ -143,7 +139,7 @@ export function Conversations({
         empty={
           tile.scope === "unfiled"
             ? "No unfiled conversations."
-            : "No conversations in this view."
+            : "No conversations."
         }
       />
       {moving && (
@@ -184,7 +180,7 @@ export function Commits({ tile, projects, revision }: Props) {
       {...data}
       projects={projects}
       limit={limitOf(tile)}
-      empty="No local commits in available project folders."
+      empty="No commits."
       errors={[
         ...data.errors,
         ...projects.flatMap((p) =>
@@ -195,7 +191,7 @@ export function Commits({ tile, projects, revision }: Props) {
         ),
         ...projects
           .filter((p) => p.missingRootAt)
-          .map((p) => ({ id: p.id, message: "Project folder unavailable." })),
+          .map((p) => ({ id: p.id, message: "Folder unavailable." })),
       ]}
       rows={rows.map((r) => (
         <Commit key={r.commit.sha} {...r} />
@@ -274,7 +270,7 @@ export function Automations({
         return (
           <Row
             key={r.kind + r.id}
-            title={choose ? "Choose projects to develop" : r.name}
+            title={choose ? "Choose ideas to develop" : r.name}
             meta={[
               name,
               automationTypeLabel(r),
@@ -284,7 +280,7 @@ export function Automations({
               .filter(Boolean)
               .join(" · ")}
             status={<WorkStatus state={r.state} />}
-            time={relativeTime(r.updatedAt * 1000)}
+            time={r.updatedAt * 1000}
             onClick={() => void router.navigate(runRoute(r, i === 1))}
           />
         );
@@ -353,13 +349,14 @@ export function Automations({
           attention
             ? "Nothing needs you right now."
             : kind === "discovery"
-              ? "No discoveries yet."
-              : "No automations yet."
+              ? "No discoveries."
+              : "No automations."
         }
         more={
           !attention && (
-            <button
-              className={quiet}
+            <Button
+              size="sm"
+              variant="quiet"
               onClick={() =>
                 void router.navigate({
                   page: "tasks",
@@ -368,7 +365,7 @@ export function Automations({
               }
             >
               {summaries.length ? "All automations" : "New automation"}
-            </button>
+            </Button>
           )
         }
       />

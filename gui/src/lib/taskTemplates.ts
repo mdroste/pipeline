@@ -30,7 +30,7 @@ export function template(
   if (kind === "prompt")
     return {
       schemaVersion: 1,
-      name: "Follow-up",
+      name: "Follow up",
       description: "Continue a conversation at the right time.",
       limits,
       steps: [
@@ -45,7 +45,7 @@ export function template(
   if (kind === "input")
     return {
       schemaVersion: 1,
-      name: "Wait and continue",
+      name: "Wait for input",
       description:
         "Resume this conversation when you provide the missing input.",
       limits,

@@ -78,7 +78,7 @@ it("uses one control for Send and Stop so the composer row never shifts", () => 
   expect(onSend).toHaveBeenCalledOnce();
   // While a response runs the same element stops it, even with an empty draft.
   page.rerender(view({ active: true, disabled: true }));
-  expect(control).toHaveAccessibleName("Stop response");
+  expect(control).toHaveAccessibleName("Stop answer");
   expect(control).toBeEnabled();
   fireEvent.click(control);
   expect(onStop).toHaveBeenCalledOnce();
@@ -88,16 +88,12 @@ it("uses one control for Send and Stop so the composer row never shifts", () => 
   expect(control).toBeDisabled();
 });
 
-it("keeps key hints out of the placeholder and shows the line key while typing", () => {
+it("keeps key hints out of the message box", () => {
   const page = render(view());
   const field = screen.getByRole("textbox", { name: "Message" });
   expect(field).toHaveAttribute("placeholder", "Ask ChatGPT…");
   expect(field).toHaveAttribute("rows", "1");
   expect(field).toHaveClass("workspace-composer-input");
-  const hint = () => document.querySelector(".workspace-composer-hint");
-  expect(hint()).toBeNull();
-  page.rerender(view({ draft: "A question" }));
-  expect(hint()).toHaveTextContent(/new line$/);
   page.rerender(
     view({
       snapshot: {
@@ -406,9 +402,7 @@ it("keeps the message in view in place as the window grows at either end", () =>
   const size = { height: 1000, client: 400 };
   metrics(node, size);
   node.scrollTop = 0;
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show earlier messages" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Show older messages" }));
   expect(onEarlier).toHaveBeenCalledOnce();
   page.rerender(
     view({
@@ -488,9 +482,9 @@ it("does not parse saved messages again while the researcher types or a response
 });
 
 it("shows a neutral notice apart from errors", () => {
-  render(view({ notice: "Response stopped." }));
+  render(view({ notice: "Answer stopped." }));
   expect(
-    screen.getByText("Response stopped.").closest('[role="status"]'),
+    screen.getByText("Answer stopped.").closest('[role="status"]'),
   ).toHaveClass("ui-notice--info");
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -499,9 +493,9 @@ it("shows every notice on the shared notice style and lets the error be dismisse
   const onDismissError = vi.fn();
   render(
     view({
-      notice: "Response stopped.",
+      notice: "Answer stopped.",
       warnings: ["Check the copy."],
-      error: "Couldn't save the draft.",
+      error: "Couldn’t save the draft.",
       onDismissError,
     }),
   );
@@ -559,7 +553,7 @@ it("times each render of new streamed text so slow answers flush less often", ()
 
 it("falls back to shared small buttons where the ends cannot be watched", () => {
   render(view({ transcriptStart: 5, transcriptEnd: 10, totalItems: 20 }));
-  for (const name of ["Show earlier messages", "Show newer messages"])
+  for (const name of ["Show older messages", "Show newer messages"])
     expect(screen.getByRole("button", { name })).toHaveClass("ui-button--sm");
 });
 
@@ -587,7 +581,7 @@ it("loads earlier messages as the top of the window scrolls into view", () => {
     }),
   );
   expect(
-    screen.queryByRole("button", { name: "Show earlier messages" }),
+    screen.queryByRole("button", { name: "Show older messages" }),
   ).toBeNull();
   act(() => watched.at(-1)!([{ isIntersecting: true }]));
   expect(onEarlier).toHaveBeenCalledOnce();
@@ -604,7 +598,7 @@ it("loads earlier messages as the top of the window scrolls into view", () => {
     }),
   );
   expect(
-    screen.getByRole("status", { name: "Loading earlier messages" }),
+    screen.getByRole("status", { name: "Loading older messages" }),
   ).toBeInTheDocument();
 });
 
@@ -714,13 +708,13 @@ it("does not call a conversation empty while older pages are still unread", () =
   );
   expect(screen.queryByText("What are you working on?")).toBeNull();
   expect(
-    screen.getByRole("button", { name: "Show earlier messages" }),
+    screen.getByRole("button", { name: "Show older messages" }),
   ).toBeInTheDocument();
   page.rerender(view({ snapshot: empty, totalItems: 0, hasEarlier: false }));
   expect(screen.getByText("What are you working on?")).toBeInTheDocument();
 });
 
-it("keeps a failed turn's reason in the transcript, after that turn", () => {
+it("keeps a failed turn’s reason in the transcript, after that turn", () => {
   const item = (id: string, text: string): TranscriptItem => ({
     id,
     turnId: "turn",
@@ -757,7 +751,7 @@ it("keeps a failed turn's reason in the transcript, after that turn", () => {
     }),
   );
   const failure = screen.getByText(
-    "The response failed: You have reached your usage limit.",
+    "The answer failed: You have reached your usage limit.",
   );
   expect(
     screen.getByText("Part").compareDocumentPosition(failure) &
@@ -828,7 +822,7 @@ it("allows a follow-up draft while stopping remains the only dispatch action", (
   expect(onDraft).toHaveBeenCalledWith("Next question revised");
   fireEvent.keyDown(field, { key: "Enter" });
   expect(onSend).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop answer" }));
   expect(onStop).toHaveBeenCalledOnce();
 });
 
@@ -886,7 +880,7 @@ it("stops a running response with Escape in the message box", () => {
   onStop.mockClear();
   const page = render(view({ active: true }));
   const field = screen.getByRole("textbox", { name: "Message" });
-  expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Stop answer" })).toBeEnabled();
   fireEvent.keyDown(field, { key: "Escape" });
   expect(onStop).toHaveBeenCalledOnce();
   // An open inspector takes Escape first, and nothing stops while idle.

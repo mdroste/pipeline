@@ -129,6 +129,7 @@ fn default_profile_rename_does_not_retire_existing_bindings() {
     effective.instruction_sections.clear();
     effective.preset.name = "Plain conversation".into();
     effective.preset.description = "No research instructions or automatic context.".into();
+    crate::workbench::research::harness::restore_renamed(&mut effective);
     assert_eq!(
         fingerprint,
         crate::sha256::hex(serde_json::to_vec(&effective).unwrap())

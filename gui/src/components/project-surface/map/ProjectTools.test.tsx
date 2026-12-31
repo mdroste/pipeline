@@ -8,7 +8,7 @@ import {
 import { beforeEach, expect, it, vi } from "vitest";
 import { projectMapFixture } from "../../../../e2e/projectMapFixture";
 import { resetProjectMaps } from "../../../hooks/useProjectMap";
-import { theoryRows } from "../../../lib/project-map/theory";
+import { theoryRows, theorySummary } from "../../../lib/project-map/theory";
 import type { HistorySince } from "../../../lib/project-map/types";
 import OverviewResponses from "./OverviewResponses";
 import OverviewTheory from "./OverviewTheory";
@@ -108,10 +108,10 @@ const exhibitsPage = () =>
     />,
   );
 
-it("draws the flow and keeps a selection's upstream and downstream in view", async () => {
+it("draws the flow and keeps a selection’s upstream and downstream in view", async () => {
   exhibitsPage();
   fireEvent.click(await screen.findByRole("radio", { name: "Flow" }));
-  const lanes = screen.getByRole("region", { name: "Tables & figures" });
+  const lanes = screen.getByRole("region", { name: "Tables and figures" });
   fireEvent.click(within(lanes).getByRole("button", { name: /Figure 2/ }));
   expect(screen.getByText(/leads to or comes from Figure 2/)).toBeVisible();
   const dimmed = (name: RegExp) =>
@@ -146,9 +146,9 @@ it("brings stale exhibits up to date only after the plan is reviewed", async () 
     name: "Bring 3 tables and figures up to date",
   });
   expect(
-    await within(dialog).findByText('["code/06_leave_one_out.do"]'),
+    await within(dialog).findByText("run code/06_leave_one_out.do"),
   ).toBeVisible();
-  expect(within(dialog).getAllByText("Program")).toHaveLength(2);
+  expect(within(dialog).getAllByText("Working folder")).toHaveLength(2);
   expect(invoke).not.toHaveBeenCalledWith(
     "workbench_run_execution",
     expect.anything(),
@@ -158,11 +158,9 @@ it("brings stale exhibits up to date only after the plan is reviewed", async () 
     expect.stringContaining("code/05_event_study.R"),
     expect.stringContaining("code/06_leave_one_out.do"),
   ]);
-  expect(dialog).toHaveTextContent(
-    "None of these commands has been authorized",
-  );
+  expect(dialog).toHaveTextContent("None of these commands has been approved");
   fireEvent.click(
-    within(dialog).getByRole("button", { name: "Authorize and run 2 scripts" }),
+    within(dialog).getByRole("button", { name: "Allow and run 2 scripts" }),
   );
   await within(dialog).findByRole("button", { name: "Close" });
   const ran = invoke.mock.calls
@@ -191,7 +189,7 @@ it("compares a table with its earlier copy from Git", async () => {
     screen.getByRole("button", { name: "Compare with earlier copy" }),
   );
   const dialog = await screen.findByRole("dialog", {
-    name: "Table 3: compare with the earlier copy",
+    name: "Compare Table 3 with its earlier copy",
   });
   await within(dialog).findByText("a & 0.151 \\\\");
   expect(invoke).toHaveBeenCalledWith("workbench_project_earlier", {
@@ -221,7 +219,7 @@ it("holds slides against the paper, watches checks, and writes AGENTS.md on requ
   const slides = await screen.findByRole("region", { name: "Slides" });
   expect(slides).toHaveTextContent("3 need a look");
   expect(slides).toHaveTextContent(
-    "the paper's Figure 4 uses output/figures/leave_one_out.pdf",
+    "the paper’s Figure 4 uses output/figures/leave_one_out.pdf",
   );
 
   const watch = screen.getByRole("button", {
@@ -299,7 +297,7 @@ it("leaves an AGENTS.md it cannot read alone and says why", async () => {
     name: "Write a map for coding assistants",
   });
   await within(dialog).findByText(
-    "Couldn't read AGENTS.md, so Pipeline won't change it. Use Copy instead to add the block yourself. Too many levels of symbolic links",
+    "Couldn’t read AGENTS.md, so Pipeline won’t change it. Use Copy instead to add the block yourself. Too many levels of symbolic links",
   );
   expect(
     within(dialog).getByRole("button", { name: "Write to AGENTS.md" }),
@@ -327,7 +325,7 @@ it("asks from the palette with @ mentions, as a draft with the files attached", 
     name: "Ask about this project",
   });
   await within(dialog).findByRole("option", {
-    name: /Update the text for Table 3's new estimate/,
+    name: /Update the text for Table 3’s new estimate/,
   });
   const input = within(dialog).getByRole("combobox", { name: "Question" });
   fireEvent.change(input, { target: { value: "Why did @table 3" } });
@@ -379,14 +377,11 @@ it("lists theory results and asks to reread a proof whose statement changed", ()
       },
     ],
   } as unknown as HistorySince;
-  render(
-    <OverviewTheory
-      rows={theoryRows(sample.map, history)}
-      onAction={onAction}
-    />,
+  const rows = theoryRows(sample.map, history);
+  expect(theorySummary(rows)).toBe("1 assumption, 1 lemma, 1 proposition");
+  const { container: card } = render(
+    <OverviewTheory rows={rows} onAction={onAction} />,
   );
-  const card = screen.getByRole("region", { name: "Theory" });
-  expect(card).toHaveTextContent("1 assumption, 1 lemma, 1 proposition");
   fireEvent.click(
     within(card).getByRole("combobox", { name: "Trace dependencies" }),
   );

@@ -1,17 +1,22 @@
 // Paged spreadsheet rows, or the loaded start of a CSV, TSV or Stata file. There
-// is an explicit exploration mode scoped to the rows currently loaded.
+// is an explicit exploration mode scoped to the rows currently loaded. What the
+// view leaves out is one line under the pane's toolbar.
 import { useExplore } from "./ExploreTable";
+import { useViewerControlSize, ViewerToolbar } from "../PaneTools";
 import { useEffect, useRef, useState } from "react";
 import type { FileAdapter, FileTable } from "../../../lib/fileWorkspaceClient";
-import { workbenchErrorMessage } from "../../../lib/workbenchError";
-import ReportIssueLink from "../../ReportIssueLink";
-import { Button, Notice, Select, Spinner } from "../../../ui";
+import { couldnt } from "../../../lib/workbenchError";
+import { plural } from "../../../lib/format";
+import { Button, Notice, Select, Spinner, Tag } from "../../../ui";
 
-/** Load more stops here, so the page stays usable. */
+/** Show more stops here, so the page stays usable. */
 const MAX_LOADED_ROWS = 10_000;
 
-const count = (value: number, noun: string) =>
-  `${value.toLocaleString()} ${noun}${value === 1 ? "" : "s"}`;
+/** The columns shown, and how many the file has when that is more. */
+const columnCount = (shown: number, total: number) =>
+  total > shown
+    ? `${shown.toLocaleString()} of ${plural(total, "column")} shown`
+    : plural(total, "column");
 
 /** A Stata file's labels for the values on two pages, column by column. */
 function mergedLabels(
@@ -57,16 +62,12 @@ function summary(table: FileTable, shownColumns: number) {
   if (preview.endReached && !preview.columnCount) return "This file is empty";
   const read = preview.endReached
     ? table.totalRows
-      ? count(table.totalRows, "row")
+      ? plural(table.totalRows, "row")
       : "No rows"
     : rows.length
-      ? `First ${count(rows.length, "row")}`
+      ? `First ${plural(rows.length, "row")}`
       : "No rows shown";
-  const columns =
-    preview.columnCount > shownColumns
-      ? `${shownColumns.toLocaleString()} of ${count(preview.columnCount, "column")} shown`
-      : count(preview.columnCount, "column");
-  return `${read} · ${columns}`;
+  return `${read} · ${columnCount(shownColumns, preview.columnCount)}`;
 }
 
 interface Props {
@@ -90,6 +91,7 @@ export default function TableViewer(props: Props) {
 function TablePages({ adapter, path, version }: Props) {
   const [table, setTable] = useState<FileTable | null>(null);
   const exploration = useExplore(table);
+  const size = useViewerControlSize();
   const cursor = useRef<{ sheet: string | null; start: number }>({
     sheet: null,
     start: 0,
@@ -97,6 +99,9 @@ function TablePages({ adapter, path, version }: Props) {
   const openedVersion = useRef<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  /** The sheet that could not be read, with the workbook's last known sheets,
+   * so the others can still be chosen. */
+  const [unread, setUnread] = useState({ sheet: "", sheets: [] as string[] });
   const [loading, setLoading] = useState(false);
   const [moreError, setMoreError] = useState("");
   const [restarts, setRestarts] = useState(0);
@@ -138,14 +143,16 @@ function TablePages({ adapter, path, version }: Props) {
         start: value.start,
       };
       setTable(value);
+      setUnread({ sheet: "", sheets: value.sheets });
       setNotice(message);
       setLoading(false);
     };
     void read().catch((e) => {
       if (current !== run.current) return;
       setTable(null);
+      setUnread(({ sheets }) => ({ sheet: sheet ?? "", sheets }));
       setLoading(false);
-      setError(`Couldn't read this table. ${workbenchErrorMessage(e)}`);
+      setError(couldnt("read this table", e));
     });
     return () => {
       run.current++;
@@ -180,15 +187,22 @@ function TablePages({ adapter, path, version }: Props) {
           setLoading(false);
           if ((e as { code?: unknown } | null)?.code === "file_changed")
             setRestarts((value) => value + 1);
-          else
-            setMoreError(
-              `Couldn't load more rows. ${workbenchErrorMessage(e)}`,
-            );
+          else setMoreError(couldnt("load more rows", e));
         },
       );
   };
-  if (error)
-    return (
+  const worksheets = (names: string[], current: string) =>
+    names.length > 1 && (
+      <Select
+        size={size}
+        label="Worksheet"
+        value={current}
+        onChange={(sheet) => goTo(sheet, 0)}
+        options={names.map((name) => ({ value: name, label: name }))}
+      />
+    );
+  if (error) {
+    const failure = (
       <Notice
         tone="error"
         role="alert"
@@ -200,10 +214,18 @@ function TablePages({ adapter, path, version }: Props) {
         }
       >
         {error}
-        <ReportIssueLink />
       </Notice>
     );
-  if (!table) return <Spinner label="Reading table…" />;
+    const menu = worksheets(unread.sheets, unread.sheet);
+    if (!menu) return failure;
+    return (
+      <div className="file-table">
+        <ViewerToolbar label="Table view">{menu}</ViewerToolbar>
+        {failure}
+      </div>
+    );
+  }
+  if (!table) return <Spinner label={`Opening ${path}…`} />;
   const last = Math.min(table.totalRows, table.start + table.rows.length);
   const { preview } = table;
   // A delimited file's rows can differ in length. Each row fills the widest one,
@@ -222,7 +244,8 @@ function TablePages({ adapter, path, version }: Props) {
     preview?.clipped.map(([row, column]) => `${row}:${column}`),
   );
   // A Stata file says which kind of missing a cell is (`.`, `.a`) and may
-  // name a stored value. The label is shown; the stored value is in its title.
+  // name a stored value; a workbook may show one as a date. The label is shown;
+  // the stored value is in its title.
   const codes = new Map(
     table.missingCodes?.map((cell) => [
       `${cell.row}:${cell.column}`,
@@ -242,61 +265,62 @@ function TablePages({ adapter, path, version }: Props) {
     };
   };
   const marker = (
-    <span
-      className="file-table-clipped"
+    <Tag
+      className="mr-1.5"
       title="Cell preview shortened. Open the file externally to read the full value."
     >
       Clipped
-    </span>
+    </Tag>
   );
   const atLimit = table.rows.length >= MAX_LOADED_ROWS;
   const canLoadMore = (preview?.nextOffset ?? null) !== null && !atLimit;
   const blocked = preview && !preview.endReached && preview.nextOffset === null;
+  const limits =
+    preview &&
+    [
+      blocked && "The next row is too long to show here.",
+      atLimit &&
+        !blocked &&
+        !preview.endReached &&
+        "Open the file externally to see more rows.",
+      preview.approximate && "Some characters may be wrong (not UTF-8).",
+    ]
+      .filter(Boolean)
+      .join(" ");
   return (
     <div className="file-table">
-      <div className="file-toolbar" role="toolbar" aria-label="Table view">
+      <ViewerToolbar label="Table view">
         {exploration.button}
-        {table.sheets.length > 1 && (
-          <Select
-            size="sm"
-            label="Worksheet"
-            value={table.sheet ?? ""}
-            onChange={(sheet) => goTo(sheet, 0)}
-            options={table.sheets.map((name) => ({ value: name, label: name }))}
-          />
-        )}
+        {worksheets(table.sheets, table.sheet ?? "")}
         {preview ? (
           <>
             <span aria-live="polite">{summary(table, width)}</span>
             {canLoadMore && (
-              <button aria-disabled={loading} onClick={loadMore}>
-                Load more
-              </button>
+              // Never disabled, so the keyboard keeps its place.
+              <Button
+                size={size}
+                variant="quiet"
+                aria-disabled={loading}
+                onClick={loadMore}
+              >
+                Show more
+              </Button>
             )}
-            {loading && <span className="file-table-note">Reading…</span>}
-            {blocked && (
-              <span className="file-table-note">
-                The next row is too long to show here.
-              </span>
-            )}
-            {atLimit && !blocked && !preview.endReached && (
-              <span className="file-table-note">
-                Open the file externally to see more rows.
-              </span>
-            )}
-            {preview.approximate && (
-              <span className="file-table-note">
-                This file is not UTF-8, so some characters may be wrong.
-              </span>
-            )}
+            {loading && <Spinner inline label="Loading rows…" />}
           </>
         ) : (
           <>
             <span>
-              {table.totalRows.toLocaleString()} rows ·{" "}
-              {table.columns.length.toLocaleString()} columns
+              {table.columns.length
+                ? `${plural(table.totalRows, "row")} · ${columnCount(
+                    table.columns.length,
+                    table.columnCount ?? table.columns.length,
+                  )}`
+                : "This worksheet is empty"}
             </span>
-            <button
+            <Button
+              size={size}
+              variant="quiet"
               disabled={table.start === 0}
               onClick={() =>
                 goTo(
@@ -306,37 +330,43 @@ function TablePages({ adapter, path, version }: Props) {
               }
             >
               Previous
-            </button>
+            </Button>
             <span aria-live="polite">
               {table.rows.length
                 ? `${(table.start + 1).toLocaleString()}–${last.toLocaleString()}`
                 : "No rows"}
             </span>
-            <button
+            <Button
+              size={size}
+              variant="quiet"
               disabled={last >= table.totalRows}
               onClick={() =>
                 goTo(cursor.current.sheet, table.start + table.pageSize)
               }
             >
               Next
-            </button>
+            </Button>
           </>
         )}
-      </div>
+      </ViewerToolbar>
       {exploration.panel}
+      {limits && (
+        <p role="note" className="file-status">
+          {limits}
+        </p>
+      )}
       {notice && (
-        <p role="status" className="file-table-note">
+        <p role="status" className="file-status">
           {notice}
         </p>
       )}
       {moreError && (
         <Notice tone="error" role="alert" className="file-pane-notice">
           {moreError}
-          <ReportIssueLink />
         </Notice>
       )}
       <div className="file-table-scroll" tabIndex={0} ref={scroller}>
-        <table aria-label={`Table: ${path}`}>
+        <table className="ui-table" aria-label={`Table: ${path}`}>
           <thead>
             <tr>
               <th scope="col">#</th>

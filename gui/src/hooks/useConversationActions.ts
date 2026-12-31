@@ -3,19 +3,17 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { exportFileName } from "../lib/exportFileName";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
-import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
+import { couldnt } from "../lib/workbenchError";
+import type { WorkbenchSession } from "../lib/workbench/sessionTypes";
 
 export function useConversationActions({
   sessionId,
   sessionRef,
-  snapshotRef,
   activeRef,
   hydrate,
 }: {
   sessionId: string | null;
   sessionRef: RefObject<string | null>;
-  snapshotRef: RefObject<ConversationSnapshot | null>;
   activeRef: RefObject<{ threadId: string; turnId: string } | null>;
   hydrate: (sessionId: string) => Promise<void>;
 }) {
@@ -47,13 +45,13 @@ export function useConversationActions({
       // The terminal event owns cancellation state; an acknowledgement is not
       // evidence that the model has already stopped.
     } catch (cause) {
-      let message = `Could not stop the response: ${workbenchErrorMessage(cause)}. The response may still be running. Try Stop again.`;
+      let message = `${couldnt("stop the answer", cause)} It may still be running. Try Stop again.`;
       if (sessionRef.current === id) setActionError(message);
       try {
         await runtimeClient.reconcileSession(id);
         if (sessionRef.current === id) await hydrate(id);
       } catch (refreshError) {
-        message += ` Could not refresh its status: ${workbenchErrorMessage(refreshError)}`;
+        message += ` ${couldnt("refresh its status", refreshError)}`;
       }
       if (sessionRef.current === id) setActionError(message);
     } finally {
@@ -62,32 +60,29 @@ export function useConversationActions({
     }
   };
 
-  const exportCurrent = async () => {
-    const current = snapshotRef.current;
-    if (
-      !current ||
-      current.session.id !== sessionRef.current ||
-      exportPending.current
-    )
-      return;
+  /** The open conversation, or another one of the project from its menu. */
+  const exportSession = async (
+    session: Pick<WorkbenchSession, "id" | "title">,
+  ) => {
+    if (exportPending.current) return;
     exportPending.current = true;
+    // The result shows above the conversation it was started from.
+    const opened = sessionRef.current;
     setExporting(true);
     setActionError(null);
     setActionNotice(null);
     try {
       const path = await save({
-        defaultPath: `${exportFileName(current.session.title, "conversation")}.md`,
+        defaultPath: `${exportFileName(session.title, "conversation")}.md`,
         filters: [{ name: "Markdown", extensions: ["md"] }],
       });
       if (!path) return;
-      await conversationClient.exportConversation(current.session.id, path);
-      if (sessionRef.current === current.session.id)
+      await conversationClient.exportConversation(session.id, path);
+      if (sessionRef.current === opened)
         setActionNotice(`Conversation exported to ${path}`);
     } catch (cause) {
-      if (sessionRef.current === current.session.id)
-        setActionError(
-          `Could not export the conversation: ${workbenchErrorMessage(cause)}. Try Export conversation again.`,
-        );
+      if (sessionRef.current === opened)
+        setActionError(couldnt("export the conversation", cause));
     } finally {
       exportPending.current = false;
       setExporting(false);
@@ -96,7 +91,7 @@ export function useConversationActions({
 
   return {
     stopCurrent,
-    exportCurrent,
+    exportSession,
     exporting,
     actionError,
     actionNotice,

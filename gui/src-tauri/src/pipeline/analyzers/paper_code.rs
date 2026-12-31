@@ -258,13 +258,18 @@ pub fn run_map(paper: &Path, code: Option<&Path>) -> Result<Value, String> {
     if !tree.left_out.is_empty() {
         let shown: Vec<&str> = tree.left_out.iter().take(8).map(String::as_str).collect();
         notes.push(format!(
-            "{} large file{} or folder{} left out of the review's copy of the code folder: {}{}.",
+            "{} file{} or folder{} left out of the review's copy of the code folder{}: {}{}.",
             tree.left_out.len(),
             if tree.left_out.len() == 1 { "" } else { "s" },
             if tree.left_out.len() == 1 {
                 " was"
             } else {
                 "s were"
+            },
+            match tree.left_out_code {
+                0 => String::new(),
+                1 => ", including 1 code file".to_owned(),
+                count => format!(", including {count} code files"),
             },
             shown.join(", "),
             if tree.left_out.len() > shown.len() {

@@ -117,17 +117,17 @@ it("uses one login and can cancel it after the panel is remounted", async () => 
 it("updates all account controls on the shared event and signs out globally", async () => {
   const onAccountChange = vi.fn();
   render(<ChatgptConnection onAccountChange={onAccountChange} />);
-  await screen.findByText("Not signed in to ChatGPT.");
+  await screen.findByText("Sign-in needed");
   signedIn = true;
   await act(async () => {
     events.changed?.();
   });
   expect(await screen.findByText("· test@example.invalid")).toBeInTheDocument();
-  expect(screen.getByText("Signed in")).toBeVisible();
+  expect(screen.getByText("Connected")).toBeVisible();
   expect(onAccountChange).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "More account actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-  await screen.findByText("Not signed in to ChatGPT.");
+  await screen.findByText("Sign-in needed");
   expect(mocked).toHaveBeenCalledWith("chatgpt_logout");
 });
 it("says why another sign-in failed while the account stays signed in", async () => {
@@ -135,7 +135,7 @@ it("says why another sign-in failed while the account stays signed in", async ()
   signInError = "ChatGPT sign-in was cancelled in the browser.";
   render(<ChatgptConnection />);
   expect(await screen.findByRole("alert")).toHaveTextContent(signInError);
-  expect(screen.getByText("Signed in")).toBeVisible();
+  expect(screen.getByText("Connected")).toBeVisible();
 });
 it("offers saved accounts and another one from the menu", async () => {
   signedIn = true;
@@ -205,8 +205,8 @@ it("confirms plan use once, with a way to manage it", async () => {
     }),
   );
   expect(confirmDialog).toHaveBeenCalledWith(
-    expect.stringContaining("your ChatGPT plan's limits"),
-    expect.objectContaining({ confirmLabel: "Got it", acknowledgeOnly: true }),
+    expect.stringContaining("your ChatGPT plan’s limits"),
+    expect.objectContaining({ confirmLabel: "Close", acknowledgeOnly: true }),
   );
   expect(openUrl).not.toHaveBeenCalled();
   view.unmount();
@@ -261,7 +261,7 @@ it("shows the active-work explanation when account switching is blocked", async 
   );
 });
 
-it("keeps a failed action's error through background polls until the next action", async () => {
+it("keeps a failed action’s error through background polls until the next action", async () => {
   const original = mocked.getMockImplementation()!;
   mocked.mockImplementation((command, args) =>
     command === "chatgpt_login_start"
@@ -311,9 +311,9 @@ it("ignores a status read that started before a sign-out and finished after it",
   });
   fireEvent.click(screen.getByRole("button", { name: "More account actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-  await screen.findByText("Not signed in to ChatGPT.");
+  await screen.findByText("Sign-in needed");
   await act(async () => finishPoll());
-  expect(screen.getByText("Not signed in to ChatGPT.")).toBeInTheDocument();
+  expect(screen.getByText("Sign-in needed")).toBeInTheDocument();
 });
 
 it("removes every account listener after a StrictMode mount", async () => {
@@ -328,7 +328,7 @@ it("removes every account listener after a StrictMode mount", async () => {
       <ChatgptConnection />
     </StrictMode>,
   );
-  await screen.findByText("Not signed in to ChatGPT.");
+  await screen.findByText("Sign-in needed");
   expect(ready).toHaveLength(2);
   await act(async () => ready.forEach((resolve) => resolve()));
   view.unmount();

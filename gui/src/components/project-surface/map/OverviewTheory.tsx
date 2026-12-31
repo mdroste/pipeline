@@ -1,6 +1,7 @@
-// The theory card: the paper's results, what each one uses, and the proofs to
-// reread because a statement they rely on changed since the last visit. It
-// says what to reread, never whether a proof holds.
+// The theory view, in an Overview panel that names it: the paper's results,
+// what each one uses, and the proofs to reread because a statement they rely
+// on changed since the last visit. It says what to reread, never whether a
+// proof holds.
 
 import { useId, useState } from "react";
 import {
@@ -8,17 +9,20 @@ import {
   isResult,
   rereadPrompt,
   statementName,
-  theorySummary,
   type StatementRow,
 } from "../../../lib/project-map/theory";
 import type { MapStatement } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
+import { plural } from "../../../lib/format";
+import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
+import Notice from "../../../ui/Notice";
 import Select from "../../../ui/Select";
 import Tag from "../../../ui/Tag";
 import Tooltip from "../../../ui/Tooltip";
 import "./ProjectTools.css";
 
-/** Results the card lists before pointing at the rest. */
+/** Results the view lists before pointing at the rest. */
 const SHOWN = 8;
 
 const names = (items: MapStatement[]) => items.map(statementName).join(", ");
@@ -51,20 +55,12 @@ export default function OverviewTheory({
       location: { path: row.statement.path, line: row.statement.line },
     });
   return (
-    <section className="overview-card map-theory" aria-label="Theory">
-      <div className="overview-card-heading">
-        <h2>
-          Theory
-          <span className="map-heading-meta">{theorySummary(rows)}</span>
-        </h2>
-      </div>
+    <div>
       {reread.length > 0 && (
-        <p className="map-theory-alert">
-          {reread.length === 1
-            ? "One proof relies on"
-            : `${reread.length} proofs rely on`}{" "}
-          a statement that changed since your last visit.
-        </p>
+        <Notice variant="inline" tone="warning" className="mb-2">
+          {plural(reread.length, "proof relies", "proofs rely")} on a statement
+          that changed since your last visit.
+        </Notice>
       )}
       {inputs.length > 0 && (
         <div className="map-theory-trace">
@@ -82,13 +78,9 @@ export default function OverviewTheory({
           />
           {start && chains && (
             <>
-              <button
-                type="button"
-                className="project-home-link"
-                onClick={() => open(start)}
-              >
+              <Button size="sm" variant="link" onClick={() => open(start)}>
                 Open {start.name}
-              </button>
+              </Button>
               {chains.length ? (
                 <>
                   <p className="overview-meta">
@@ -98,22 +90,25 @@ export default function OverviewTheory({
                   <ul className="map-list">
                     {chains.map(({ row, chain }) => (
                       <li key={row.statement.id}>
-                        <button
-                          type="button"
-                          className="project-home-link"
+                        <Button
+                          size="sm"
+                          variant="link"
+                          align="start"
+                          className="-my-1 justify-self-start"
                           onClick={() => open(row)}
                         >
                           {chain}
-                        </button>
+                        </Button>
                         {row.proofEdited && <small>Proof edited</small>}
                       </li>
                     ))}
                   </ul>
                 </>
               ) : (
-                <p className="overview-meta">
-                  No dependent results found in the saved source.
-                </p>
+                <EmptyState
+                  compact
+                  title="No dependent results found in the saved source."
+                />
               )}
             </>
           )}
@@ -152,9 +147,10 @@ export default function OverviewTheory({
               {row.usedBy.length > 0 && ` · used by ${names(row.usedBy)}`}
             </small>
             {row.reread.length > 0 && (
-              <button
-                type="button"
-                className="project-home-link"
+              <Button
+                size="sm"
+                variant="link"
+                className="-my-1 justify-self-start"
                 onClick={() =>
                   onAction({
                     kind: "ask",
@@ -164,17 +160,16 @@ export default function OverviewTheory({
                 }
               >
                 Ask which steps depend on it
-              </button>
+              </Button>
             )}
           </li>
         ))}
       </ul>
       {hidden > 0 && (
         <p className="overview-meta">
-          {hidden} more {hidden === 1 ? "result is" : "results are"} in the
-          source.
+          {plural(hidden, "more result is", "more results are")} in the source.
         </p>
       )}
-    </section>
+    </div>
   );
 }

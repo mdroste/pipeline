@@ -11,7 +11,7 @@ import { conditionUpstreamIds } from "./stepContext";
 
 type EditingMode = WaveSelection | null;
 const RECOVERY_WARNING =
-  "Draft recovery storage is unavailable. Your edits remain open; save or export this review before leaving.";
+  "Pipeline can’t keep a copy of your unsaved edits. Save or export this workflow before leaving.";
 export function useWorkflowEditor(
   /** Told whether the open workflow has unsaved edits, and which it is. */
   onDirtyChange?: (dirty: boolean, workflow?: string) => void,

@@ -141,7 +141,7 @@ it("counts a paragraph and its sentences as one edit in the tab", async () => {
   };
   render(<ReportWorkspace runId="run" report={read} markdown="# Report" />);
   expect(await screen.findByRole("tab", { name: /^Edits/ })).toHaveTextContent(
-    /^Edits1$/,
+    /^Edits 1$/,
   );
 });
 

@@ -12,6 +12,7 @@ import {
   type GridStage,
 } from "../../lib/modelGrid";
 import { fitThinking } from "../../lib/reviewThinking";
+import { effortLabel } from "../../lib/thinkingLevels";
 import { preparationNote } from "../../lib/stageLabels";
 import type {
   ReviewModelChoice,
@@ -21,7 +22,8 @@ import type {
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import Tooltip from "../../ui/Tooltip";
-import ModelPicker, { type ModelSource } from "./ModelPicker";
+import ReviewModelPicker, { type ModelSource } from "./ReviewModelPicker";
+import "./model-grid.css";
 
 /** The most models New review adds by hand; a workflow can bring more. */
 const MAX_MODELS = 3;
@@ -29,6 +31,7 @@ const MAX_MODELS = 3;
 /** A review's models. One model is a single picker. With more, a grid shows
  *  which of them runs each stage, and a stage opens to its steps. */
 export default function ReviewModels({
+  heading,
   value,
   stages,
   source,
@@ -37,6 +40,8 @@ export default function ReviewModels({
   notice,
   onChange,
 }: {
+  /** The card's heading. It names the picker when there is one model. */
+  heading: ReactNode;
   value: RunModelOverrides;
   stages: GridStage[];
   source: ModelSource;
@@ -57,7 +62,7 @@ export default function ReviewModels({
     const find = (selector: string) =>
       root.current?.querySelector<HTMLElement>(selector);
     (focus.current === "add"
-      ? (find(".review-add-model") ?? find('[data-model-column="0"]'))
+      ? (find("[data-add-model]") ?? find('[data-model-column="0"]'))
       : find(`[data-model-column="${focus.current}"]`)
     )?.focus();
     focus.current = null;
@@ -82,7 +87,7 @@ export default function ReviewModels({
     });
   };
   const picker = (column: number, variant: "field" | "column") => (
-    <ModelPicker
+    <ReviewModelPicker
       value={columns[column]}
       review={column ? columns[0] : null}
       source={source}
@@ -95,26 +100,25 @@ export default function ReviewModels({
     />
   );
   const add = columns.length < MAX_MODELS && (
-    <ModelPicker
+    <ReviewModelPicker
       value={null}
       source={source}
       label="Add a model"
-      variant="add"
       disabled={disabled}
       onChange={(choice) => {
         focus.current = columns.length;
         onChange(addModel(value, stages, fit(choice, columns[0])));
       }}
     >
-      <Icon name="plus" className="h-3.5 w-3.5" /> Add a model
-    </ModelPicker>
+      <Icon size="sm" name="plus" /> Add a model
+    </ReviewModelPicker>
   );
 
   if (columns.length === 1)
     return (
-      <div ref={root} className="review-models" data-review-tour="models">
+      <div ref={root} data-review-tour="models">
         <div className="review-model-single">
-          <span>Model</span>
+          {heading}
           {picker(0, "field")}
         </div>
         {notice}
@@ -157,9 +161,9 @@ export default function ReviewModels({
               {count} of {total}
             </span>
           ) : run ? (
-            run.effort.charAt(0).toUpperCase() + run.effort.slice(1)
+            effortLabel(run.effort)
           ) : (
-            <Icon name="check" className="h-4 w-4" />
+            <Icon size="md" name="check" />
           )}
         </button>
       </Tooltip>
@@ -167,13 +171,14 @@ export default function ReviewModels({
   );
 
   return (
-    <div ref={root} className="review-models" data-review-tour="models">
+    <div ref={root} data-review-tour="models">
+      {heading}
       {notice}
       <div className="review-grid-scroll">
         <table className="review-grid" aria-label="Models by stage">
           <thead>
             <tr>
-              <th scope="col">Models</th>
+              <th scope="col">Stage</th>
               {columns.map((_, column) => (
                 <th key={column} scope="col">
                   <span className="review-grid-head">
@@ -181,6 +186,7 @@ export default function ReviewModels({
                     {column > 0 && (
                       <IconButton
                         size="sm"
+                        className="review-grid-remove"
                         label={`Remove ${names[column].label}`}
                         disabled={disabled}
                         onClick={() => {
@@ -188,7 +194,7 @@ export default function ReviewModels({
                           onChange(removeModel(value, stages, column));
                         }}
                       >
-                        <Icon name="close" className="h-3.5 w-3.5" />
+                        <Icon name="close" />
                       </IconButton>
                     )}
                   </span>
@@ -218,7 +224,7 @@ export default function ReviewModels({
                           }))
                         }
                       >
-                        <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                        <Icon size="sm" name="chevron-right" />
                         {stage.label}
                       </button>
                     ) : (

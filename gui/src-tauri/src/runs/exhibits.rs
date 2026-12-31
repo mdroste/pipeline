@@ -320,9 +320,7 @@ pub fn read_page_region(
     // A caption whose figure is not where it seemed to be shows its page.
     let mut blank = false;
     if let Some(pdf) = reviewed_pdf(&runs_dir()?.join(run_id), &manifest) {
-        let directory = tempfile::Builder::new()
-            .prefix("pipeline-exhibit-")
-            .tempdir()
+        let directory = crate::private_temp::dir("pipeline-exhibit-")
             .map_err(|error| format!("Cannot prepare the image: {error}"))?;
         let drawn = crate::pipeline::extract::render_pdf_region(
             &pdf,

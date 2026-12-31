@@ -1,15 +1,16 @@
-// One name for what the assistant may do in a conversation. It joins two saved
-// settings: the access mode (read only or edits) and how tool requests are
-// approved. The composer's Access selector, the approval cards and the guides
-// use these words; the saved values stay as they are.
+// The access level of a conversation. It joins two saved settings: the access
+// mode (reading or editing) and how tool requests are approved. The names of
+// the levels are in lib/assistantAccess.ts.
+import {
+  ACCESS_LEVELS,
+  type AccessLevel,
+  type AccessMode,
+} from "../../lib/assistantAccess";
 import type { ChatApprovalMode } from "../../lib/workbench/runtimeTypes";
 import {
   isApiProvider,
   type ConversationProvider,
 } from "../../lib/workspaceProviders";
-
-export type AccessLevel = "read" | "ask" | "review" | "free";
-export type AccessMode = "inspect" | "edit";
 
 export interface AccessOption {
   level: AccessLevel;
@@ -27,19 +28,19 @@ export function accessOptions(
 ): AccessOption[] {
   const read: AccessOption = {
     level: "read",
-    label: "Read only",
+    label: ACCESS_LEVELS.read,
     description: reviews
       ? "Reads project files and asks before anything else."
       : "Reads project files and explains what it finds.",
   };
   const free: AccessOption = {
     level: "free",
-    label: "Work freely",
+    label: ACCESS_LEVELS.free,
     description: "Edits files and runs allowed commands without asking.",
   };
   const ask: AccessOption = {
     level: "ask",
-    label: "Ask before changes",
+    label: ACCESS_LEVELS.ask,
     description:
       "Asks before changing project files or running commands you haven’t tested. Edits to a review copy aren’t asked about, because you review them afterwards.",
   };
@@ -49,7 +50,7 @@ export function accessOptions(
     ask,
     {
       level: "review",
-      label: "Automatic review",
+      label: ACCESS_LEVELS.review,
       description: `Edits files without asking. ${assistant} reviews requests to run commands and allows the ones it judges safe.`,
     },
     free,

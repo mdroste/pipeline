@@ -942,10 +942,7 @@ async fn one_question_is_announced_once_while_other_branches_go_on() {
 #[tokio::test]
 async fn the_step_limit_is_named_and_retry_allows_as_many_again() {
     let (_temp, m) = coordinator_fixture();
-    let mut two = chain(vec![
-        step("a", Action::Delay { seconds: 0 }),
-        step("b", Action::Delay { seconds: 0 }),
-    ]);
+    let mut two = chain(vec![note("a"), note("b")]);
     two.limits.max_actions = 1;
     let run = m
         .store
@@ -953,13 +950,47 @@ async fn the_step_limit_is_named_and_retry_allows_as_many_again() {
         .unwrap();
     let run = drive(&m, &run.id, "attention").await;
     let reason = run.reason.as_deref().unwrap();
-    assert!(reason.contains("maximum of 1 assistant steps"), "{reason}");
+    assert!(reason.contains("maximum of 1 actions"), "{reason}");
     let run = commands::control(&m, run.id.clone(), run.revision, "retry".into())
         .await
         .unwrap();
     assert_eq!(run.progress.extra_actions, 1);
     let run = drive(&m, &run.id, "finished").await;
     assert_eq!(run.progress.actions, 2);
+}
+
+#[tokio::test]
+async fn steps_that_only_wait_use_up_no_step_limit() {
+    let (_temp, m) = coordinator_fixture();
+    let wait = |id: &str| step(id, Action::Delay { seconds: 0 });
+    let waits_around = |prefix: &str| {
+        let id = |name: &str| format!("{prefix}-{name}");
+        let mut steps = chain(vec![
+            wait(&id("before")),
+            note(&id("note")),
+            wait(&id("after")),
+            step(&id("until"), Action::Until { at: now() - 1 }),
+        ]);
+        steps.limits.max_actions = 1;
+        steps
+    };
+    let mut grouped = chain(vec![step(
+        "group",
+        Action::Chain {
+            chain: Box::new(waits_around("inner")),
+        },
+    )]);
+    grouped.limits.max_actions = 1;
+    for (name, plan) in [("plain", waits_around("outer")), ("grouped", grouped)] {
+        let run = m
+            .store
+            .create(name, plan, Scope::default(), json!({}), now(), true)
+            .unwrap();
+        let run = drive(&m, &run.id, "finished").await;
+        assert_eq!(run.progress.actions, 4);
+        // The one that did something used the limit up.
+        assert!(run.actions_spent());
+    }
 }
 
 #[test]

@@ -1,10 +1,11 @@
 //! What a researcher should know before a local model starts a review: that the
 //! document won't fit, or that it will take hours.
 
+use crate::auto_review::specialist_policy;
 use crate::local_models::app_routes;
 use crate::local_models::server::LocalServer;
 use crate::pipeline::executor::estimate::UsageEstimate;
-use crate::pipeline_config::{Phase, PipelineConfig};
+use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
 use crate::settings::{ModelSelection, Settings};
 use std::collections::BTreeSet;
 
@@ -58,6 +59,19 @@ fn models(settings: &Settings, config: &PipelineConfig) -> BTreeSet<String> {
         };
         if agents.contains(&"local") {
             add(step.model_selection_for(settings, "local"));
+        }
+    }
+    // Several models' reports on one step are combined by a call that is given
+    // the document too, and may be on a local model none of the steps use.
+    let several = |step: &StepConfig| step.agents.len() > 1;
+    let combines = config.merge.enabled
+        && (config.steps.iter().any(|step| {
+            step.enabled && step.kind.is_model() && step.phase == Phase::Parallel && several(step)
+        }) || specialist_policy(config, settings).is_some_and(|donor| several(&donor)));
+    if combines {
+        let (agent, selection, _) = config.merge.call_policy(settings);
+        if agent == "local" {
+            add(Some(selection));
         }
     }
     used.remove("");
@@ -126,5 +140,19 @@ mod tests {
         assert_eq!(used.into_iter().collect::<Vec<_>>(), ["typed-in"]);
         settings.default_orientation_agent = "claude".into();
         assert!(models(&settings, &config(serde_json::json!(["claude"]))).is_empty());
+        // Two models' reports are combined on a local model no step uses.
+        settings.default_merge_agent = "local".into();
+        settings.default_merge_model_overrides.insert(
+            "local".into(),
+            ModelSelection::Pinned {
+                model: "combiner".into(),
+            },
+        );
+        let mut both = config(serde_json::json!(["claude", "codex"]));
+        both.merge.enabled = true;
+        let used = models(&settings, &both);
+        assert_eq!(used.into_iter().collect::<Vec<_>>(), ["combiner"]);
+        both.merge.enabled = false;
+        assert!(models(&settings, &both).is_empty());
     }
 }

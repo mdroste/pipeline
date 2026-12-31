@@ -36,6 +36,6 @@ export function workingDocuments(data: ProjectHome) {
     );
 }
 
-/** The prompt behind "Draft a brief from the manuscript". */
+/** The prompt behind "Draft from the paper". */
 export const BRIEF_PROMPT =
-  "Read the current version of the paper in this project and propose a short research brief as project notes for me to accept: the research question, the main contribution, and the key identifying assumptions (one note each, in my paper's own terms). Propose them as suggested notes; do not edit any files.";
+  "Read the current version of the paper in this project and propose notes for the project context for me to accept: the research question, the main contribution, and the key identifying assumptions (one note each, in my paper's own terms). Propose them as suggested notes. Do not edit any files.";

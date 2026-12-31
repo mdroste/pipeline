@@ -11,6 +11,7 @@ import { IMAGE_MIME, ext } from "./format";
 import { BinaryCard, CodeView, CsvView } from "./ArtifactPreviews";
 import { PdfView } from "./PdfArtifactPreview";
 import { DocumentBundleView } from "./DocumentBundleView";
+import { SourceReader } from "./SourceReading";
 import type { QuoteRequest } from "../report-viewer/quoteHighlight";
 import Spinner from "../../ui/Spinner";
 import { formatBytes } from "../../lib/format";
@@ -85,11 +86,14 @@ export const Viewer = memo(function Viewer({
         <div className="h-full flex flex-col">
           {truncBanner && <div className="px-4 pt-3">{truncBanner}</div>}
           <div className="flex-1 min-h-0 overflow-auto">
-            <ReportViewer
-              markdown={content.text}
-              highlightQuote={highlightQuote}
-              onQuoteResult={onQuoteResult}
-            />
+            <SourceReader>
+              <ReportViewer
+                markdown={content.text}
+                initialContentsOpen={false}
+                highlightQuote={highlightQuote}
+                onQuoteResult={onQuoteResult}
+              />
+            </SourceReader>
           </div>
         </div>
       );
@@ -140,7 +144,7 @@ export const Viewer = memo(function Viewer({
       return (
         <div className="p-4">
           {truncBanner}
-          <pre className="text-xs font-mono leading-relaxed whitespace-pre-wrap text-ink">
+          <pre className="text-ui-meta font-mono leading-relaxed whitespace-pre-wrap text-ink">
             {content.text}
           </pre>
         </div>

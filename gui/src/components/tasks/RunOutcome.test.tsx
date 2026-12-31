@@ -76,7 +76,7 @@ beforeEach(() => {
   );
 });
 
-it("lists an assistant's reply and opens its conversation", () => {
+it("lists an assistant’s reply and opens its conversation", () => {
   const open = vi.fn();
   render(
     <Detail
@@ -93,7 +93,7 @@ it("lists an assistant's reply and opens its conversation", () => {
   expect(open).toHaveBeenCalledWith("session");
 });
 
-it("says why a run's conversation couldn't open", async () => {
+it("says why a run’s conversation couldn’t open", async () => {
   render(
     <Detail
       run={run(template("prompt", "Compare", ""), [
@@ -242,16 +242,18 @@ it("offers the question before results and usage while keeping every step in ord
     { state: "waiting", reason: "Your answer is needed" },
   );
   render(<Detail run={detail} onUpdated={vi.fn()} onClose={vi.fn()} />);
-  const form = screen.getByRole("form", { name: "Pending input" });
+  const form = screen.getByRole("form", {
+    name: "Question from the automation",
+  });
   expect(screen.getByText(detail.reason!).nextElementSibling).toBe(form);
   expect(screen.getAllByRole("textbox")).toHaveLength(1);
   expect(
     within(form).getByLabelText("Which sample?"),
-  ).toHaveAccessibleDescription(/Timeout .*Run deadline/);
+  ).toHaveAccessibleDescription(/^Answer by /);
   const activity = screen.getByRole("list", { name: "Step activity" });
   for (const below of [
     screen.getByRole("region", { name: "Results" }),
-    screen.getByText("Recorded usage"),
+    screen.getByText("Usage"),
     activity,
   ]) {
     expect(form.compareDocumentPosition(below)).toBe(
@@ -293,7 +295,7 @@ it("keeps parallel drafts separate, retries the right operation once, then shows
   const props = { onUpdated: vi.fn(), onClose: vi.fn() };
   const view = render(<Detail run={waiting} {...props} />);
   const answer = () => screen.getByRole("textbox");
-  const submit = () => screen.getByRole("button", { name: "Provide input" });
+  const submit = () => screen.getByRole("button", { name: "Send answer" });
   expect(screen.getByText("Question 1 of 2")).toBeVisible();
   expect(screen.getByRole("form").previousElementSibling).toContainElement(
     screen.getByRole("heading", { name: waiting.name }),
@@ -321,7 +323,9 @@ it("keeps parallel drafts separate, retries the right operation once, then shows
   expect(attempts()[1][1]).toEqual(attempts()[0][1]);
   fireEvent.change(answer(), { target: { value: "Revised" } });
   fireEvent.click(submit());
-  fireEvent.submit(screen.getByRole("form", { name: "Pending input" }));
+  fireEvent.submit(
+    screen.getByRole("form", { name: "Question from the automation" }),
+  );
   expect(attempts()).toHaveLength(3);
   expect(attempts()[2][1]).toMatchObject({
     id: "run",

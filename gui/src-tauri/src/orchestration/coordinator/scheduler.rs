@@ -252,10 +252,7 @@ impl Coordinator {
                     if self.stopping.load(Ordering::Acquire) {
                         break;
                     }
-                    let control = matches!(
-                        pending.step.action,
-                        Action::Delay { .. } | Action::Until { .. } | Action::Input { .. }
-                    );
+                    let control = pending.step.action.only_waits();
                     let kind = match pending.step.action {
                         Action::Workspace { .. }
                         | Action::Check { .. }
@@ -279,17 +276,21 @@ impl Coordinator {
                         blocked = true;
                         continue;
                     }
-                    if let Some((group, limit)) = pending.groups.iter().find(|(prefix, limit)| {
+                    let waits = run.waiting_steps();
+                    let full = pending.groups.iter().find(|(prefix, limit)| {
                         run.progress
                             .receipts
                             .iter()
-                            .filter(|(_, r)| r.state != retries::RETRYING)
+                            .filter(|(_, r)| {
+                                r.state != retries::RETRYING && !waits.contains(r.step_id.as_str())
+                            })
                             .map(|(key, _)| key)
                             .chain(retries.iter())
                             .filter(|addr| addr.starts_with(prefix))
                             .count()
                             >= *limit as usize
-                    }) {
+                    });
+                    if let Some((group, limit)) = full.filter(|_| !control) {
                         let reason = format!(
                             "Group {} reached its limit of {limit} actions",
                             group.trim_end_matches('/')
@@ -297,9 +298,9 @@ impl Coordinator {
                         self.park(&mut run, "budget", &reason, Due::Clear).await?;
                         break;
                     }
-                    let spent = if run.actions_spent() {
+                    let spent = if !control && run.actions_spent() {
                         Some(format!(
-                            "This automation reached its maximum of {} assistant steps. To allow as many again, open More recovery options and choose Review retry.",
+                            "This automation reached its maximum of {} actions. To allow as many again, choose More, then Retry unfinished steps.",
                             run.action_limit()
                         ))
                     } else if serde_json::to_vec(&run.progress).map_err(err)?.len()

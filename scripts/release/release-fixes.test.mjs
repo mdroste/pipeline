@@ -26,6 +26,9 @@ test("generated package notices link to the bundled Pipeline license", () => {
       "gui/src-tauri/Cargo.toml",
       "gui/src-tauri/Cargo.lock",
       "gui/src-tauri/tauri.conf.json",
+      "README.md",
+      "CHANGELOG.md",
+      ".github/ISSUE_TEMPLATE/bug_report.yml",
       "LICENSE",
       "THIRD_PARTY_LICENSES.md",
     ]) {

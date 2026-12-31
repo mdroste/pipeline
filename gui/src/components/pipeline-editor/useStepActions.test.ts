@@ -81,7 +81,7 @@ describe("taking a step out of a built-in workflow", () => {
 // The backend half of this contract is step_editing.rs, which holds each result
 // below to the validators a save runs.
 describe("edits the designer offers save", () => {
-  it("shares the backend's id and label limits", () => {
+  it("shares the backend’s id and label limits", () => {
     expect(stepEditing.limits).toEqual({
       step_id_chars: MAX_STEP_ID_CHARS,
       step_label_chars: MAX_STEP_LABEL_CHARS,
@@ -138,7 +138,7 @@ describe("edits the designer offers save", () => {
     const { actions: edit } = actions(source);
     await act(() => edit.updateStepPhase(step, "sequential"));
     expect(dialogs.confirmDialog.mock.calls[0][0]).toBe(
-      "A sequential step runs once with one agent, so switching keeps only the first agent and turns off “Run once for each item”. Continue?",
+      "A sequential step runs once with one model, so switching keeps only the first model and turns off “Run once for each item”.",
     );
   });
 
@@ -300,14 +300,22 @@ describe("what the designer tells the researcher", () => {
     );
     const disabling = actions(config).actions;
     await act(() => disabling.updateStepEnabled("source", false));
-    expect(dialogs.confirmDialog.mock.calls[0][0]).toBe(
-      "Disabling this step removes dependencies or artifact access from 1 downstream step and 1 named output. Continue?",
-    );
+    const losses =
+      "1 later step stops waiting for it or reading its results. 1 named output is removed.";
+    expect(dialogs.confirmDialog.mock.calls[0]).toEqual([
+      losses,
+      { title: "Disable “source”?", confirmLabel: "Disable step" },
+    ]);
     const removing = actions(config).actions;
     await act(() => removing.removeStep("source"));
-    expect(dialogs.confirmDialog.mock.calls[1][0]).toBe(
-      "Remove “source”? It will also remove references from 1 downstream step and 1 named output.",
-    );
+    expect(dialogs.confirmDialog.mock.calls[1]).toEqual([
+      losses,
+      {
+        title: "Remove “source”?",
+        confirmLabel: "Remove step",
+        destructive: true,
+      },
+    ]);
   });
 
   it("asks before dropping a named output even with no downstream step", async () => {
@@ -318,7 +326,7 @@ describe("what the designer tells the researcher", () => {
     const { actions: step, setConfig } = actions(config);
     await act(() => step.updateStepEnabled("source", false));
     expect(dialogs.confirmDialog.mock.calls[0][0]).toBe(
-      "Disabling this step removes 1 named output. Continue?",
+      "1 named output is removed.",
     );
     expect(setConfig).not.toHaveBeenCalled();
   });
@@ -381,7 +389,7 @@ describe("what the designer tells the researcher", () => {
     });
   });
 
-  it("leaves another step's preserved findings and other schema keys alone", () => {
+  it("leaves another step’s preserved findings and other schema keys alone", () => {
     const schema = {
       type: "object",
       "x-pipeline-preserve-findings-from": "kept",

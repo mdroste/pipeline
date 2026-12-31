@@ -33,16 +33,16 @@ describe("workbenchErrorMessage", () => {
 
   it("does not pass on text left behind by coercing an object", () => {
     expect(workbenchErrorMessage("[object Object]")).toBe(
-      "Pipeline could not complete this action.",
+      "Pipeline couldn’t complete this action. If it keeps happening, choose Report a problem in Help.",
     );
     expect(workbenchErrorMessage(new Error("[object Object]"))).toBe(
-      "Pipeline could not complete this action.",
+      "Pipeline couldn’t complete this action. If it keeps happening, choose Report a problem in Help.",
     );
   });
 
   it("never exposes an object coercion placeholder", () => {
     expect(workbenchErrorMessage({ code: "unknown" })).toBe(
-      "Pipeline could not complete this action.",
+      "Pipeline couldn’t complete this action. If it keeps happening, choose Report a problem in Help.",
     );
   });
 });
@@ -71,7 +71,7 @@ it("is the one way the interface shows a caught error", () => {
 });
 
 it("says a deleted project must be restored instead of the storage refusal", () => {
-  const plain = "This project is in Deleted projects. Restore it to continue.";
+  const plain = "This project is in Trash. Restore it to continue.";
   expect(
     workbenchErrorMessage({
       code: "invalid_input",

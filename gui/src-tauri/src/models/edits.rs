@@ -170,10 +170,17 @@ pub struct DocumentEdit {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
     /// What the author can put in its place, the first choice first. An empty
-    /// list means none was good enough and `replacement` says nothing. None
-    /// for reviews that suggest one replacement.
+    /// list means none was good enough, or with `unwritten` that none was
+    /// written, and `replacement` says nothing. None for reviews that suggest
+    /// one replacement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<Vec<EditVersion>>,
+    /// No writer answered for it: the document has more marked sentences than a
+    /// review writes versions for, or the call failed. `versions` is then an
+    /// empty list and never absent, because `chosen` takes an edit without the
+    /// list for one whose `replacement` is ready to use.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unwritten: bool,
     /// What only the author can settle about the sentence.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub question: String,

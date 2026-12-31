@@ -3,13 +3,26 @@
  * Background updates refresh an open brief's data in place; they never
  * remount it, so the project chosen for meeting prep stays chosen. */
 import { useState } from "react";
+import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
+import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
+import TextField from "../../ui/TextField";
 import { taskClient } from "../../lib/taskClient";
 import { router } from "../../lib/router";
 import { projectMapClient } from "../../lib/project-map/client";
 import { actions, useSource, type Project } from "./data";
 import { useActionItems } from "./useActionItems";
-import { date, List, primary, project, quiet, Row, type Props } from "./Rows";
+import {
+  AddButton,
+  date,
+  List,
+  Minutes,
+  project,
+  Row,
+  type Props,
+} from "./Rows";
 import { deadlineKinds, type Planning, taskKey } from "./plan";
 import { dayOf, daysUntil } from "./days";
 import type { Connections } from "./feeds";
@@ -68,14 +81,14 @@ function Brief({
         onChange={setId}
       />
       {slot.link && p && id !== slot.projectId && (
-        <button className={quiet} onClick={() => slot.link?.(id)}>
+        <Button size="sm" variant="quiet" onClick={() => slot.link?.(id)}>
           Link this series to {p.name}
-        </button>
+        </Button>
       )}
       {slot.seriesLinked && slot.link && (
-        <button className={quiet} onClick={() => slot.link?.("")}>
+        <Button size="sm" variant="quiet" onClick={() => slot.link?.("")}>
           Remove series link
-        </button>
+        </Button>
       )}
       {p && (
         <Context
@@ -89,6 +102,11 @@ function Brief({
     </div>
   );
 }
+const Problem = ({ children }: { children: string }) => (
+  <Notice tone="error" variant="inline">
+    {children}
+  </Notice>
+);
 function Context({
   p,
   since,
@@ -123,36 +141,47 @@ function Context({
   return (
     <>
       <strong>Changes since {date(since)}</strong>
-      {changes.pending && !changes.data
-        ? "Loading commits…"
-        : (changes.error ??
-          (!entries?.length
-            ? "No recent commits."
-            : entries
-                .slice(0, 5)
-                .map((commit) => (
-                  <Commit key={commit.sha} commit={commit} projects={[p]} />
-                ))))}
+      {changes.pending && !changes.data ? (
+        <Spinner inline label="Loading commits…" />
+      ) : changes.error ? (
+        <Problem>{changes.error}</Problem>
+      ) : entries?.length ? (
+        entries
+          .slice(0, 5)
+          .map((commit) => (
+            <Commit key={commit.sha} commit={commit} projects={[p]} />
+          ))
+      ) : (
+        <EmptyState compact title="No recent commits." />
+      )}
       {(changes.data?.more || (entries?.length ?? 0) > 5) && (
-        <button className={quiet} onClick={() => project(p.id, "journal")}>
+        <Button
+          size="sm"
+          variant="quiet"
+          onClick={() => project(p.id, "journal")}
+        >
           Open full journal
-        </button>
+        </Button>
       )}
       <strong>Open action items</strong>
-      {tasks.pending && !tasks.data
-        ? "Loading action items…"
-        : (tasks.error ??
-          (tasks.data?.records.length
-            ? tasks.data.records.slice(0, 3).map((t) => (
-                <button
-                  className="dash-path"
-                  key={t.id}
-                  onClick={() => project(p.id, "tasks")}
-                >
-                  {t.body.objective}
-                </button>
-              ))
-            : "No open items."))}
+      {tasks.pending && !tasks.data ? (
+        <Spinner inline label="Loading action items…" />
+      ) : tasks.error ? (
+        <Problem>{tasks.error}</Problem>
+      ) : tasks.data?.records.length ? (
+        tasks.data.records.slice(0, 3).map((t) => (
+          <button
+            type="button"
+            className="dash-path"
+            key={t.id}
+            onClick={() => project(p.id, "tasks")}
+          >
+            {t.body.objective}
+          </button>
+        ))
+      ) : (
+        <EmptyState compact title="No open items." />
+      )}
       {last && (
         <Row
           title={last.title}
@@ -160,7 +189,7 @@ function Context({
           onClick={() => onConversation(last.id)}
         />
       )}
-      {chat.error}
+      {chat.error && <Problem>{chat.error}</Problem>}
     </>
   );
 }
@@ -309,11 +338,11 @@ export default function Schedule({
               setAdding(false);
           }}
         >
-          <input
-            className="ui-input"
+          <TextField
+            label="Meeting title"
+            hideLabel
             name="title"
             placeholder="Meeting title"
-            aria-label="Meeting title"
             required
             maxLength={240}
           />
@@ -331,41 +360,25 @@ export default function Schedule({
               onChange={select}
             />
           )}
-          <label>
-            Starts{" "}
-            <input
-              className="ui-input"
-              name="start"
-              type="datetime-local"
-              required
-            />
-          </label>
-          <label>
-            Minutes{" "}
-            <input
-              className="ui-input"
-              name="duration"
-              type="number"
-              min={1}
-              max={1440}
-              defaultValue={30}
-              required
-            />
-          </label>
+          <TextField
+            label="Starts"
+            name="start"
+            type="datetime-local"
+            required
+          />
+          <Minutes name="duration" initial={30} min={1} />
           <div className="dash-tools">
-            <button
-              className={primary}
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
               disabled={!target && !ids.includes("all")}
             >
               Add meeting
-            </button>
-            <button
-              type="button"
-              className={quiet}
-              onClick={() => setAdding(false)}
-            >
+            </Button>
+            <Button size="sm" variant="quiet" onClick={() => setAdding(false)}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -379,7 +392,7 @@ export default function Schedule({
             ? [{ id: "schedule", message: schedules.error }]
             : []),
         ]}
-        empty="No upcoming meetings or scheduled work."
+        empty="No upcoming meetings or work."
         rows={slots
           .sort((a, b) => a.start - b.start)
           .map((slot) => {
@@ -407,6 +420,11 @@ export default function Schedule({
                     </time>
                   }
                   meta={[p?.name, slot.source].filter(Boolean).join(" · ")}
+                  expanded={
+                    slot.scheduled || slot.deadline
+                      ? undefined
+                      : open === slot.id
+                  }
                   onClick={() => {
                     if (slot.scheduled)
                       void router.navigate({
@@ -433,8 +451,9 @@ export default function Schedule({
                       onConversation={onConversation}
                     />
                     {slot.block && (
-                      <button
-                        className={quiet}
+                      <Button
+                        size="sm"
+                        variant="quiet"
                         onClick={() => {
                           if (
                             update({
@@ -448,7 +467,7 @@ export default function Schedule({
                         }}
                       >
                         Remove from schedule
-                      </button>
+                      </Button>
                     )}
                   </>
                 )}
@@ -457,9 +476,7 @@ export default function Schedule({
           })}
       />
       {!adding && (
-        <button className={quiet} onClick={() => setAdding(true)}>
-          ＋ Add meeting
-        </button>
+        <AddButton label="Add meeting" onClick={() => setAdding(true)} />
       )}
     </>
   );

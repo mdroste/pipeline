@@ -1,0 +1,113 @@
+/* A review's models with more than one: a column for each, a row for each
+   stage. Every cell is a toggle, so it is a grid of buttons rather than a
+   ui-table. Only what runs is drawn, so the grid stays quiet. */
+.review-grid-scroll {
+  overflow-x: auto;
+}
+.review-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ui-text-label);
+}
+.review-grid :is(th, td) {
+  height: 2.25rem;
+  padding: 0;
+  font-weight: var(--ui-weight-regular);
+}
+.review-grid tbody tr:not([data-step]) > * {
+  border-top: 1px solid var(--ui-border);
+}
+.review-grid :is(thead th:first-child, tbody th) {
+  text-align: left;
+}
+.review-grid thead th {
+  height: 3rem;
+  font-weight: var(--ui-weight-medium);
+}
+.review-grid thead th:not(:first-child) {
+  width: 10.5rem;
+}
+.review-grid tbody th {
+  /* Under the stage names that carry a disclosure arrow. */
+  padding-left: 1.125rem;
+}
+.review-grid tbody th[data-opens] {
+  padding-left: 0;
+}
+.review-grid tr[data-step] > th {
+  padding-left: 2.25rem;
+  color: var(--ui-muted);
+}
+.review-grid tbody th > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: var(--ui-control-height-sm);
+  margin-left: calc(-1 * var(--ui-space-1));
+  padding: 0 var(--ui-space-1-5) 0 var(--ui-space-1);
+  border-radius: var(--ui-radius-sm);
+}
+.review-grid tbody th > button > svg {
+  color: var(--ui-muted);
+  transition: transform 0.12s;
+}
+.review-grid tbody th > button[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.review-grid :is(tbody button, .review-grid-model):hover:enabled {
+  background: var(--ui-hover);
+}
+.review-grid :is(tbody button, .review-grid-model):disabled {
+  opacity: 0.45;
+}
+.review-grid td > button {
+  display: grid;
+  width: 100%;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: var(--ui-radius-sm);
+}
+.review-grid-off {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-border-strong);
+}
+.review-grid-some {
+  color: var(--ui-muted);
+}
+/* The name is centered over its marks; the remove button hangs beside it. */
+.review-grid-head {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.review-grid-remove {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  color: var(--ui-muted);
+  transform: translateY(-50%);
+}
+.review-grid-model {
+  display: grid;
+  max-width: calc(100% - 2 * var(--ui-control-height-sm));
+  min-height: 2.5rem;
+  align-content: center;
+  padding: var(--ui-space-0-5) var(--ui-space-1-5);
+  border-radius: var(--ui-radius-sm);
+  line-height: var(--ui-leading-tight);
+  text-align: center;
+}
+.review-grid-model > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.review-grid-model > small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: var(--ui-weight-regular);
+}

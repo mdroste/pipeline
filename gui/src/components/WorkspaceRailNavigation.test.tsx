@@ -56,7 +56,7 @@ function renderNavigation(
   return props;
 }
 
-it("shows the project's sections and opens the overview", async () => {
+it("shows the project’s sections and opens the overview", async () => {
   const user = userEvent.setup();
   const props = renderNavigation();
 
@@ -70,7 +70,7 @@ it("shows the project's sections and opens the overview", async () => {
   expect(props.onNavigate).toHaveBeenCalledWith("overview");
 });
 
-it("lists a project's recent conversations below its six sections", async () => {
+it("lists a project’s recent conversations below its six sections", async () => {
   const user = userEvent.setup();
   const props = renderNavigation({ sessionId: "5" });
   const sections = within(
@@ -121,7 +121,7 @@ it("marks the conversation as the current page when it fills the page", () => {
     expect(button).not.toHaveAttribute("aria-current");
 });
 
-it("marks Show all while the project's conversation list is open", () => {
+it("marks Show all while the project’s conversation list is open", () => {
   renderNavigation({ destination: "conversations", sessions: [session("1")] });
   expect(
     screen.getByRole("button", { name: "All conversations · 1" }),
@@ -162,7 +162,7 @@ it("marks a conversation running elsewhere or waiting for approval", () => {
   expect(
     within(
       screen.getByRole("button", { name: /^Conversation 2/ }),
-    ).getByLabelText("Needs your approval"),
+    ).getByLabelText("Waiting for your approval"),
   ).toBeVisible();
   // One past the short list shows on Show all.
   expect(
@@ -200,7 +200,7 @@ it("switches between active projects and reaches every project", async () => {
   expect(props.onAllProjects).toHaveBeenCalledOnce();
 
   await open();
-  await user.click(screen.getByRole("menuitem", { name: "New project…" }));
+  await user.click(screen.getByRole("menuitem", { name: "New project" }));
   expect(props.onNewProject).toHaveBeenCalledOnce();
 });
 
@@ -229,13 +229,9 @@ it("offers older conversations past the end of a long list", async () => {
     onLoadOlderSessions,
   });
 
-  expect(
-    screen.queryByRole("button", { name: "Show older conversations" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Show more · 5+" }));
-  await user.click(
-    screen.getByRole("button", { name: "Show older conversations" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Show more" }));
   expect(onLoadOlderSessions).toHaveBeenCalledOnce();
 });
 
@@ -278,7 +274,7 @@ it("disambiguates same-name projects and searches folders with the keyboard", as
   const props = renderNavigation({ projects });
   await user.click(screen.getByRole("button", { name: /Switch project/ }));
   expect(screen.getByText("/papers/trade")).toBeVisible();
-  expect(screen.getByText(/Folder not found.*unavailable/)).toBeVisible();
+  expect(screen.getByText(/Folder unavailable/)).toBeVisible();
   await user.type(
     screen.getByRole("searchbox", { name: "Search projects" }),
     "unavailable{ArrowDown}{Enter}",

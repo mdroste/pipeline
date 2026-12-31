@@ -325,9 +325,9 @@ it("keeps proposed research questions out of the brief while showing their pendi
   expect(
     await screen.findByRole("region", { name: "Next step" }),
   ).not.toHaveTextContent("An unaccepted claim");
-  expect(
-    screen.getByRole("region", { name: "Needs attention" }),
-  ).toHaveTextContent("An unaccepted claim");
+  expect(screen.getByRole("region", { name: "Needs you" })).toHaveTextContent(
+    "An unaccepted claim",
+  );
   fireEvent.click(
     screen.getByRole("button", {
       name: "Add the research question and context",
@@ -423,7 +423,7 @@ it("offers another try when a project fails to open", async () => {
     "The project store is busy.",
   );
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Couldn't open this project.",
+    "Couldn’t open this project.",
   );
   expect(screen.queryByText("Opening project…")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -448,12 +448,12 @@ it("leaves a saved research item when told to go to a destination", async () => 
       onWorkspaceChanged={vi.fn()}
     />,
   );
-  await screen.findByRole("region", { name: "Research item" });
+  await screen.findByRole("region", { name: "Source" });
   act(() =>
     appEvents.emit("workspace-destination", {
       workspaceId: "workspace",
       tab: "tasks",
     }),
   );
-  expect(screen.queryByRole("region", { name: "Research item" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Source" })).toBeNull();
 });

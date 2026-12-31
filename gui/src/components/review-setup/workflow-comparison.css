@@ -1,0 +1,61 @@
+/* Compare workflows: a table that folds into rows in a narrow dialog. */
+.review-workflow-table-wrap {
+  container: review-dialog / inline-size;
+}
+.review-workflow-table thead th {
+  position: sticky;
+  top: calc(-1 * var(--ui-space-4));
+  z-index: var(--ui-z-raised);
+  padding-top: var(--ui-space-2);
+  background: var(--ui-raised);
+}
+.review-workflow-table tbody td:not(:first-child) {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.review-workflow-group th {
+  padding-top: var(--ui-space-4);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: var(--ui-weight-semibold);
+}
+.review-workflow-table .review-workflow-group:hover {
+  background: none;
+}
+.review-workflow-table tbody tr:not(.review-workflow-group, [data-unavailable]),
+.review-workflow-table tbody tr:not([data-unavailable]) label {
+  cursor: pointer;
+}
+/* Under the workflow's name: the radio button and its gap. */
+.review-workflow-invalid {
+  margin-top: var(--ui-space-0-5);
+  padding-left: 1.375rem;
+  color: var(--ui-warning);
+  font-size: var(--ui-text-meta);
+}
+@container review-dialog (min-width: 36.01rem) {
+  .review-workflow-table tbody td:first-child {
+    width: 46%;
+  }
+}
+@container review-dialog (max-width: 36rem) {
+  .review-workflow-table thead {
+    display: none;
+  }
+  .review-workflow-table tbody :is(tr, th, td) {
+    display: block;
+    border: 0;
+    text-align: start;
+  }
+  .review-workflow-table tbody tr:not(.review-workflow-group) {
+    padding-block: var(--ui-space-1-5);
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .review-workflow-table tbody td:not(:first-child) {
+    padding-block: 0;
+    padding-left: calc(var(--ui-space-3) + 1.375rem);
+  }
+  .review-workflow-table .review-workflow-steps::after {
+    content: " steps";
+  }
+}

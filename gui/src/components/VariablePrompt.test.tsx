@@ -37,7 +37,7 @@ describe("VariablePrompt accessibility", () => {
     const opener = screen.getByRole("button", { name: "Open options" });
     await user.click(opener);
 
-    const dialog = screen.getByRole("dialog", { name: "Report options" });
+    const dialog = screen.getByRole("dialog", { name: "Review options" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     const audience = screen.getByRole("textbox", { name: "Audience" });
     expect(screen.getByRole("textbox", { name: /Rubric/ })).toHaveAttribute(
@@ -53,7 +53,7 @@ describe("VariablePrompt accessibility", () => {
 
     await user.keyboard("{Escape}");
     expect(
-      screen.queryByRole("dialog", { name: "Report options" }),
+      screen.queryByRole("dialog", { name: "Review options" }),
     ).not.toBeInTheDocument();
     await waitFor(() => expect(opener).toHaveFocus());
   });
@@ -86,7 +86,7 @@ describe("VariablePrompt accessibility", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       // The named-input picker belongs to review-setup/ReviewInputs.
-      /Could(?: not|n't) open the file picker for “Rubric”: dialog permission denied/,
+      /Could(?: not|n’t) open the file picker for “Rubric”. dialog permission denied/,
     );
   });
 
@@ -103,7 +103,7 @@ describe("VariablePrompt accessibility", () => {
     await user.click(screen.getByRole("button", { name: "Browse…" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't open the file picker for “Source data”: dialog unavailable",
+      "Couldn’t open the file picker for “Source data”. dialog unavailable",
     );
   });
 });
@@ -122,14 +122,14 @@ describe("VariablePrompt layout", () => {
         onSubmit={vi.fn()}
       />,
     );
-    const dialog = screen.getByRole("dialog", { name: "Report options" });
+    const dialog = screen.getByRole("dialog", { name: "Review options" });
     expect(dialog).toHaveClass("ui-dialog");
     const form = screen.getByLabelText("Value 0").closest(".ui-dialog-body");
     expect(dialog).toContainElement(form as HTMLElement);
     const buttons = screen.getByRole("button", { name: "Continue" });
     expect(form).not.toContainElement(buttons);
     expect(form).not.toContainElement(
-      screen.getByRole("heading", { name: "Report options" }),
+      screen.getByRole("heading", { name: "Review options" }),
     );
   });
 });

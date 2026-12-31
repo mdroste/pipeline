@@ -464,7 +464,7 @@ it("retains a note after a queue failure, and blocks overlong drafts", async () 
   expect(client.executionPlan).not.toHaveBeenCalled();
 });
 
-it("keeps a Workspace handoff's identity through review preview and queuing", async () => {
+it("keeps a Workspace handoff’s identity through review preview and queuing", async () => {
   const { result } = await setupReview();
   act(() => result.current.setup.setAttachments(["/previous.pdf"]));
   await act(async () => {
@@ -764,12 +764,14 @@ it("keeps New review as it was, and says why, when the workflow is gone or takes
   client.profileConfig.mockRejectedValueOnce(new Error("Profile not found"));
   await attempt();
   expect(notify).toHaveBeenLastCalledWith(
-    "Couldn't set up draft.pdf again. The workflow Slide Review can't be opened. It may have been deleted.",
+    "Couldn’t set up draft.pdf again. The workflow Slide Review can’t be opened. It may have been deleted.",
+    "error",
   );
   opens("folder");
   await attempt();
   expect(notify).toHaveBeenLastCalledWith(
-    "Couldn't set up draft.pdf again. Slide Review now takes a folder.",
+    "Couldn’t set up draft.pdf again. Slide Review now takes a folder.",
+    "error",
   );
   expect(client.switchProfile).not.toHaveBeenCalled();
   expect(result.current.setup.paperPath).toBe("/paper.pdf");

@@ -25,7 +25,7 @@ it("opens project sections directly and treats both Changes routes as selected",
   expect(workspace.openView).toHaveBeenCalledTimes(1);
 });
 
-it("lists the sidebar's sections in its order, names and icons", () => {
+it("lists the sidebar’s sections in its order, names and icons", () => {
   const workspace = {
     projectId: "ws",
     projectName: "Study",

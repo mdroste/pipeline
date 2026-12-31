@@ -43,7 +43,7 @@ import { confirmUpdateRestart } from "./lib/updateRestart";
 import { confirmDialog, notify } from "./components/DialogService";
 import { appEvents } from "./lib/appEvents";
 import type { QueuedRun } from "./lib/reviewTypes";
-import { workbenchErrorMessage } from "./lib/workbenchError";
+import { couldnt } from "./lib/workbenchError";
 import type { ReviewHandoff } from "./lib/workbench/releaseTypes";
 
 import {
@@ -298,10 +298,10 @@ function AppShell() {
       run.status === "running" &&
       !(await confirmDialog(
         run.paddlePaused != null
-          ? `Stop the review of ${run.label}? You’ll lose the unfinished parse. To keep your progress, ${run.paddlePaused ? "leave it paused" : "pause parsing instead"}.`
-          : `Stop the review of ${run.label}? Completed steps stay in Review history and can be resumed.`,
+          ? `You’ll lose the unfinished parse. To keep your progress, ${run.paddlePaused ? "leave it paused" : "pause parsing instead"}.`
+          : "Completed steps stay in Review history and can be resumed.",
         {
-          title: "Stop review?",
+          title: `Stop the review of “${run.label}”?`,
           confirmLabel: "Stop review",
           cancelLabel: run.paddlePaused ? "Keep paused" : "Keep running",
           destructive: true,
@@ -310,26 +310,24 @@ function AppShell() {
     )
       return;
     await cancelRun(run.key).catch((error: unknown) =>
-      notify(`Couldn't stop the review. ${workbenchErrorMessage(error)}`),
+      notify(couldnt("stop the review", error), "error"),
     );
   };
   const dismissReviews = (key?: string) => {
     void dismissRuns(key).catch((error: unknown) =>
-      notify(`Couldn't update the list. ${workbenchErrorMessage(error)}`),
+      notify(couldnt("update the list", error), "error"),
     );
   };
   // A listed conversation can be gone by the time it is clicked.
   const openConversation = (id: string, messageId?: string) => {
     void openWorkspaceSession(id, messageId).catch((error: unknown) => {
-      notify(`Couldn't open the conversation. ${workbenchErrorMessage(error)}`);
+      notify(couldnt("open the conversation", error), "error");
       appEvents.emit("conversations-changed", {});
     });
   };
   const newConversation = () => {
     void startConversation().catch((error: unknown) =>
-      notify(
-        `Couldn't start the conversation. ${workbenchErrorMessage(error)}`,
-      ),
+      notify(couldnt("start the conversation", error), "error"),
     );
   };
   // The Workspace page is memoized, so a background review event that redraws
@@ -689,8 +687,6 @@ function AppShell() {
                 ) : page === "batch" ? (
                   <BatchPanel
                     batchId={route.page === "batch" ? route.batchId : undefined}
-                    onClose={() => setPage("main")}
-                    showClose={false}
                     onOpenRun={(runId) => void openHistoryRun(runId, null)}
                     runs={runQueue.runs}
                     onOpenQueuedRun={(key) => void openRun(key)}

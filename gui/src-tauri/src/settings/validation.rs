@@ -154,7 +154,7 @@ impl Settings {
             );
         }
         if !(120..=7200).contains(&self.pdf_extraction_timeout_secs) {
-            return Err("PDF extraction timeout must be between 120 and 7200 seconds".to_string());
+            return Err("PDF reading time limit must be between 120 and 7200 seconds".to_string());
         }
         if self.active_profile.is_empty()
             || self.active_profile.len() > 64

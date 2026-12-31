@@ -24,7 +24,7 @@ export function startVoice(
     if (live)
       receive({
         kind: "error",
-        text: "Could not start voice chat. Try again.",
+        text: "Couldn’t start voice chat. Try again.",
       });
     live = false;
   });

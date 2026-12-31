@@ -13,7 +13,7 @@ pub(in crate::workbench) const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub(in crate::workbench) const MAX_ARCHIVE_ENTRIES: usize = 20_000;
 
 /// The refusal a researcher sees when the destination already holds data.
-pub(in crate::workbench) const NOT_EMPTY: &str = "This research data folder already has projects, conversations (including deleted ones), saved settings, or files in Trash under Disk use, and restoring a backup would replace them. To restore, open Settings → Data & Storage → Research data folder, choose an empty folder, restart Pipeline, and restore there.";
+pub(in crate::workbench) const NOT_EMPTY: &str = "This research data folder already has projects, conversations (including deleted ones), saved settings, or files in Trash under Disk use, and restoring a backup would replace them. To restore, open Settings → Data and storage → Research data folder, choose an empty folder, restart Pipeline, and restore there.";
 
 /// Restore replaces the whole database, so anything a researcher saved here
 /// refuses it: settings such as conversation titles and Dropbox sync, and files

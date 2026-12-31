@@ -130,7 +130,7 @@ it("leaves out a series too long to expand and keeps the rest", () => {
   expect(truncated).toEqual(["series"]);
   expect(list.map((m) => m.series)).toEqual(["lunch"]);
 });
-it("lists an invitation to one date of someone else's series", () => {
+it("lists an invitation to one date of someone else’s series", () => {
   const text = wrap(
     event(
       "committee",

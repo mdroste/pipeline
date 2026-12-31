@@ -42,5 +42,5 @@ it("keeps the first record and labels a clipped table without changing its numbe
   expect(screen.getByText(/Rows 1–200.*limited/)).toBeVisible();
   expect(screen.getAllByRole("columnheader")).toHaveLength(2);
   expect(screen.getAllByText("-1.20")).toHaveLength(200);
-  expect(screen.getAllByText("-1.20")[0]).toHaveClass("tabular-nums");
+  expect(screen.getAllByText("-1.20")[0]).toHaveClass("num");
 });

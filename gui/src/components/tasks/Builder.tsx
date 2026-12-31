@@ -1,7 +1,7 @@
 /** Setup for automations built from steps, in the shared builder shell:
- * Where, What (template fields and the step outline), When, Limits, and an
- * Advanced disclosure for templates and the definition. "Review automation"
- * prepares a draft; the review screen starts it. */
+ * Where, What (template fields and the step outline), When, Limits, and a
+ * last fold for the template and definition. "Check setup" prepares a
+ * draft; the check's own screen starts it. */
 import useAction from "../../hooks/useAction";
 import { router } from "../../lib/router";
 import {
@@ -23,19 +23,27 @@ import {
   type Trigger,
 } from "../../lib/taskTypes";
 import AfterFailureField from "./AfterFailure";
+import CountField from "./CountField";
 import LimitFields from "./LimitFields";
-import { NumberField } from "./NumberField";
 import OutlineEditor from "./OutlineEditor";
-import { namedInputs, namedInputsValid } from "./language";
+import {
+  flattenSteps,
+  namedInputs,
+  namedInputsValid,
+  requiredInputs,
+} from "./language";
 import { discardDraft } from "../../lib/automationClient";
 import { Timing } from "./Timing";
 import PaperInput from "./PaperInput";
 import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
 import ScopePreview from "./ScopePreview";
 import SelectField from "./SelectField";
 import TemplateTools, { type SavedTemplate } from "./TemplateTools";
 import {
+  BuilderBlocked,
   BuilderError,
   BuilderFooter,
   BuilderHeading,
@@ -43,9 +51,21 @@ import {
   DraftStatus,
   PICKER_LABEL,
   ReviewScreen,
+  revealField,
 } from "./BuilderShell";
 import "./Builder.css";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+
+/** What earlier versions called these starting points' automations. */
+const FORMER_NAMES: Partial<Record<TemplateKind, string>> = {
+  prompt: "Follow-up",
+  input: "Wait and continue",
+};
+/** The instructions and questions written into a chain's steps. */
+const prompts = (chain: Chain) =>
+  flattenSteps(chain.steps).flatMap((step) =>
+    "prompt" in step ? [step.prompt.trim()] : [],
+  );
 
 const LIMITS = { maxActions: 64, deadlineHours: 168, actionTimeoutSecs: 7200 };
 
@@ -88,10 +108,11 @@ function untouchedDraft(
     value.editedChain === null &&
     value.inputs.trim() === "{}" &&
     value.trigger.kind === "now" &&
-    value.name ===
-      (value.kind === "blank"
-        ? "New automation"
-        : template(value.kind, "", "").name)
+    (value.name === FORMER_NAMES[value.kind] ||
+      value.name ===
+        (value.kind === "blank"
+          ? "New automation"
+          : template(value.kind, "", "").name))
   );
 }
 
@@ -110,7 +131,7 @@ export default function Builder({
   initialSessionId?: string | null;
   initialKind?: TemplateKind;
   initialTemplate?: SavedTemplate;
-  onChooseType?: (edited: boolean) => void;
+  onChooseType: (edited: boolean) => void;
   /** Prefill the review-and-revise template with this input file. */
   initialPath?: string | null;
   onStarted: (run: TaskRun) => void;
@@ -125,7 +146,6 @@ export default function Builder({
     ? `saved:${initialTemplate.id}`
     : initialKind;
   const draftKey = automationDraftKey(startingPoint);
-  const embeddedPicker = !onChooseType;
   const [recovered] = useState(() =>
     readAutomationDraft<
       Draft & { session: string; operation: string; selectedTemplate: string }
@@ -147,9 +167,7 @@ export default function Builder({
   const [attempted, setAttempted] = useState(false);
   const surface = useRef<HTMLElement>(null);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  const [kind, setKind] = useState<TemplateKind>(
-    recovered?.kind ?? initialKind,
-  );
+  const kind = recovered?.kind ?? initialKind;
   const [prompt, setPrompt] = useState(recovered?.prompt ?? "");
   const [profile, setProfile] = useState(recovered?.profile ?? "");
   const [rounds, setRounds] = useState(recovered?.rounds ?? 3);
@@ -175,7 +193,6 @@ export default function Builder({
   const [afterFailure, setAfterFailure] = useState<AfterFailure>(
     recovered?.afterFailure ?? "wait",
   );
-  const [saved, setSaved] = useState<SavedTemplate[]>([]);
   const [inputs, setInputs] = useState(recovered?.inputs ?? "{}");
   const { busy, error, setError, run } = useAction();
   const [importProblem, setImportProblem] = useState("");
@@ -203,11 +220,9 @@ export default function Builder({
     target.current?.focus({ preventScroll: true });
     target.current?.scrollIntoView?.({ block: "nearest" });
   }, [reviewing]);
-  const [selectedTemplate, setSelectedTemplate] = useState<string>(
-    recovered?.selectedTemplate ?? startingPoint,
-  );
-  const drafts = useRef(new Map<string, Draft>());
+  const selectedTemplate = recovered?.selectedTemplate ?? startingPoint;
   const [pathValid, setPathValid] = useState(!initialPath);
+  const [pathTooLong, setPathTooLong] = useState(false);
   const operation = useRef(
     recovered &&
       (!initialSessionId || initialSessionId === recovered.session) &&
@@ -254,11 +269,11 @@ export default function Builder({
     (kind === "blank" ? blank : template(kind, prompt, profile, rounds, path));
   const chain = { ...source, name };
   // Named inputs matter only to a definition whose steps read one, such as an
-  // imported file, or when values were already entered.
-  const inputNames = namedInputs(
-    chain.steps,
-    trigger.kind === "event" ? ["event"] : [],
-  );
+  // imported file, or when values were already entered. Every name the steps
+  // mention can be given a value; only those a step can't run without must be.
+  const givenInputs = trigger.kind === "event" ? ["event"] : [];
+  const inputNames = namedInputs(chain.steps, givenInputs);
+  const neededInputs = requiredInputs(chain.steps, givenInputs);
   const inputText =
     inputs.trim() === "{}" && inputNames.length
       ? JSON.stringify(
@@ -270,7 +285,7 @@ export default function Builder({
   const showInputs = inputText.trim() !== "{}";
   const inputsValid = namedInputsValid(inputText);
   const missing = inputsValid
-    ? inputNames.find((name) => {
+    ? neededInputs.find((name) => {
         const value = (JSON.parse(inputText) as Record<string, unknown>)[name];
         return value == null || value === "";
       })
@@ -282,66 +297,10 @@ export default function Builder({
     setPristine(false);
     setName(next.name);
   };
-  function selectTemplate(key: string, savedChain?: Chain) {
-    operation.current = crypto.randomUUID();
-    if (key === selectedTemplate) return;
-    drafts.current.set(
-      selectedTemplate,
-      structuredClone({
-        kind,
-        prompt,
-        profile,
-        rounds,
-        path,
-        pristine,
-        editedChain,
-        name,
-        inputs,
-        trigger,
-        afterFailure,
-      }),
-    );
-    const nextKind = savedChain ? "blank" : (key as TemplateKind);
-    const draft = drafts.current.get(key) ?? {
-      kind: nextKind,
-      prompt: "",
-      profile,
-      rounds: 3,
-      path: "",
-      pristine: !savedChain,
-      editedChain: savedChain ? structuredClone(savedChain) : null,
-      name:
-        savedChain?.name ??
-        (nextKind === "blank"
-          ? "New automation"
-          : template(nextKind, "", profile).name),
-      inputs: "{}",
-      trigger: { kind: "now" } as Trigger,
-    };
-    setKind(draft.kind);
-    setPrompt(draft.prompt);
-    setProfile(draft.profile);
-    setRounds(draft.rounds);
-    setPath(draft.path);
-    setPristine(draft.pristine);
-    setEditedChain(draft.editedChain);
-    setName(draft.name);
-    setInputs(draft.inputs);
-    setTrigger(draft.trigger);
-    setAfterFailure(draft.afterFailure ?? "wait");
-    setSelectedTemplate(key);
-    setError("");
-    setNotice("Your edits stay with each template while this builder is open.");
-    setEdited(true);
-  }
   useEffect(() => {
     let alive = true;
-    void Promise.all([
-      workflowProfileClient.profiles(),
-      taskClient.sessions(),
-      embeddedPicker ? taskClient.chains() : Promise.resolve([]),
-    ])
-      .then(([p, s, c]) => {
+    void Promise.all([workflowProfileClient.profiles(), taskClient.sessions()])
+      .then(([p, s]) => {
         if (!alive) return;
         setProfiles(p);
         setProfile(
@@ -352,7 +311,6 @@ export default function Builder({
               ""),
         );
         setSessions(s);
-        setSaved(c);
       })
       .catch((e) => {
         if (alive) setError(workbenchErrorMessage(e));
@@ -360,7 +318,7 @@ export default function Builder({
     return () => {
       alive = false;
     };
-  }, [setError, embeddedPicker]);
+  }, [setError]);
   const blocked = !name.trim()
     ? {
         message: "Name the automation.",
@@ -368,7 +326,7 @@ export default function Builder({
       }
     : pristine && kind !== "blank" && !session
       ? {
-          message: "Choose a conversation.",
+          message: "Choose a project conversation.",
           field: "automation-session",
         }
       : pristine && kind === "review" && !profile
@@ -387,37 +345,39 @@ export default function Builder({
                   "Choose an available paper in this conversation’s project.",
                 field: "automation-paper",
               }
-            : !chain.steps.length
+            : // A single review never revises.
+              pristine &&
+                kind === "review" &&
+                !!path &&
+                pathTooLong &&
+                rounds > 1
               ? {
-                  message: "Add at least one step.",
+                  message:
+                    "This paper is longer than the 20,000 words or so that a revision can include. Under Steps, have “Address the review” revise the file in the conversation’s folder, and under “Capture the revised paper” choose that file for Save this.",
                   field: "automation-steps",
                 }
-              : !inputsValid
+              : !chain.steps.length
                 ? {
-                    message:
-                      'Named inputs must be a JSON object, for example {"paper": "draft.pdf"}.',
-                    field: "automation-inputs",
+                    message: "Add at least one step.",
+                    field: "automation-steps",
                   }
-                : missing
+                : !inputsValid
                   ? {
-                      message: `Add a value for “${missing}” under Named inputs.`,
+                      message:
+                        'Named inputs must be a JSON object, for example {"paper": "draft.pdf"}.',
                       field: "automation-inputs",
                     }
-                  : null;
-  /** Reveals a field that may sit inside a closed disclosure, then focuses it. */
-  function reveal(field: HTMLElement | null) {
-    for (let open = field; open; open = open.parentElement)
-      if (open instanceof HTMLDetailsElement) open.open = true;
-    (
-      field?.querySelector<HTMLElement>("input, button, select, textarea") ??
-      field
-    )?.focus();
-  }
+                  : missing
+                    ? {
+                        message: `Add a value for “${missing}” under Named inputs.`,
+                        field: "automation-inputs",
+                      }
+                    : null;
   async function review() {
     setAttempted(true);
     if (blocked) {
       requestAnimationFrame(() =>
-        reveal(document.getElementById(blocked.field)),
+        revealField(document.getElementById(blocked.field)),
       );
       return;
     }
@@ -425,7 +385,7 @@ export default function Builder({
       "input:invalid, select:invalid, textarea:invalid",
     );
     if (invalid) {
-      requestAnimationFrame(() => reveal(invalid));
+      requestAnimationFrame(() => revealField(invalid));
       return;
     }
     // Everything preparation reads; a change needs a new draft.
@@ -448,11 +408,18 @@ export default function Builder({
       const parsed: unknown = JSON.parse(inputs);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         throw new Error("Inputs must be a JSON object");
+      // A name left blank here is one the steps can do without. Sent as "", it
+      // would count as given.
+      const values = Object.fromEntries(
+        Object.entries(parsed as Record<string, Json>).filter(
+          ([name, value]) => value !== "" || !inputNames.includes(name),
+        ),
+      );
       const preparedFor = operation.current;
       const next = await taskClient.prepare(
         validated,
         session || null,
-        parsed as Record<string, Json>,
+        values,
         trigger,
         preparedFor,
         repeats(trigger) ? afterFailure : "wait",
@@ -480,32 +447,40 @@ export default function Builder({
     await run(async () => {
       const validated = await taskClient.validate(JSON.stringify(chain));
       await taskClient.saveChain(validated);
-      if (embeddedPicker) setSaved(await taskClient.chains());
       setNotice(`Saved “${chain.name}” as a template.`);
     });
   }
   const title = selectedTemplate.startsWith("saved:")
     ? TEMPLATE_TITLES.blank
     : TEMPLATE_TITLES[selectedTemplate as TemplateKind];
+  // Shown in the footer from the first attempt on.
+  const problem = attempted ? blocked : null;
+  const describes = (field: string) =>
+    problem?.field === field ? "automation-blocked" : undefined;
   const customSteps = !pristine || kind === "blank";
+  // What the starting point filled in is no loss.
+  const given = prompts(
+    initialTemplate?.chain ??
+      (kind === "blank" ? blank : template(kind, "", profile, rounds, path)),
+  );
+  const written =
+    Boolean(prompt.trim()) ||
+    prompts(chain).some((text) => text && !given.includes(text));
   const place = sessions.find((s) => s.id === session) ?? null;
   if (reviewing && prepared)
     return (
       <ReviewScreen
-        type={prepared.run.name || title}
+        type={title}
+        name={prepared.run.name}
         headingRef={reviewHeading}
         error={starting.error}
         busy={starting.busy}
-        note="Starting may begin model calls. Results stay in the project."
+        background={background}
+        onBackgroundSetup={onBackgroundSetup}
         onEdit={() => setReviewing(false)}
         onStart={() => void start()}
       >
-        <ScopePreview
-          run={prepared.run}
-          heading={false}
-          background={background}
-          onBackgroundSetup={onBackgroundSetup}
-        />
+        <ScopePreview run={prepared.run} />
       </ReviewScreen>
     );
   return (
@@ -525,30 +500,10 @@ export default function Builder({
         edited={edited}
         onChangeType={onChooseType}
       />
-      {embeddedPicker && (
-        <details className="task-disclosure">
-          <summary>Change type</summary>{" "}
-          <div
-            className="task-template-picker"
-            aria-label="Automation template"
-          >
-            {(["review", "prompt", "input", "blank"] as const).map((id) => (
-              <button
-                key={id}
-                type="button"
-                className="ui-button ui-button--sm"
-                aria-pressed={selectedTemplate === id}
-                onClick={() => selectTemplate(id)}
-              >
-                {TEMPLATE_TITLES[id]}
-              </button>
-            ))}
-          </div>
-        </details>
-      )}
       <DraftStatus
         shown={edited}
         recovered={Boolean(recovered)}
+        written={written}
         error={draftError}
         disabled={busy}
         onDiscard={() => {
@@ -562,12 +517,8 @@ export default function Builder({
           <SelectField
             id="automation-session"
             label={PICKER_LABEL}
-            placeholder="Select a conversation"
-            describedBy={
-              attempted && blocked?.field === "automation-session"
-                ? "automation-blocked"
-                : undefined
-            }
+            placeholder="Choose a project conversation"
+            describedBy={describes("automation-session")}
             value={session}
             onChange={(id) => {
               setEdited(true);
@@ -582,7 +533,7 @@ export default function Builder({
             }))}
           />
           {!sessions.length && (
-            <p className="task-muted">
+            <p className="ui-muted">
               Create a conversation to give this automation a project and model
               connection.{" "}
               <Button
@@ -597,52 +548,42 @@ export default function Builder({
           )}
         </BuilderSection>
         <BuilderSection title="What">
-          <label className="task-field">
-            Automation name
-            <input
-              id="automation-name"
-              className="ui-input"
-              aria-invalid={attempted && !name.trim()}
-              aria-describedby={
-                attempted && !name.trim() ? "automation-blocked" : undefined
-              }
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
+          <TextField
+            id="automation-name"
+            label="Automation name"
+            aria-invalid={attempted && !name.trim()}
+            aria-describedby={describes("automation-name")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
           {!customSteps && (
             <>
-              <label className="task-field">
-                {kind === "review"
-                  ? "Idea or instructions"
-                  : "What should happen next?"}
-                <textarea
-                  id="automation-prompt"
-                  className="ui-input"
-                  aria-invalid={
-                    attempted && blocked?.field === "automation-prompt"
-                  }
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  rows={4}
-                  placeholder={
-                    kind === "review"
-                      ? "Develop a paper about…"
-                      : "Review the new results and explain what changed…"
-                  }
-                />
-              </label>
+              <TextField
+                multiline
+                id="automation-prompt"
+                label={
+                  kind === "review"
+                    ? "Idea or instructions"
+                    : "What should happen next?"
+                }
+                aria-invalid={problem?.field === "automation-prompt"}
+                aria-describedby={describes("automation-prompt")}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                rows={4}
+                placeholder={
+                  kind === "review"
+                    ? "Develop a paper about…"
+                    : "Review the new results and explain what changed…"
+                }
+              />
               {kind === "review" && (
                 <>
                   <div className="automation-step-row">
                     <SelectField
                       id="automation-profile"
                       label="Workflow"
-                      describedBy={
-                        attempted && blocked?.field === "automation-profile"
-                          ? "automation-blocked"
-                          : undefined
-                      }
+                      describedBy={describes("automation-profile")}
                       value={profile}
                       onChange={(id) => {
                         setEdited(true);
@@ -654,22 +595,18 @@ export default function Builder({
                         label: p.name,
                       }))}
                     />
-                    <label className="task-field">
-                      Maximum reviews
-                      <NumberField
-                        min={1}
-                        max={32}
-                        value={rounds}
-                        onChange={setRounds}
-                      />
-                    </label>
+                    <CountField
+                      label="Maximum reviews"
+                      min={1}
+                      max={32}
+                      value={rounds}
+                      onChange={setRounds}
+                    />
                   </div>
-                  <details
+                  <Fold
                     id="automation-paper"
-                    className="task-disclosure"
-                    tabIndex={-1}
+                    title="Start from an existing paper"
                   >
-                    <summary>Start from an existing paper</summary>
                     <PaperInput
                       sessionId={session}
                       value={path}
@@ -678,38 +615,37 @@ export default function Builder({
                         setPath(next);
                       }}
                       onValidChange={setPathValid}
+                      onTooLongChange={setPathTooLong}
                     />
-                    <p className="task-muted">
-                      {isLatex(path)
-                        ? "The assistant edits the paper's files where the conversation works. You accept its changes in Assistant edits."
-                        : "Revisions are saved as Markdown, except that a LaTeX paper stays in LaTeX."}
-                    </p>
-                  </details>
+                    {path && (
+                      <p className="ui-muted">
+                        {isLatex(path)
+                          ? "The assistant edits the paper’s files where the conversation works. You accept its changes in Assistant edits."
+                          : "Revisions are saved as Markdown."}
+                      </p>
+                    )}
+                  </Fold>
                 </>
               )}
             </>
           )}
-          <details
+          <Fold
             id="automation-steps"
-            className="task-disclosure"
+            title={`Steps (${chain.steps.length})`}
             open={customSteps}
           >
-            <summary>
-              Steps ({chain.steps.length})
-              {!customSteps && (
-                <span className="task-muted">
-                  {" "}
-                  · Built from the fields above. Editing a step replaces them.
-                </span>
-              )}
-            </summary>
+            {!customSteps && (
+              <p className="ui-muted">
+                Built from the fields above. Editing a step replaces them.
+              </p>
+            )}
             <OutlineEditor
               chain={chain}
               onChange={setChain}
               profiles={profiles}
               place={place}
             />
-          </details>
+          </Fold>
         </BuilderSection>
         <BuilderSection title="When">
           <Timing
@@ -737,25 +673,9 @@ export default function Builder({
             onChange={(limits) => setChain({ ...chain, limits })}
           />
         </BuilderSection>
-        <details className="automation-advanced task-advanced">
-          <summary>
-            {showInputs
-              ? "Advanced: templates, definition, and named inputs"
-              : "Advanced: templates and definition"}
-          </summary>
+        <Fold title="Template and definition">
           <TemplateTools
             chain={chain}
-            saved={saved}
-            chosen={
-              selectedTemplate.startsWith("saved:")
-                ? selectedTemplate.slice(6)
-                : ""
-            }
-            onChoose={
-              embeddedPicker
-                ? (item) => selectTemplate(`saved:${item.id}`, item.chain)
-                : undefined
-            }
             saveDisabled={busy || !name.trim() || !chain.steps.length}
             onSave={() => void saveAsTemplate()}
             onImport={setChain}
@@ -764,50 +684,41 @@ export default function Builder({
             onError={setError}
           />
           {showInputs && (
-            <label className="task-field">
-              Named inputs
-              <textarea
-                id="automation-inputs"
-                className="ui-input task-code"
-                spellCheck={false}
-                rows={3}
-                aria-invalid={attempted && (!inputsValid || !!missing)}
-                aria-describedby={
-                  blocked?.field === "automation-inputs"
-                    ? "automation-blocked"
-                    : undefined
-                }
-                value={inputText}
-                onChange={(e) => setInputs(e.target.value)}
-              />
-            </label>
+            <TextField
+              multiline
+              id="automation-inputs"
+              label="Named inputs"
+              inputClassName="font-mono"
+              spellCheck={false}
+              rows={3}
+              aria-invalid={attempted && (!inputsValid || !!missing)}
+              aria-describedby={describes("automation-inputs")}
+              value={inputText}
+              onChange={(e) => setInputs(e.target.value)}
+            />
           )}
-        </details>
+        </Fold>
       </fieldset>
       <BuilderFooter
         busy={busy}
-        describedBy={blocked ? "automation-blocked" : undefined}
+        describedBy={problem ? "automation-blocked" : undefined}
         onReview={() => void review()}
       >
-        {blocked && (
-          <p
-            id="automation-blocked"
-            role={attempted ? "alert" : "status"}
-            className="task-muted"
-          >
-            {blocked.message}
-          </p>
+        {problem && (
+          <BuilderBlocked id="automation-blocked">
+            {problem.message}
+          </BuilderBlocked>
         )}
         {importProblem && (
           <Notice tone="error" role="alert">
             {importProblem}
           </Notice>
         )}
-        <BuilderError title="Couldn't prepare the automation." error={error} />
+        <BuilderError title="Couldn’t prepare the automation." error={error} />
         {notice && (
-          <p className="task-muted" role="status">
+          <Notice variant="inline" role="status">
             {notice}
-          </p>
+          </Notice>
         )}
       </BuilderFooter>
     </section>

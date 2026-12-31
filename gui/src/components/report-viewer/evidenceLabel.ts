@@ -77,18 +77,6 @@ export function evidenceCitation(
   return `${location}${description}${item.quote ? ` (“${item.quote}”)` : ""}`;
 }
 
-/** Internal identifiers of a citation, for a tooltip; never copied or exported. */
-export function evidenceIdentifiers(item: IssueEvidence): string {
-  return [
-    item.nodeId ? `Passage ${item.nodeId}` : "",
-    item.assetId ? `Image ${item.assetId}` : "",
-    item.artifactPath ? `Saved file ${item.artifactPath}` : "",
-    item.sourceHash ? `Source checksum ${item.sourceHash.slice(0, 12)}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 /** Whether an evidence link opens something: a page the run saved, or a file. */
 export function opensEvidence(
   evidence: IssueEvidence,

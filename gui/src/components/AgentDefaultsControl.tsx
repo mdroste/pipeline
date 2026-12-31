@@ -1,9 +1,13 @@
 import ModelPicker from "./ModelPicker";
 import type { ReactNode } from "react";
-import Button from "../ui/Button";
-import Select from "../ui/Select";
+import Tag from "../ui/Tag";
+import ThinkingSelect from "./ThinkingSelect";
 import Tooltip from "../ui/Tooltip";
-import { providerAvailability } from "../lib/connections";
+import { providerAvailability, reviewConnectionId } from "../lib/connections";
+import {
+  connectionPresentation,
+  missingConnectionState,
+} from "../lib/connectionStatus";
 import { unsetEffortOption, withoutDefaultModel } from "../lib/modelChoice";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { ModelCatalog, ModelSelection } from "../lib/reviewModelTypes";
@@ -42,16 +46,6 @@ interface Props {
   }) => void;
 }
 
-// Provider chips are small toggle Buttons: the chosen one takes the
-// selection fill and indicator border, as in ui/foundations.css.
-const chipClass =
-  "rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-const chipOn = "border-selection-indicator bg-selection-soft text-ink";
-const chipMissing =
-  "border-dashed border-line-strong bg-transparent text-ink-muted hover:border-ink-muted";
-const chipOff =
-  "border-line-strong bg-surface text-ink-muted hover:border-ink-muted";
-
 export default function AgentDefaultsControl({
   agents,
   modelOverrides = {},
@@ -71,6 +65,14 @@ export default function AgentDefaultsControl({
   const inheriting = inherit?.active ?? false;
   const notConnected = (provider: string) =>
     providerAvailability(provider, settings, dependencies) === "missing";
+  const needs = (provider: string) =>
+    connectionPresentation(
+      missingConnectionState(
+        reviewConnectionId(settings, provider),
+        settings,
+        dependencies,
+      ),
+    ).label;
   const updateAgents = (provider: Provider) => {
     const active = agents.includes(provider);
     let next: string[];
@@ -118,7 +120,7 @@ export default function AgentDefaultsControl({
           className={
             stacked
               ? "text-ui-label font-medium text-ink"
-              : "text-xs font-medium text-ink"
+              : "text-ui-meta font-medium text-ink"
           }
         >
           {label}
@@ -141,37 +143,30 @@ export default function AgentDefaultsControl({
         className="flex flex-wrap gap-1.5"
       >
         {inherit && (
-          <Button
-            size="sm"
-            aria-pressed={inheriting}
+          <Tag
+            pressed={inheriting}
             disabled={disabled}
             onClick={inherit.onSelect}
-            className={`${chipClass} ${inheriting ? chipOn : chipOff}`}
           >
             {inherit.label}
-          </Button>
+          </Tag>
         )}
         {providers.map((provider) => {
           const active = !inheriting && agents.includes(provider);
           const missing = notConnected(provider);
           const chip = (
-            <Button
+            <Tag
               key={provider}
-              size="sm"
-              aria-pressed={active}
+              pressed={active}
               disabled={disabled}
               onClick={() => updateAgents(provider)}
-              className={
-                stacked
-                  ? `min-h-8 transition-colors disabled:opacity-50 ${active ? chipOn : missing ? "border-dashed border-line-strong text-ink-muted hover:border-ink-muted" : "border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink"}`
-                  : `${chipClass} ${active ? chipOn : missing ? chipMissing : chipOff}`
-              }
+              className={missing && !active ? "border-dashed" : ""}
             >
               {PROVIDER_LABELS[provider]}
-            </Button>
+            </Tag>
           );
           return missing ? (
-            <Tooltip key={provider} label="Not connected">
+            <Tooltip key={provider} label={needs(provider)}>
               {chip}
             </Tooltip>
           ) : (
@@ -210,7 +205,7 @@ export default function AgentDefaultsControl({
               className={
                 stacked
                   ? "grid grid-cols-1 gap-2"
-                  : "flex flex-wrap items-center gap-2 rounded-md border border-line px-2.5 py-2"
+                  : "flex flex-wrap items-center gap-2 rounded-ui-sm border border-line px-2.5 py-2"
               }
             >
               {(!stacked || multi) && (
@@ -258,38 +253,32 @@ export default function AgentDefaultsControl({
                     }
                   >
                     {stacked && <span>Thinking</span>}
-                    <Select
+                    <ThinkingSelect
                       size={stacked ? "md" : "sm"}
                       label={`${label} ${PROVIDER_LABELS[provider]} thinking`}
                       value={
                         effortOverrides[key] ?? effortOverrides[provider] ?? ""
                       }
+                      levels={efforts}
+                      loaded={!!catalog}
+                      unset={{
+                        label: unsetEffortOption(
+                          settings,
+                          provider,
+                          catalog,
+                          selection,
+                        ),
+                      }}
                       disabled={disabled}
                       className={stacked ? "w-full min-w-0" : "min-w-0"}
-                      options={[
-                        {
-                          value: "",
-                          label: unsetEffortOption(
-                            settings,
-                            provider,
-                            catalog,
-                            selection,
-                          ),
-                        },
-                        ...efforts.map((effort) => ({
-                          value: effort,
-                          label:
-                            effort.charAt(0).toUpperCase() + effort.slice(1),
-                        })),
-                      ]}
                       onChange={(next) => updateEffort(provider, key, next)}
                     />
                   </label>
                 )}
               </div>
               {notConnected(provider) && (
-                <p className="col-span-full text-xs text-warning">
-                  Not connected. Connect it in Settings → Models.
+                <p className="col-span-full text-ui-meta text-warning">
+                  {needs(provider)}. See Settings → Models.
                 </p>
               )}
             </div>

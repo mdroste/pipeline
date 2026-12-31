@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "../../lib/settingsTypes";
-import { Field, inputClass } from "./controls";
 import { useSettingsOperation } from "./SaveState";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
 
 /**
  * A saved key belongs to one server, and the host erases it when the address
@@ -35,10 +36,10 @@ export default function LocalServerUrl({
     setConfirming(false);
   };
   return (
-    <Field label="Server URL">
-      <input
+    <div>
+      <TextField
+        label="Server URL"
         aria-label="Local Server URL"
-        type="text"
         value={draft}
         onChange={(event) => {
           setDraft(event.target.value);
@@ -51,33 +52,42 @@ export default function LocalServerUrl({
           else if (event.key === "Escape") revert();
         }}
         placeholder="http://localhost:11434/v1"
-        className={`${inputClass} font-mono`}
+        inputClassName="font-mono"
         autoComplete="off"
         spellCheck={false}
       />
       {confirming && (
-        <div role="alert" className="mt-2 text-sm">
+        <Notice
+          tone="warning"
+          role="alert"
+          className="mt-2"
+          action={
+            <>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    local_base_url: draft,
+                    local_api_key: "",
+                  })
+                }
+              >
+                Change server and remove key
+              </Button>
+              <Button size="sm" onClick={revert}>
+                Keep current server
+              </Button>
+            </>
+          }
+        >
           <p>
             The saved API key belongs to the current server, so changing the
             address removes it. You can then add a key for the new server.
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              onClick={() =>
-                setSettings({
-                  ...settings,
-                  local_base_url: draft,
-                  local_api_key: "",
-                })
-              }
-            >
-              Change server and remove key
-            </Button>
-            <Button onClick={revert}>Keep current server</Button>
-          </div>
-        </div>
+        </Notice>
       )}
-    </Field>
+    </div>
   );
 }

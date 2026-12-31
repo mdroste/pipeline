@@ -39,7 +39,7 @@ export type ConversationViewOptions = Partial<
       liveModel: string;
       modelName: (id: string) => string;
       dropState: View["composer"]["dropState"];
-      composerMenu: ReactNode;
+      composerMenu: View["composer"]["menu"];
       inspectorOpen: boolean;
       /** Earlier messages are saved but not read yet. */
       hasEarlier: boolean;
@@ -114,8 +114,7 @@ export function conversationView(options: ConversationViewOptions = {}) {
         content: null,
       }}
       start={{
-        sources: options.sources,
-        access: options.access,
+        sourceRoles: options.sourceRoles,
         onNewConversation: options.onNewConversation,
       }}
       notices={{

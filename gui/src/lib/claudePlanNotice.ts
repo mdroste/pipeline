@@ -23,6 +23,15 @@ export const CLAUDE_PLAN_STATEMENT =
 export const CLAUDE_PLAN_EFFECT =
   "Pipeline won’t use a Claude plan without this.";
 
+/** How a refused message or step starts; matches `PLAN_NOTICE_ERROR` in
+ * agent_runtime/claude.rs. */
+const CLAUDE_PLAN_REFUSAL =
+  "Confirm the Claude plan notice before Pipeline uses your Claude plan.";
+
+/** Whether an error is the native guard waiting for the notice. */
+export const claudePlanRefused = (error: string | null): boolean =>
+  !!error?.includes(CLAUDE_PLAN_REFUSAL);
+
 export function claudePlanConfirmed(
   settings: Pick<Settings, "claude_plan_notice"> | null | undefined,
 ): boolean {
@@ -44,13 +53,13 @@ export async function saveClaudePlanAnswer(confirmed: boolean): Promise<void> {
   appEvents.emit("claude-plan-notice-changed", answer);
 }
 
-/** Whether the readiness check found a signed-in Claude plan that waits. */
+/**
+ * Whether the readiness check found a signed-in Claude plan that waits. It can
+ * wait while reviews are ready on an API key or Console billing, since a
+ * conversation may still use the plan.
+ */
 export function claudePlanAwaitsNotice(
   report: DepsReport | null | undefined,
 ): boolean {
-  const claude = report?.deps.find((dep) => dep.name === "Claude CLI");
-  return (
-    claude?.plan_notice_needed === true &&
-    claude.cli_auth_status === "signed_in"
-  );
+  return !!report?.deps.some((dep) => dep.plan_waits_for_notice);
 }

@@ -11,7 +11,7 @@ import {
 } from "./discoveryClient";
 import type { TaskRun } from "./taskTypes";
 import { withPlainReasons } from "./workbenchError";
-import { workStatus } from "./workStatus";
+import { GROUP_LABELS, workStatus } from "./workStatus";
 
 export type AutomationKind = "task" | "research" | "discovery";
 export type AutomationRef = { kind: AutomationKind; id: string };
@@ -38,7 +38,7 @@ export type AutomationDetail =
 export type AutomationType = AutomationTemplate | "research" | "discovery";
 export const AUTOMATION_TYPES: { id: AutomationType; label: string }[] = [
   { id: "review", label: "Review and revise" },
-  { id: "followUp", label: "Follow-up" },
+  { id: "followUp", label: "Follow up" },
   { id: "input", label: "Wait for input" },
   { id: "custom", label: "Custom steps" },
   { id: "research", label: "Investigation" },
@@ -72,7 +72,7 @@ export const AUTOMATION_STATUS_GROUPS: Record<
   active: [
     {
       id: "needs-you",
-      label: "Needs you",
+      label: GROUP_LABELS.attention,
       states: [
         "attention",
         "awaitingInput",
@@ -85,15 +85,15 @@ export const AUTOMATION_STATUS_GROUPS: Record<
     },
     {
       id: "running",
-      label: "Running",
+      label: GROUP_LABELS.running,
       states: ["running", "starting", "stopping", "cancelling"],
     },
     {
       id: "waiting",
-      label: "Waiting or paused",
+      label: GROUP_LABELS.waiting,
       states: ["queued", "waiting", "retrying", "paused", "scheduled"],
     },
-    { id: "ready", label: "Ready to start", states: ["draft", "ready"] },
+    { id: "ready", label: GROUP_LABELS.ready, states: ["draft", "ready"] },
   ],
   history: [
     {

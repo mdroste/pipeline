@@ -1,5 +1,5 @@
 //! Selected-object loading and dependency closure under Workspace scope.
-use super::super::archive::portable_component;
+use super::super::archive::{place_name, portable_component};
 use super::types::{
     ExchangeSelection, ExternalReference, CAPTURED_OUTPUT_LIMIT, MAX_BLOB_BYTES, MAX_OBJECTS,
     RECORD_KINDS,
@@ -164,6 +164,26 @@ fn truncate(text: Option<String>, note: &mut BTreeSet<String>, label: &str) -> O
     })
 }
 
+/// Takes where files are on this computer out of a paper version's manifest. A
+/// single file is recorded by its full path, and a version saved from a run's
+/// output also names that output. Paths inside a captured folder are relative
+/// and stay: links between its files are read by them.
+pub(super) fn drop_places(manifest: &mut Value) {
+    let Some(manifest) = manifest.as_object_mut() else {
+        return;
+    };
+    manifest.remove("outputSource");
+    for list in ["files", "unresolved"] {
+        let entries = manifest.get_mut(list).and_then(Value::as_array_mut);
+        for entry in entries.into_iter().flatten() {
+            let name = entry["path"].as_str().and_then(place_name);
+            if let Some(name) = name.map(str::to_owned) {
+                entry["path"] = Value::String(name);
+            }
+        }
+    }
+}
+
 /// One object as a package holds it. `pack_text` names each paper revision's
 /// and source version's extracted text by its hash (`blobs/<hash>.txt`), which
 /// reads every text file. A content comparison ignores text references (see
@@ -223,9 +243,12 @@ pub(super) fn load_object(
                 v["entrypoint"] = Value::String(
                     Path::new(&r.entrypoint)
                         .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
+                        .map(|n| n.to_string_lossy())
+                        // A path from another system is one long name here.
+                        .map(|n| place_name(&n).unwrap_or(&n).to_owned())
                         .unwrap_or_default(),
                 );
+                drop_places(&mut v["dependencyManifest"]);
                 encoded.push(v);
             }
             let title = paper.title.clone();

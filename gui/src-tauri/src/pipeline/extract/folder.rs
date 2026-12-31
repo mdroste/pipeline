@@ -1,5 +1,6 @@
 //! Reads a folder as the input of a review: a list of its files and the text of
 //! those that fit.
+use super::folder_snapshot::{folder_omissions, keep_order, read_listing};
 use super::{
     open_regular_file, ExtractionResult, MAX_INVENTORY_DIRS, MAX_INVENTORY_ENTRIES,
     MAX_INVENTORY_HASH_BYTES_PER_FILE,
@@ -77,7 +78,13 @@ fn folder_inventory(root: &str, root_display: &str) -> Result<ExtractionResult, 
             Ok(e) => e,
             Err(_) => continue, // unreadable subdir: skip, don't fail the run
         };
-        for entry in entries.flatten() {
+        // In name order, because the disk's own order can differ between runs.
+        // One past what is left, so a scan that reaches the limit knows it did.
+        let room = MAX_INVENTORY_ENTRIES.saturating_sub(examined_entries) + 1;
+        let mut entries =
+            read_listing(entries.flatten(), room, &crate::cancellation::is_cancelled)?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for entry in entries {
             examined_entries += 1;
             if examined_entries > MAX_INVENTORY_ENTRIES {
                 truncated = true;
@@ -109,10 +116,6 @@ fn folder_inventory(root: &str, root_display: &str) -> Result<ExtractionResult, 
                 if !meta.file_type().is_file() {
                     continue;
                 }
-                if files.len() >= MAX_INVENTORY_FILES {
-                    truncated = true;
-                    continue;
-                }
                 let rel = path
                     .strip_prefix(&canonical_root)
                     .unwrap_or(&path)
@@ -124,8 +127,14 @@ fn folder_inventory(root: &str, root_display: &str) -> Result<ExtractionResult, 
             }
         }
     }
+    // A longer list keeps what a Review's copy of the folder would.
+    if files.len() > MAX_INVENTORY_FILES {
+        truncated = true;
+        files.sort_by_cached_key(|(rel, size, _)| (keep_order(rel), *size, rel.clone()));
+        files.truncate(MAX_INVENTORY_FILES);
+    }
     files.sort();
-    let omissions = super::folder_snapshot::folder_omissions(&canonical_root);
+    let omissions = folder_omissions(&canonical_root);
 
     let mut text = format!(
         "# Input folder inventory\n\nRoot: {root_display}\n\n{} files. File contents are NOT included here — use the Read tool with paths under the root to open any file you need.\n\n| File | Bytes |\n|---|---|\n",
@@ -324,6 +333,23 @@ mod ingest_tests {
         assert!(!result.text.contains("junk.js"));
         assert!(!result.text.contains(".git/config"));
         assert_eq!(result.paper_hash.len(), 16);
+    }
+
+    #[test]
+    fn a_long_inventory_lists_the_code_and_the_same_files_every_time() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..(MAX_INVENTORY_FILES + 5) {
+            fs::write(dir.path().join(format!("{index:05}.csv")), "1").unwrap();
+        }
+        fs::write(dir.path().join("zz_main.do"), "do clean").unwrap();
+
+        let result = ingest_folder(dir.path().to_str().unwrap()).unwrap();
+
+        assert!(result.text.contains("2000 files."));
+        assert!(result.text.contains("| zz_main.do |"));
+        assert!(result.text.contains("| 01998.csv |"));
+        assert!(!result.text.contains("| 01999.csv |"));
+        assert!(result.text.contains("Inventory truncated"));
     }
 
     #[test]

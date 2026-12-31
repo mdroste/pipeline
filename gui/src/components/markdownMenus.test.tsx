@@ -67,7 +67,7 @@ it("copies the address of an email link, not the mailto scheme", async () => {
   );
 });
 
-it("lets an unresolved link's target be copied", async () => {
+it("lets an unresolved link’s target be copied", async () => {
   render(<SafeMarkdownLink href="../missing/data.csv">data</SafeMarkdownLink>);
   fireEvent.contextMenu(screen.getByText("data"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Copy link target" }));
@@ -92,7 +92,7 @@ it("copies a code block, or the block as fenced Markdown", async () => {
   expect(fencedCode("a\n```\nb", "plaintext")).toBe("````\na\n```\nb\n````");
 });
 
-it("copies a message's table for a spreadsheet and its math as LaTeX", async () => {
+it("copies a message’s table for a spreadsheet and its math as LaTeX", async () => {
   render(
     <TranscriptMessage
       id="m1"

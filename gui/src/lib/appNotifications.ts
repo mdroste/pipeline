@@ -52,7 +52,7 @@ export function workspaceNotice(event: WorkbenchEvent): AppNotice | null {
       id: `request:${id}:${event.requestId}`,
       uniqueEvent: event.requestId != null,
       kind: "attention",
-      title: "Conversation needs attention",
+      title: "Conversation needs you",
       body: "Open Projects to review a chat request.",
     };
   if (event.status === "completed")
@@ -162,7 +162,7 @@ export function automationNotice(
         ? "Automation complete"
         : kind === "failure"
           ? "Automation failed"
-          : "Automation needs attention",
+          : "Automation needs you",
     body: name
       ? `${name}: ${
           kind === "completion"

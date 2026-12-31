@@ -1,150 +1,119 @@
+/** Investigation setup's limits, and its tools and review. The fields stay
+ * owned by the builder, so opening and closing a fold never resets a draft. */
+import { useState } from "react";
 import { displayPath } from "../../lib/displayPath";
-import Checkbox from "../../ui/Checkbox";
-import SelectField from "../tasks/SelectField";
-import { AllowanceField, ReviewEstimate } from "../tasks/Budget";
-/** Form fields stay owned by the builder; changing sections never resets a draft. */
-import type {
-  MissionChoices,
-  MissionDefinition,
-  MissionMethod,
+import {
+  newMission,
+  type MissionBudget,
+  type MissionChoices,
+  type MissionDefinition,
+  type MissionMethod,
 } from "../../lib/missionClient";
+import Checkbox from "../../ui/Checkbox";
+import Fold from "../../ui/Fold";
+import Notice from "../../ui/Notice";
+import { AllowanceField, ReviewEstimate } from "../tasks/Budget";
+import CountField from "../tasks/CountField";
+import SelectField from "../tasks/SelectField";
+import {
+  ACTION_MINUTES,
+  DEADLINE_HOURS,
+  MAXIMUM_ACTIONS,
+  RUNNING_HOURS,
+} from "../tasks/limits";
 
 type FieldsProps = {
   definition: MissionDefinition;
   onChange: (update: Partial<MissionDefinition>) => void;
 };
 
-export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
-  const actionsPerRound = d.policy.reviewProfileId ? 4 : 3;
-  const fullRounds = Math.min(
-    d.budget.maxRounds,
-    Math.floor(d.budget.maxActions / actionsPerRound),
-  );
+const FOLDED_LIMITS = [
+  "maxActions",
+  "activeSeconds",
+  "actionTimeoutSeconds",
+  "deadlineHours",
+  "maxStagnantRounds",
+] as const satisfies (keyof MissionBudget)[];
+
+/** The ranges are those of validate() in orchestration/missions/validate.rs. */
+export function BudgetFields({ definition: d, onChange }: FieldsProps) {
+  const { budget } = d;
+  const limit = (update: Partial<MissionBudget>) =>
+    onChange({ budget: { ...budget, ...update } });
+  // Where it starts, so putting a limit back doesn't close it on the way.
+  const [changed] = useState(() => {
+    const usual = newMission(d.mode).budget;
+    return FOLDED_LIMITS.some((key) => budget[key] !== usual[key]);
+  });
+  // One round plans, investigates and challenges, with a review between.
+  const roundActions = d.policy.reviewProfileId ? 4 : 3;
   return (
-    <section className="mission-builder-card">
-      <h3>Research limits</h3>
-      <p>
-        One investigated and challenged result needs {actionsPerRound} actions:
-        plan, investigate, {d.policy.reviewProfileId ? "Review, " : ""}and
-        challenge.{" "}
-        {fullRounds < 1
-          ? "This action limit cannot reach that milestone."
-          : `Up to ${fullRounds} full ${fullRounds === 1 ? "round fits" : "rounds fit"} before retries or extra planning turns.`}
-      </p>
-      <ReviewEstimate profile={d.policy.reviewProfileId} />
-      <div className="mission-budget-grid">
-        <AllowanceField
-          cents={d.budget.maxApiCostCents}
-          onChange={(maxApiCostCents) =>
-            patch({ budget: { ...d.budget, maxApiCostCents } })
-          }
+    <>
+      <div className="automation-step-row">
+        <CountField
+          label="Investigation rounds"
+          min={1}
+          max={32}
+          value={budget.maxRounds}
+          onChange={(maxRounds) => limit({ maxRounds })}
         />
-        <label className="task-field">
-          Investigation rounds
-          <input
-            className="ui-input"
-            type="number"
-            min={1}
-            max={32}
-            value={d.budget.maxRounds}
-            onChange={(e) =>
-              patch({
-                budget: { ...d.budget, maxRounds: Number(e.target.value) },
-              })
-            }
-          />
-        </label>
-        <label className="task-field">
-          Maximum actions
-          <input
-            className="ui-input"
-            type="number"
+        <AllowanceField
+          cents={budget.maxApiCostCents}
+          onChange={(maxApiCostCents) => limit({ maxApiCostCents })}
+        />
+      </div>
+      <ReviewEstimate profile={d.policy.reviewProfileId} />
+      {budget.maxActions < roundActions && (
+        <Notice tone="warning" variant="inline" role="status">
+          Raise {MAXIMUM_ACTIONS} to at least {roundActions} for one round.
+        </Notice>
+      )}
+      <Fold title="More limits" open={changed}>
+        <div className="automation-step-row mission-more-limits">
+          <CountField
+            label={MAXIMUM_ACTIONS}
             min={3}
             max={256}
-            value={d.budget.maxActions}
-            onChange={(e) =>
-              patch({
-                budget: { ...d.budget, maxActions: Number(e.target.value) },
-              })
-            }
+            value={budget.maxActions}
+            onChange={(maxActions) => limit({ maxActions })}
           />
-        </label>
-        <label className="task-field">
-          Active hours
-          <input
-            className="ui-input"
-            type="number"
+          <CountField
+            label={RUNNING_HOURS}
             min={0.1}
             max={168}
             step={0.1}
-            value={d.budget.activeSeconds / 3600}
-            onChange={(e) =>
-              patch({
-                budget: {
-                  ...d.budget,
-                  activeSeconds: Math.round(Number(e.target.value) * 3600),
-                },
-              })
+            value={budget.activeSeconds / 3600}
+            onChange={(hours) =>
+              limit({ activeSeconds: Math.round(hours * 3600) })
             }
           />
-        </label>
-        <label className="task-field">
-          Minutes per action
-          <input
-            className="ui-input"
-            type="number"
+          <CountField
+            label={ACTION_MINUTES}
             min={0.5}
             max={120}
             step={0.5}
-            value={d.budget.actionTimeoutSeconds / 60}
-            onChange={(e) =>
-              patch({
-                budget: {
-                  ...d.budget,
-                  actionTimeoutSeconds: Math.round(Number(e.target.value) * 60),
-                },
-              })
+            value={budget.actionTimeoutSeconds / 60}
+            onChange={(minutes) =>
+              limit({ actionTimeoutSeconds: Math.round(minutes * 60) })
             }
           />
-        </label>
-        <label className="task-field">
-          Deadline in hours
-          <input
-            className="ui-input"
-            type="number"
+          <CountField
+            label={DEADLINE_HOURS}
             min={1}
             max={720}
-            value={d.budget.deadlineHours}
-            onChange={(e) =>
-              patch({
-                budget: {
-                  ...d.budget,
-                  deadlineHours: Number(e.target.value),
-                },
-              })
-            }
+            value={budget.deadlineHours}
+            onChange={(deadlineHours) => limit({ deadlineHours })}
           />
-        </label>
-        <label className="task-field">
-          Stop after this many rounds without progress
-          <input
-            className="ui-input"
-            type="number"
+          <CountField
+            label="Stop after this many rounds without progress"
             min={1}
             max={8}
-            value={d.budget.maxStagnantRounds}
-            onChange={(e) =>
-              patch({
-                budget: {
-                  ...d.budget,
-                  maxStagnantRounds: Number(e.target.value),
-                },
-              })
-            }
+            value={budget.maxStagnantRounds}
+            onChange={(maxStagnantRounds) => limit({ maxStagnantRounds })}
           />
-        </label>
-      </div>
-    </section>
+        </div>
+      </Fold>
+    </>
   );
 }
 
@@ -153,138 +122,117 @@ const toggle = (values: string[], id: string) =>
 
 export function ToolFields({
   definition: d,
-  onChange: patch,
+  onChange,
+  chosen,
   choices,
   methods,
   profiles,
 }: FieldsProps & {
+  /** Whether a conversation is chosen. Its tools can still be loading. */
+  chosen: boolean;
   choices: MissionChoices | null;
   methods: MissionMethod[];
   profiles: { id: string; name: string }[];
 }) {
   const policy = (update: Partial<MissionDefinition["policy"]>) =>
-    patch({ policy: { ...d.policy, ...update } });
-  const computes =
-    d.policy.checkProfileIds.length > 0 || d.policy.experimentIds.length > 0;
+    onChange({ policy: { ...d.policy, ...update } });
+  const { checkProfileIds, experimentIds } = d.policy;
+  const computes = checkProfileIds.length > 0 || experimentIds.length > 0;
+  const computeOff = !choices?.canHostCompute || d.policy.allowEdits;
   return (
-    <div className="mission-builder-columns">
-      <section className="mission-builder-card mission-builder-stack">
-        <h3>Project access and review</h3>
-        {choices ? (
-          <>
-            <p className="task-muted mission-builder-path">
-              Project folder: {displayPath(choices.root)}
-            </p>
-            <Checkbox
-              disabled={!choices.canEdit || computes}
-              checked={d.policy.allowEdits}
-              onChange={(checked) => policy({ allowEdits: checked })}
-              label="Allow edits in a review copy"
-            />
-            {!choices.canEdit && (
-              <p className="task-muted">
-                To allow edits, choose a conversation with Allow edits on and
-                File changes set to Review copy.
+    <div className="mission-tools">
+      {!chosen && <p className="ui-muted">Choose a conversation first.</p>}
+      {choices && (
+        <p className="ui-muted break-words">
+          Project folder: {displayPath(choices.root)}
+        </p>
+      )}
+      <Checkbox
+        disabled={!choices?.canEdit || computes}
+        checked={d.policy.allowEdits}
+        onChange={(allowEdits) => policy({ allowEdits })}
+        label="Allow edits in a review copy"
+      />
+      {choices && !choices.canEdit && (
+        <p className="ui-muted">
+          To allow edits, choose a conversation that can change files and has
+          File changes set to Review copy.
+        </p>
+      )}
+      <Checkbox
+        disabled={!choices?.commandNetwork}
+        checked={d.policy.commandNetwork}
+        onChange={(commandNetwork) => policy({ commandNetwork })}
+        label="Allow internet access for commands (as in the conversation)"
+      />
+      <SelectField
+        label="Additional review"
+        value={d.policy.reviewProfileId ?? ""}
+        onChange={(id) => policy({ reviewProfileId: id || null })}
+        options={[
+          { value: "", label: "Built-in critical review only" },
+          ...profiles.map((p) => ({ value: p.id, label: p.name })),
+        ]}
+      />
+      {choices && computeOff && (
+        <p className="ui-muted">
+          Commands and saved analysis plans run on the project folder, so an
+          investigation that edits a review copy can’t use them.
+        </p>
+      )}
+      {computes && !computeOff && (
+        <p className="ui-muted">
+          The commands and plans you select run with your computer’s
+          permissions, including internet access.
+        </p>
+      )}
+      <div>
+        {choices && (
+          <Fold title="Commands" detail={`${checkProfileIds.length} selected`}>
+            {choices.checks.length ? (
+              choices.checks.map((c) => (
+                <Checkbox
+                  key={c.id}
+                  disabled={computeOff}
+                  checked={checkProfileIds.includes(c.id)}
+                  onChange={() =>
+                    policy({ checkProfileIds: toggle(checkProfileIds, c.id) })
+                  }
+                  label={c.name}
+                />
+              ))
+            ) : (
+              <p className="ui-muted">
+                Add and approve commands in Project settings → Commands.
               </p>
             )}
-            <Checkbox
-              disabled={!choices.commandNetwork}
-              checked={d.policy.commandNetwork}
-              onChange={(checked) => policy({ commandNetwork: checked })}
-              label="Allow internet access for commands (as in the conversation)"
-            />
-          </>
-        ) : (
-          <p className="task-muted">
-            Choose a source conversation to see its project permissions.
-          </p>
+          </Fold>
         )}
-        <SelectField
-          label="Additional review"
-          value={d.policy.reviewProfileId ?? ""}
-          onChange={(id) => policy({ reviewProfileId: id || null })}
-          options={[
-            { value: "", label: "Built-in critical review only" },
-            ...profiles.map((p) => ({ value: p.id, label: p.name })),
-          ]}
-        />
-      </section>
-      <section className="mission-builder-card mission-builder-stack">
-        <h3>Computation and project changes</h3>
-        <p className="task-muted">Each check keeps its existing permissions.</p>
-        {choices ? (
-          <>
-            {(!choices.canHostCompute || d.policy.allowEdits) && (
-              <p className="task-muted">
-                Checks and saved plans run on the project folder, so an
-                investigation that edits a review copy can't use them.
-              </p>
-            )}
-            <details className="task-disclosure">
-              <summary>
-                Configured local checks{" "}
-                <span>{d.policy.checkProfileIds.length} selected</span>
-              </summary>
-              {choices.checks.length ? (
-                choices.checks.map((c) => (
-                  <Checkbox
-                    key={c.id}
-                    disabled={!choices.canHostCompute || d.policy.allowEdits}
-                    checked={d.policy.checkProfileIds.includes(c.id)}
-                    onChange={() =>
-                      policy({
-                        checkProfileIds: toggle(d.policy.checkProfileIds, c.id),
-                      })
-                    }
-                    label={<>{c.name}</>}
-                  />
-                ))
-              ) : (
-                <p className="task-muted">
-                  Add and authorize commands in Project settings → Commands.
-                </p>
-              )}
-            </details>
-            {!!choices.experiments.length && (
-              <details className="task-disclosure">
-                <summary>
-                  Captured plans and experiment grids{" "}
-                  <span>{d.policy.experimentIds.length} selected</span>
-                </summary>
-                {choices.experiments.map((c) => (
-                  <Checkbox
-                    key={c.id}
-                    disabled={!choices.canHostCompute || d.policy.allowEdits}
-                    checked={d.policy.experimentIds.includes(c.id)}
-                    onChange={() =>
-                      policy({
-                        experimentIds: toggle(d.policy.experimentIds, c.id),
-                      })
-                    }
-                    label={<>{c.title} </>}
-                    description={
-                      <>
-                        {c.kind === "experiment_plan"
-                          ? "parameter grid"
-                          : "captured plan"}
-                      </>
-                    }
-                  />
-                ))}
-              </details>
-            )}
-          </>
-        ) : (
-          <p className="task-muted">
-            Available tools load after you choose a source conversation.
-          </p>
+        {!!choices?.experiments.length && (
+          <Fold
+            title="Saved analysis plans"
+            detail={`${experimentIds.length} selected`}
+          >
+            {choices.experiments.map((c) => (
+              <Checkbox
+                key={c.id}
+                disabled={computeOff}
+                checked={experimentIds.includes(c.id)}
+                onChange={() =>
+                  policy({ experimentIds: toggle(experimentIds, c.id) })
+                }
+                label={c.title}
+                description={c.kind === "experiment_plan" ? "Grid" : "Plan"}
+              />
+            ))}
+          </Fold>
         )}
         {!!methods.length && (
-          <details className="task-disclosure">
-            <summary>
-              Saved research methods <span>{d.methodIds.length} selected</span>
-            </summary>
-            <p className="task-muted">
+          <Fold
+            title="Saved research methods"
+            detail={`${d.methodIds.length} selected`}
+          >
+            <p className="ui-muted">
               Choose methods to reuse. Their evidence and limitations are
               included.
             </p>
@@ -293,15 +241,15 @@ export function ToolFields({
                 key={method.id}
                 checked={d.methodIds.includes(method.id)}
                 onChange={() =>
-                  patch({ methodIds: toggle(d.methodIds, method.id) })
+                  onChange({ methodIds: toggle(d.methodIds, method.id) })
                 }
-                label={<>{method.name}</>}
-                description={<>{method.whenToUse}</>}
+                label={method.name}
+                description={method.whenToUse}
               />
             ))}
-          </details>
+          </Fold>
         )}
-      </section>
+      </div>
     </div>
   );
 }

@@ -119,7 +119,7 @@ pub(super) async fn check_trigger(trigger: &Trigger, scope: &Scope, inputs: &Val
         .await
         .map_err(|e| e.message)?;
         if !found {
-            return Err("Choose a saved run profile from this project".into());
+            return Err("Choose a saved command from this project".into());
         }
     }
     Ok(())

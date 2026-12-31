@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import type { ModelCatalog, ModelSelection } from "../../lib/reviewModelTypes";
 import type { Settings } from "../../lib/settingsTypes";
 import { stageModelSummary } from "../../lib/modelChoice";
+import Fold from "../../ui/Fold";
 
+/** One stage of a review and its model, in a card of rows. */
 export default function ModelStage({
   title,
   agents,
@@ -24,20 +26,19 @@ export default function ModelStage({
   children: ReactNode;
 }) {
   return (
-    <details className="settings-model-stage">
-      <summary>
-        <span className="settings-row-label">{title}</span>
-        <span className="settings-model-summary">
-          {inherited ??
-            agents.map((agent) => (
-              <span key={agent}>
-                {stageModelSummary(settings, agent, models, efforts, catalogs)}
-              </span>
-            ))}
-        </span>
-        <span className="settings-stage-edit">Edit</span>
-      </summary>
-      <div className="settings-stage-body">{children}</div>
-    </details>
+    <Fold
+      variant="row"
+      title={title}
+      detail={
+        inherited ??
+        agents.map((agent) => (
+          <span key={agent} className="block">
+            {stageModelSummary(settings, agent, models, efforts, catalogs)}
+          </span>
+        ))
+      }
+    >
+      {children}
+    </Fold>
   );
 }

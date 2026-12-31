@@ -153,7 +153,8 @@ export function useManuscriptBuilds({
         await refresh();
         await onRefresh();
       })
-      .catch(() => undefined);
+      // The next load of the build records tries again.
+      .catch(() => void inspected.current.delete(latest.id));
   }, [buildsLoaded, finished[0]?.id, builds]);
   return {
     buildsLoaded,

@@ -1,7 +1,8 @@
-/** Tasks: open Todoist tasks and Trello cards from the connected sources
+/** Todoist and Trello: open Todoist tasks and Trello cards from the connected sources
  * assigned to the view's projects, soonest due first. Read only; choosing a
  * row opens it in its service. */
 import { open } from "@tauri-apps/plugin-shell";
+import Button from "../../ui/Button";
 import { notify } from "../DialogService";
 import type { Connections } from "./feeds";
 import { List, Row, type Props } from "./Rows";
@@ -19,7 +20,8 @@ export default function Tasks({
   ids,
   projects,
   connections,
-}: Props & { connections: Connections }) {
+  showSources,
+}: Props & { connections: Connections; showSources: () => void }) {
   const feeds = connections.feeds.filter(
     (f) =>
       (f.provider === "Todoist" || f.provider === "Trello cards") &&
@@ -43,10 +45,13 @@ export default function Tasks({
       )}
       projects={projects}
       limit={limitOf(tile)}
-      empty={
-        feeds.length
-          ? "No open tasks."
-          : "Connect Todoist or Trello in ⋯ → Show sources."
+      empty={feeds.length ? "No open tasks." : "No task source connected."}
+      emptyAction={
+        !feeds.length && (
+          <Button size="sm" onClick={showSources}>
+            Connect a source
+          </Button>
+        )
       }
       rows={rows.map(({ t, f, at }) => (
         <Row
@@ -71,7 +76,9 @@ export default function Tasks({
             ) : undefined
           }
           onClick={() =>
-            void open(t.url).catch(() => notify("Couldn't open this item."))
+            void open(t.url).catch(() =>
+              notify("Couldn’t open this item.", "error"),
+            )
           }
         />
       ))}

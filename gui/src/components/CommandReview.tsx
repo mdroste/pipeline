@@ -1,6 +1,10 @@
 import type { HostExecutionPreview } from "../lib/projectClient";
 import { copyText } from "../lib/clipboard";
-import Button from "../ui/Button";
+import { Button, Fact, Facts, Fold } from "../ui";
+import { commandLine } from "./research-panel/format";
+
+/** The question over a command that waits for approval, wherever one is asked. */
+export const RUN_COMMAND_TITLE = "Run this command?";
 
 // Only compare with a preview we know was authorized in this window. The
 // stored authorization is an opaque fingerprint, not a previous command.
@@ -11,6 +15,29 @@ export function rememberApproval(preview: HostExecutionPreview) {
   if (approved.size > 24) approved.delete(approved.keys().next().value!);
 }
 
+const FIELDS = [
+  ["command", "program or arguments"],
+  ["cwd", "working folder"],
+  ["inputs", "input files"],
+  ["launch", "program file or environment"],
+  ["outputs", "expected outputs"],
+] as const;
+
+/** Whether this exact command may run, and what differs from the one approved. */
+function approvalStatus(preview: HostExecutionPreview) {
+  if (preview.authorized) return "Approved for the current command and inputs.";
+  const previous = approved.get(preview.profileId);
+  // An approval from before a restart can't be compared, so don't say there
+  // never was one.
+  if (!previous) return "Not approved in its current form.";
+  const changed = FIELDS.filter(
+    ([key]) => JSON.stringify(previous[key]) !== JSON.stringify(preview[key]),
+  ).map(([, name]) => name);
+  return `Changed since you last approved: ${changed.join(", ") || "other settings"}.`;
+}
+
+/** What an approval would run: the command as one line, the facts to check
+ * before allowing it, and the full record behind Details. */
 export default function CommandReview({
   preview,
   target,
@@ -20,22 +47,6 @@ export default function CommandReview({
   target: string;
   timeout?: number;
 }) {
-  const previous = approved.get(preview.profileId);
-  const fields = [
-    ["command", "program or arguments"],
-    ["cwd", "working folder"],
-    ["inputs", "input manifest"],
-    ["launch", "executable or environment"],
-    ["outputs", "outputs"],
-  ] as const;
-  const changed = previous
-    ? fields
-        .filter(
-          ([key]) =>
-            JSON.stringify(previous[key]) !== JSON.stringify(preview[key]),
-        )
-        .map(([, name]) => name)
-    : [];
   const files = Array.isArray(preview.inputs?.files)
     ? preview.inputs.files.flatMap((file) =>
         typeof file === "string"
@@ -45,45 +56,38 @@ export default function CommandReview({
             : [],
       )
     : [];
-  const [program, ...args] = preview.command;
-  const rows = [
-    ["Program", program || "Unavailable"],
-    ["Arguments", JSON.stringify(args)],
-    ["Working folder", preview.cwd],
-    ["Inputs", files.length ? files.join("\n") : "No file paths listed"],
-    [
-      "Expected outputs",
-      preview.outputs?.length ? preview.outputs.join("\n") : "None listed",
-    ],
-  ];
   return (
     <section
-      className="min-w-0 space-y-3 text-ui-label [overflow-wrap:anywhere]"
+      className="min-w-0 space-y-2.5 text-ui-label [overflow-wrap:anywhere]"
       aria-label="Command details"
     >
       <h3 className="font-semibold text-ink">{target}</h3>
-      <dl className="divide-y divide-line">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex flex-wrap gap-x-2 py-2">
-            <dt className="w-36 text-ink-muted">{label}</dt>
-            <dd className="min-w-0 flex-1 basis-52 whitespace-pre-wrap font-mono text-ui-meta select-text">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <p>
-        {preview.authorized
-          ? "Approved for the current command and inputs."
-          : previous
-            ? changed.length
-              ? "Changed since approval · " + changed.join(", ")
-              : "Approval required. The prior command and listed inputs match. Other settings may have changed."
-            : "Approval required. No previous approved preview is available in this window."}
-      </p>
-      {timeout != null && (
-        <p>Pipeline stops this command after {timeout} seconds.</p>
-      )}
+      {/* No height limit: nothing a researcher approves may sit out of view. */}
+      <pre
+        aria-label="Command"
+        className="whitespace-pre-wrap rounded-ui-sm border border-line bg-sunken px-2.5 py-1.5 font-mono text-ui-meta leading-relaxed text-ink select-text"
+      >
+        {commandLine(preview.command) || "Unavailable"}
+      </pre>
+      <Facts className="select-text">
+        <Fact label="Working folder">{preview.cwd}</Fact>
+        <Fact label="Inputs">
+          <span className="whitespace-pre-wrap">
+            {files.length ? files.join("\n") : "No file paths listed"}
+          </span>
+        </Fact>
+        <Fact label="Expected outputs">
+          <span className="whitespace-pre-wrap">
+            {preview.outputs?.length
+              ? preview.outputs.join("\n")
+              : "None listed"}
+          </span>
+        </Fact>
+        {timeout != null && (
+          <Fact label="Time limit">{`${timeout} seconds`}</Fact>
+        )}
+      </Facts>
+      <p>{approvalStatus(preview)}</p>
       <p className="text-ui-meta text-ink-muted">{preview.boundary}</p>
       <Button
         variant="link"
@@ -101,13 +105,11 @@ export default function CommandReview({
       >
         Copy command and folder
       </Button>
-      <details>
-        <summary className="cursor-pointer">
-          Input manifest and launch details
-        </summary>
-        <pre className="max-h-56 overflow-auto select-text whitespace-pre-wrap py-2 text-ui-meta">
+      <Fold title="Details">
+        <pre className="max-h-56 overflow-auto whitespace-pre-wrap text-ui-meta select-text">
           {JSON.stringify(
             {
+              command: preview.command,
               inputs: preview.inputs,
               launch: preview.launch,
               fingerprint: preview.fingerprint,
@@ -116,7 +118,7 @@ export default function CommandReview({
             2,
           )}
         </pre>
-      </details>
+      </Fold>
     </section>
   );
 }

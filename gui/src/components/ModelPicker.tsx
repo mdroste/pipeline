@@ -6,8 +6,10 @@ import type { ModelCatalog } from "../lib/reviewModelTypes";
 import { localModelLabel } from "../lib/localModels";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
 
-/** The compact catalog presenter shared by settings, reviews and comparisons. */
+/** One connection's models behind one control, in Settings and Compare. New
+ * review has `review-setup/ReviewModelPicker`, which covers every provider. */
 export default function ModelPicker({
+  id,
   label,
   value,
   catalog,
@@ -19,6 +21,8 @@ export default function ModelPicker({
   savedLabel,
 }: {
   savedLabel?: string;
+  /** For a visible label's `htmlFor`. */
+  id?: string;
   label: string;
   value: string;
   catalog?: ModelCatalog;
@@ -43,6 +47,7 @@ export default function ModelPicker({
     <>
       <button
         ref={trigger}
+        id={id}
         type="button"
         role="combobox"
         aria-label={label}
@@ -65,7 +70,7 @@ export default function ModelPicker({
             automaticLabel}
           {unknown && !savedLabel ? " · Unavailable" : ""}
         </span>
-        <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
+        <Icon size="sm" name="chevron-down" className="shrink-0" />
       </button>
       <Popover
         open={open}

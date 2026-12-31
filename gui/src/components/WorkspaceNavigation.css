@@ -26,11 +26,9 @@
   justify-content: space-between;
   padding: var(--ui-space-2) var(--ui-space-4);
   font-size: var(--ui-text-title);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
-.workspace-tool-picker > input {
-  margin: var(--ui-space-3) var(--ui-space-4);
-}
+
 .workspace-picker-results {
   flex: 1 1 auto;
   min-height: 8rem;
@@ -70,17 +68,6 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
 }
-.workspace-tool-picker footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-1) var(--ui-space-2) var(--ui-space-1)
-    var(--ui-space-4);
-  border-top: 1px solid var(--ui-border);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
 /* App search: the field, type chips, then results. Its heading is the
    dialog's accessible name only. */
 .search-input-row {
@@ -116,36 +103,7 @@
   gap: var(--ui-space-1);
   padding: var(--ui-space-2) var(--ui-space-4);
 }
-.search-chip {
-  min-height: var(--ui-control-height-sm);
-  padding: 0 var(--ui-space-2-5);
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  font-weight: 500;
-  transition:
-    background-color 0.12s,
-    color 0.12s;
-}
-.search-chip:hover {
-  background: var(--ui-sunken);
-  color: var(--ui-text);
-}
-.search-chip[aria-pressed="true"] {
-  border-color: var(--ui-border-strong);
-  background: var(--ui-raised);
-  box-shadow: var(--ui-shadow-1);
-  color: var(--ui-selection);
-  font-weight: 600;
-}
-.search-chip:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-.search-chip--scope {
-  margin-left: auto;
-}
+
 .search-status {
   padding: 0 var(--ui-space-4) var(--ui-space-2);
   color: var(--ui-muted);
@@ -155,7 +113,7 @@
   padding: var(--ui-space-3) var(--ui-space-3) var(--ui-space-1);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .search-result-icon {
   flex: none;
@@ -171,13 +129,9 @@
   display: block;
   font-size: var(--ui-text-meta);
   color: var(--ui-muted);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
 }
 .search-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-2);
   padding: var(--ui-space-5) var(--ui-space-3);
 }
 .workspace-picker-results .search-empty p {
@@ -196,7 +150,7 @@
   max-height: 10rem;
   overflow: auto;
   padding: var(--ui-space-2) var(--ui-space-4);
-  border-top: 1px solid var(--ui-border);
+  border-bottom: 1px solid var(--ui-border);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
   line-height: var(--ui-leading-normal);
@@ -210,7 +164,7 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
   line-height: var(--ui-leading-normal);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
 }
 .search-coverage {
   max-height: 8rem;
@@ -218,9 +172,6 @@
   margin: 0 var(--ui-space-4) var(--ui-space-2);
   font-size: var(--ui-text-meta);
   color: var(--ui-warning);
-}
-.search-coverage summary {
-  cursor: pointer;
 }
 .search-coverage li {
   margin-block: var(--ui-space-1);

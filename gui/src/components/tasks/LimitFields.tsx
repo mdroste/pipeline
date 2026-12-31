@@ -1,6 +1,7 @@
 import type { Chain } from "../../lib/taskTypes";
 import { AllowanceField } from "./Budget";
-import { NumberField } from "./NumberField";
+import CountField from "./CountField";
+import { DEADLINE_HOURS, MAXIMUM_ACTIONS } from "./limits";
 
 /** An automation's limits, with the ranges of validate() in
  * orchestration/definition.rs. */
@@ -13,28 +14,24 @@ export default function LimitFields({
 }) {
   return (
     <div className="automation-step-row">
-      <label className="task-field">
-        Maximum assistant steps
-        <NumberField
-          min={1}
-          max={1024}
-          value={limits.maxActions}
-          onChange={(maxActions) => onChange({ ...limits, maxActions })}
-        />
-      </label>
+      <CountField
+        label={MAXIMUM_ACTIONS}
+        min={1}
+        max={1024}
+        value={limits.maxActions}
+        onChange={(maxActions) => onChange({ ...limits, maxActions })}
+      />
       <AllowanceField
         cents={limits.maxApiCostCents}
         onChange={(maxApiCostCents) => onChange({ ...limits, maxApiCostCents })}
       />
-      <label className="task-field">
-        Deadline (hours)
-        <NumberField
-          min={1}
-          max={8760}
-          value={limits.deadlineHours}
-          onChange={(deadlineHours) => onChange({ ...limits, deadlineHours })}
-        />
-      </label>
+      <CountField
+        label={DEADLINE_HOURS}
+        min={1}
+        max={8760}
+        value={limits.deadlineHours}
+        onChange={(deadlineHours) => onChange({ ...limits, deadlineHours })}
+      />
     </div>
   );
 }

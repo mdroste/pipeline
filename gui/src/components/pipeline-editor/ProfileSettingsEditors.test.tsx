@@ -52,7 +52,7 @@ describe("comma-separated profile lists", () => {
     render(<Harness onVariables={onVariables} onSlots={onSlots} />);
 
     const choices = screen.getByRole("textbox", {
-      name: "Variable Tone choices",
+      name: /^Choices for Tone/,
     });
     await user.type(choices, "Minor revision, Major revision, ");
     expect(choices).toHaveValue("Minor revision, Major revision, ");
@@ -66,7 +66,7 @@ describe("comma-separated profile lists", () => {
     expect(choices).toHaveValue("Minor revision, Major revision");
 
     const extensions = screen.getByRole("textbox", {
-      name: "Allowed extensions for Rubric",
+      name: "File types for Rubric",
     });
     await user.type(extensions, ".PDF, docx{Enter}");
     expect(onSlots).toHaveBeenLastCalledWith([
@@ -88,7 +88,7 @@ describe("input and variable keys", () => {
     ]);
     onSlots.mockClear();
 
-    const key = screen.getByRole("textbox", { name: "Extra input 2 key" });
+    const key = screen.getByRole("textbox", { name: "Extra input 2 name" });
     await user.clear(key);
     await user.type(key, "rub-ric");
     expect(key).toHaveValue("rubric");
@@ -113,11 +113,11 @@ describe("input and variable keys", () => {
     const user = userEvent.setup();
     const onVariables = vi.fn();
     render(<Harness onVariables={onVariables} onSlots={vi.fn()} />);
-    const add = screen.getByRole("button", { name: /Add variable/ });
+    const add = screen.getByRole("button", { name: "Add option" });
     await user.click(add);
     await user.click(add);
     await user.click(
-      screen.getByRole("button", { name: "Remove variable var1" }),
+      screen.getByRole("button", { name: "Remove option var1" }),
     );
     await user.click(add);
     expect(onVariables).toHaveBeenLastCalledWith([
@@ -129,33 +129,84 @@ describe("input and variable keys", () => {
 });
 
 describe("profile choice lists", () => {
-  it("sets an input's mode and sensitivity and a variable's type", async () => {
+  it("sets an input’s mode and sensitivity and a variable’s type", async () => {
     const user = userEvent.setup();
     const onVariables = vi.fn();
     const onSlots = vi.fn();
     render(<Harness onVariables={onVariables} onSlots={onSlots} />);
 
-    const mode = screen.getByRole("combobox", { name: "Extra input 1 mode" });
+    const mode = screen.getByRole("combobox", { name: "Extra input 1 kind" });
     expect(selectValue(mode)).toBe("document");
-    await chooseOption(user, mode, "folder");
+    await chooseOption(user, mode, "Folder");
     expect(onSlots).toHaveBeenLastCalledWith([
       expect.objectContaining({ mode: "folder" }),
     ]);
+    await user.click(screen.getByText("Sensitivity"));
     await chooseOption(
       user,
       screen.getByRole("combobox", { name: "Sensitivity for Rubric" }),
-      "confidential",
+      "Confidential",
     );
     expect(onSlots).toHaveBeenLastCalledWith([
       expect.objectContaining({ sensitivity: "confidential" }),
     ]);
     await chooseOption(
       user,
-      screen.getByRole("combobox", { name: "Variable 1 type" }),
-      "file",
+      screen.getByRole("combobox", { name: "Option 1 kind" }),
+      "File",
     );
     expect(onVariables).toHaveBeenLastCalledWith([
       expect.objectContaining({ kind: "file" }),
     ]);
+  });
+});
+
+describe("sizes and the detail level", () => {
+  const slot: InputSlot = {
+    key: "rubric",
+    label: "Rubric",
+    mode: "document",
+    max_bytes: 1_234_567,
+  };
+
+  it.each([
+    [1_234_567, 1.234567],
+    [268_435_456, 268.435456],
+  ])(
+    "keeps a stored size of %d bytes exact until it changes",
+    async (max_bytes, shown) => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(
+        <ExtraInputsEditor
+          slots={[{ ...slot, max_bytes }]}
+          onChange={onChange}
+        />,
+      );
+      const size = screen.getByRole("spinbutton", {
+        name: "Largest size for Rubric, in MB",
+      });
+      expect(size).toHaveValue(shown);
+      await user.click(size);
+      await user.tab();
+      expect(onChange).not.toHaveBeenCalled();
+      await user.clear(size);
+      await user.type(size, "25{Enter}");
+      expect(onChange).toHaveBeenLastCalledWith([
+        expect.objectContaining({ max_bytes: 25_000_000 }),
+      ]);
+    },
+  );
+
+  it("shows an advanced setting in Basic only where it is set", () => {
+    render(
+      <ExtraInputsEditor
+        slots={[slot, { ...slot, key: "data", sensitivity: "confidential" }]}
+        advanced={false}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText("Sensitivity")).toHaveLength(1);
+    expect(screen.getAllByText("Confidential").length).toBeGreaterThan(0);
   });
 });

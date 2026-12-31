@@ -1,10 +1,10 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import Button from "../../ui/Button";
 import Dialog from "../../ui/Dialog";
+import Field from "../../ui/Field";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
-import ReportIssueLink from "../ReportIssueLink";
 
 export default function AgentProfileDialog({
   title,
@@ -27,7 +27,6 @@ export default function AgentProfileDialog({
 }) {
   const [name, setName] = useState(defaultName);
   const [scope, setScope] = useState(workspaceId ?? "global");
-  const scopeLabelId = useId();
   return (
     <Dialog
       open
@@ -60,10 +59,9 @@ export default function AgentProfileDialog({
           tone="error"
           role="alert"
           className="mb-4"
-          title="Couldn't create the profile."
+          title="Couldn’t create the profile."
         >
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       <fieldset disabled={busy} className="space-y-4">
@@ -75,28 +73,27 @@ export default function AgentProfileDialog({
           onChange={(event) => setName(event.target.value)}
           maxLength={300}
         />
-        <div>
-          <p id={scopeLabelId} className="ui-field-label">
-            Available in
-          </p>
-          <Select
-            labelledBy={scopeLabelId}
-            className="mt-1 w-full"
-            value={scope}
-            disabled={busy}
-            options={[
-              ...(workspaceId
-                ? [{ value: workspaceId, label: workspaceName }]
-                : []),
-              { value: "global", label: "All conversations" },
-            ]}
-            onChange={setScope}
-          />
-        </div>
-        <p className="ui-field-help">
-          The new profile will be selected for this conversation. Edit its
-          prompt and tools in the next screen.
-        </p>
+        <Field
+          label="Available in"
+          help="This conversation switches to the new profile."
+        >
+          {(field) => (
+            <Select
+              id={field.id}
+              labelledBy={field.labelId}
+              className="w-full"
+              value={scope}
+              disabled={busy}
+              options={[
+                ...(workspaceId
+                  ? [{ value: workspaceId, label: workspaceName }]
+                  : []),
+                { value: "global", label: "All projects" },
+              ]}
+              onChange={setScope}
+            />
+          )}
+        </Field>
       </fieldset>
     </Dialog>
   );

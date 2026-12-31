@@ -8,9 +8,9 @@ import type {
 } from "../../lib/artifactTypes";
 import { formatBytes } from "../../lib/format";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
+import PaneToolbar from "../../ui/PaneToolbar";
 import Spinner from "../../ui/Spinner";
 export function PdfView({
   runId,
@@ -69,40 +69,33 @@ export function PdfView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div
-        className="flex shrink-0 items-center justify-between gap-3 border-b border-line
-                      bg-surface px-4 py-2"
-      >
-        <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-ink">
-            {entry?.label ?? "PDF"}
-          </p>
-          <p className="text-ui-meta text-ink-muted">
-            {formatBytes(content.bytes)} · rendered in Pipeline
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            size="sm"
-            onClick={() => setPage((value) => Math.max(1, value - 1))}
-            disabled={!preview?.has_previous}
-            aria-label="Previous PDF page"
-          >
-            Previous
-          </Button>
-          <span className="min-w-14 text-center text-xs text-ink-muted">
-            Page {page}
+      <PaneToolbar>
+        <p className="min-w-24 flex-1 truncate text-ui-label font-medium text-ink">
+          {entry?.label ?? "PDF"}{" "}
+          <span className="ml-1 text-ui-meta font-normal text-ink-muted">
+            {formatBytes(content.bytes)}
           </span>
-          <Button
-            size="sm"
-            onClick={() => setPage((value) => value + 1)}
-            disabled={!preview?.has_next}
-            aria-label="Next PDF page"
-          >
-            Next
-          </Button>
-        </div>
-      </div>
+        </p>
+        <Button
+          size="sm"
+          onClick={() => setPage((value) => Math.max(1, value - 1))}
+          disabled={!preview?.has_previous}
+          aria-label="Previous PDF page"
+        >
+          Previous
+        </Button>
+        <span className="min-w-14 text-center text-ui-meta text-ink-muted">
+          Page {page}
+        </span>
+        <Button
+          size="sm"
+          onClick={() => setPage((value) => value + 1)}
+          disabled={!preview?.has_next}
+          aria-label="Next PDF page"
+        >
+          Next
+        </Button>
+      </PaneToolbar>
       <div className="flex-1 min-h-0 overflow-auto bg-sunken p-4">
         {previewError ? (
           <Notice
@@ -123,7 +116,6 @@ export function PdfView({
             }
           >
             <p>{previewError}</p>
-            <ReportIssueLink />
           </Notice>
         ) : preview ? (
           <img

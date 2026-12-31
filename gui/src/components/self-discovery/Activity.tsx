@@ -1,5 +1,10 @@
+/** What a discovery is doing now: when it last recorded something, the step it
+ * is on, its idea assistants, and a feed. It polls while the run works and the
+ * window is on screen. */
 import { useEffect, useRef, useState } from "react";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import Tooltip from "../../ui/Tooltip";
 import {
   discoveryClient,
   discoveryTerminal,
@@ -9,7 +14,14 @@ import {
 import { workStatus } from "../../lib/workStatus";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { formatDuration } from "../../lib/format";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 
+/** How the scheduler starts the label of an idea assistant's record. */
+const IDEA_AGENT = "Idea agent ";
+const assistantName = (label: string) =>
+  label.startsWith(IDEA_AGENT)
+    ? `Idea assistant ${label.slice(IDEA_AGENT.length)}`
+    : label;
 const status = (state: string) => workStatus(state, "discovery").label;
 
 export default function Activity({
@@ -83,25 +95,26 @@ export default function Activity({
 
   const now = (clock + clockOffset.current) / 1000;
   const step = activity?.step;
-  const completed =
-    activity?.agents.filter(
-      (a) => a.label.startsWith("Idea agent ") && a.state === "completed",
-    ).length ?? 0;
-  const hasAgents = activity?.agents.some((a) =>
-    a.label.startsWith("Idea agent "),
-  );
+  const ideaAgents =
+    activity?.agents.filter((a) => a.label.startsWith(IDEA_AGENT)) ?? [];
+  const finished = ideaAgents.length
+    ? ideaAgents.filter((a) => a.state === "completed").length
+    : (run.completedIdeaAgents ?? 0);
   return (
     <section className="discovery-activity" aria-label="Live research activity">
       <div className="discovery-clocks">
         <p>
           Last activity{" "}
           {activity?.lastActivityAt != null ? (
-            <time
-              dateTime={new Date(activity.lastActivityAt * 1000).toISOString()}
-              title={new Date(activity.lastActivityAt * 1000).toLocaleString()}
-            >
-              {formatDuration(now - activity.lastActivityAt)} ago
-            </time>
+            <Tooltip label={dateTimeLabel(activity.lastActivityAt * 1000)}>
+              <time
+                dateTime={new Date(
+                  activity.lastActivityAt * 1000,
+                ).toISOString()}
+              >
+                {formatDuration(now - activity.lastActivityAt)} ago
+              </time>
+            </Tooltip>
           ) : (
             "awaiting an update"
           )}
@@ -133,32 +146,32 @@ export default function Activity({
         </Notice>
       )}
       {Boolean(run.definition.ideaAgents) && (
-        <p className="task-muted">
-          Idea assistants ·{" "}
-          {hasAgents ? completed : (run.completedIdeaAgents ?? 0)} of{" "}
-          {run.definition.ideaAgents} completed
+        <p className="ui-muted">
+          Idea assistants · {finished} of {run.definition.ideaAgents} finished
         </p>
       )}
       {!!activity?.agents.length && (
-        <ul className="discovery-agents" aria-label="Agent status">
+        <ul className="discovery-agents" aria-label="Assistants">
           {activity.agents.map((agent) => (
             <li key={agent.id}>
-              <span>{agent.label}</span>
+              <span>{assistantName(agent.label)}</span>
               <span data-state={agent.state}>{status(agent.state)}</span>
             </li>
           ))}
         </ul>
       )}
-      <details className="task-disclosure" open>
-        <summary>Activity feed</summary>
+      <Fold title="Activity feed" open>
         {activity?.entries.length ? (
           <ol className="discovery-feed">
             {activity.entries.map((entry) => (
               <li key={entry.id}>
-                <time dateTime={new Date(entry.at * 1000).toISOString()}>
-                  {new Date(entry.at * 1000).toLocaleTimeString()}
+                <time
+                  dateTime={new Date(entry.at * 1000).toISOString()}
+                  title={dateTimeLabel(entry.at * 1000)}
+                >
+                  {relativeTime(entry.at * 1000, now * 1000)}
                 </time>
-                <span>{entry.label}</span>
+                <span>{assistantName(entry.label)}</span>
                 {entry.state !== "recorded" && (
                   <small>{status(entry.state)}</small>
                 )}
@@ -166,9 +179,9 @@ export default function Activity({
             ))}
           </ol>
         ) : (
-          <p className="task-muted">Waiting for recorded activity.</p>
+          <p className="ui-muted">Waiting for recorded activity.</p>
         )}
-      </details>
+      </Fold>
     </section>
   );
 }

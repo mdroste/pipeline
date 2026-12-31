@@ -9,7 +9,9 @@ import "./ProjectPage.css";
  * A project view's scrolling page, with the one header every view uses. The
  * tab in the project header names the view, so the page never repeats that
  * name as a heading: it opens with an optional line on what the view is for
- * on the left and at most one primary action on the right.
+ * on the left and at most one primary action on the right. A view that is a
+ * reading or editing pane, such as Tables and figures, draws ui/PaneToolbar
+ * instead.
  */
 export default function ProjectPage({
   view,
@@ -17,7 +19,7 @@ export default function ProjectPage({
   children,
 }: {
   view: WorkspaceDestination;
-  /** The view's single primary action, such as Start a review. */
+  /** The view's single primary action, such as New review. */
   action?: ReactNode;
   children: ReactNode;
 }) {

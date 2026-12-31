@@ -56,6 +56,83 @@ async fn a_run_over_budget_with_an_action_running_ends_when_stopped() {
     assert_eq!(m.store.get(&busy.id).unwrap().state, "cancelled");
 }
 
+/// A run in `state` that moved on once after the page read it. Returns the
+/// revision the page still holds.
+fn moved_on(m: &Coordinator, name: &str, state: &str) -> (TaskRun, i64) {
+    let mut run = m
+        .store
+        .create(
+            name,
+            chain(vec![delay("step")]),
+            Scope::default(),
+            json!({}),
+            now(),
+            true,
+        )
+        .unwrap();
+    let seen = run.revision;
+    run.state = state.into();
+    m.store.save(&mut run, "fixture", "Moved on").unwrap();
+    assert_ne!(run.revision, seen);
+    (run, seen)
+}
+
+#[tokio::test]
+async fn stop_and_pause_apply_to_a_run_that_moved_on_while_they_were_confirmed() {
+    let (_temp, m) = coordinator_fixture();
+    for (state, action, after) in [
+        ("running", "stop", "cancelled"),
+        ("attention", "stop", "cancelled"),
+        ("paused", "stop", "cancelled"),
+        ("waiting", "pause", "paused"),
+    ] {
+        let (run, seen) = moved_on(&m, &format!("{action}-{state}"), state);
+        let shown = commands::control(&m, run.id.clone(), seen, action.into())
+            .await
+            .unwrap();
+        assert_eq!(shown.state, after, "{action} {state}");
+        assert_eq!(m.store.get(&run.id).unwrap().state, after);
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_ended_before_stop_was_confirmed_is_shown_unchanged() {
+    let (_temp, m) = coordinator_fixture();
+    for (state, action) in [
+        ("finished", "stop"),
+        ("failed", "stop"),
+        ("cancelled", "stop"),
+        ("cancelling", "stop"),
+        ("finished", "pause"),
+        ("attention", "pause"),
+    ] {
+        let (run, seen) = moved_on(&m, &format!("{action}-{state}"), state);
+        let shown = commands::control(&m, run.id.clone(), seen, action.into())
+            .await
+            .unwrap();
+        assert_eq!(shown.state, state, "{action} {state}");
+        assert_eq!(m.store.get(&run.id).unwrap().revision, run.revision);
+    }
+}
+
+#[tokio::test]
+async fn an_action_that_starts_work_is_refused_for_a_run_that_moved_on() {
+    let (_temp, m) = coordinator_fixture();
+    for (state, action) in [
+        ("draft", "start"),
+        ("paused", "resume"),
+        ("attention", "retry"),
+        ("attention", "refreshContext"),
+    ] {
+        let (run, seen) = moved_on(&m, &format!("{action}-{state}"), state);
+        let refused = commands::control(&m, run.id.clone(), seen, action.into())
+            .await
+            .unwrap_err();
+        assert!(refused.contains("changed"), "{refused}");
+        assert_eq!(m.store.get(&run.id).unwrap().state, state);
+    }
+}
+
 #[tokio::test]
 async fn a_managed_action_over_budget_can_be_stopped_by_its_owner() {
     let (_temp, m) = coordinator_fixture();

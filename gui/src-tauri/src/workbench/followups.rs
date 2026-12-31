@@ -63,7 +63,7 @@ pub fn review_context(
     let body: String = c.query_row(
         "SELECT request_json FROM research_followups WHERE session_id=?1 AND id=?2 AND revision=?3 AND state='queued'",
         params![session, id, revision], |r| r.get(0),
-    ).optional().map_err(err)?.ok_or_else(|| WorkbenchError::conflict("Only an unchanged, unsubmitted follow-up can have its context refreshed"))?;
+    ).optional().map_err(err)?.ok_or_else(|| WorkbenchError::conflict("Only a queued message that has not changed or been sent can have its sources updated"))?;
     let mut request: Request = serde_json::from_str(&body).map_err(err)?;
     let previous_binding = request.binding;
     let previous_context = request.context;
@@ -121,7 +121,7 @@ pub fn refresh_context(
 ) -> WorkbenchResult<Value> {
     let review = review_context(store, session, id, revision)?;
     if review.fingerprint != fingerprint {
-        return Err(WorkbenchError::conflict("The conversation or selected context changed after the preview. Review it again before refreshing."));
+        return Err(WorkbenchError::conflict("The conversation or its sources changed after you reviewed them. Review the sources again before updating the message."));
     }
     let body = serde_json::to_string(&review.request).map_err(err)?;
     let changed = store.connection()?.execute(
@@ -131,7 +131,7 @@ pub fn refresh_context(
     ).map_err(err)?;
     if changed != 1 {
         return Err(WorkbenchError::conflict(
-            "Follow-up changed; review it again",
+            "This message changed. Review its sources again",
         ));
     }
     list(store, session)
@@ -189,7 +189,7 @@ pub fn enqueue(
     let count:i64=c.query_row("SELECT COUNT(*) FROM research_followups WHERE session_id=?1 AND state IN ('queued','dispatching','attention')",[session],|r|r.get(0)).map_err(err)?;
     if count >= 20 {
         return Err(WorkbenchError::invalid(
-            "At most 20 pending follow-ups per conversation",
+            "At most 20 messages can wait in a conversation",
         ));
     }
     c.execute("INSERT INTO research_followups(id,session_id,position,request_json,state,preceding_turn,scope_hash,operation_id,created_at,updated_at) SELECT ?1,?2,COALESCE(MAX(position),0)+1,?3,'queued',?4,?5,?6,?7,?7 FROM research_followups WHERE session_id=?2",params![id,session,body,binding.cursor,scope,format!("followup-{}",crate::sha256::hex(id.as_bytes())),desk::now()]).map_err(err)?;
@@ -228,7 +228,7 @@ pub fn control(
     if action == "dismiss" {
         if state != "attention" {
             return Err(WorkbenchError::conflict(
-                "Only a follow-up waiting for your attention can be dismissed",
+                "Only a message that needs your attention can be dismissed",
             ));
         }
         let previous: Option<String> = tx
@@ -248,7 +248,7 @@ pub fn control(
         return list(store, session);
     }
     if state != "queued" {
-        return Err(WorkbenchError::conflict("Only unsubmitted follow-ups can be reordered or cancelled; use the owning turn's Stop control for running work"));
+        return Err(WorkbenchError::conflict("Only a message that has not been sent can be moved or removed. To end an answer that is running, choose Stop"));
     }
     if action == "cancel" {
         tx.execute("UPDATE research_followups SET state='cancelled',revision=revision+1,updated_at=?2 WHERE id=?1",params![id,desk::now()]).map_err(err)?;
@@ -581,7 +581,7 @@ pub fn branch(
     let created = store.create_session_with_overrides(
         super::store::CreateSessionRequest {
             workspace_id: Some(ws),
-            title: format!("Context branch: {title}"),
+            title: format!("Selected sources: {title}"),
             operation_id: operation.into(),
         },
         Some(&json!({"mode":"inspect", "fileMode":"review"})),

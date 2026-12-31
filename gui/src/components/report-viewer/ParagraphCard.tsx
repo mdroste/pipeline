@@ -35,6 +35,7 @@ import type {
   ReadParagraph,
 } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
+import { Fact, Facts } from "../../ui/Facts";
 import type { Annotations } from "../report-workspace/findingNotes";
 import { InlineMathText } from "./CompactMarkdown";
 import type { OpenPassage } from "./EditsReader";
@@ -161,7 +162,7 @@ function VersionRow({
     .join(" · ");
   return (
     <li>
-      <div className="card-version">
+      <div className="card-version ui-diff">
         {version.text ? (
           <InlineMathText text={version.text} verbatim />
         ) : (
@@ -255,7 +256,11 @@ function SentenceEdit({
         )}
       </div>
       {choices && !decided && edit.versions?.length === 0 && (
-        <p className="card-note">No suggestion was good enough to offer.</p>
+        <p className="card-note">
+          {edit.unwritten
+            ? "No suggestion was written for this sentence."
+            : "No suggestion was good enough to offer."}
+        </p>
       )}
       {choices && !decided && !!edit.versions?.length && (
         <ul className="card-versions" aria-label={`Choices for ${edit.kind}`}>
@@ -411,7 +416,7 @@ function ParagraphCard({
       />
       {decided && !writing ? (
         <>
-          <blockquote className="edit-passage">
+          <blockquote className="edit-passage ui-diff">
             {kept ? (
               <InlineMathText text={kept} verbatim />
             ) : (
@@ -444,43 +449,38 @@ function ParagraphCard({
         </>
       ) : (
         <>
-          <blockquote className="edit-passage">
+          <blockquote className="edit-passage ui-diff">
             <Pieces pieces={pieces} />
           </blockquote>
           {whole && (!!paragraph.reason || state) && (
-            <dl className="card-facts">
+            <Facts className="card-facts mb-2">
               {paragraph.reason && (
-                <div>
-                  <dt>
-                    {/* The label looks like the words it is about. */}
-                    {quoteShown ? (
+                <Fact
+                  // The label looks like the words it is about.
+                  label={
+                    quoteShown ? (
                       <mark className="is-quote">Reads as AI</mark>
                     ) : (
                       "Reads as AI"
-                    )}
-                  </dt>
-                  <dd>
-                    {paragraph.quote && !quoteShown && (
-                      <>
-                        “<InlineMathText text={paragraph.quote} verbatim />
-                        ”{" "}
-                      </>
-                    )}
-                    <Reason paragraph={paragraph} name={namePassage} />
-                  </dd>
-                </div>
+                    )
+                  }
+                >
+                  {paragraph.quote && !quoteShown && (
+                    <>
+                      “<InlineMathText text={paragraph.quote} verbatim />”{" "}
+                    </>
+                  )}
+                  <Reason paragraph={paragraph} name={namePassage} />
+                </Fact>
               )}
               {state && (
-                <div>
-                  <dt>Sentences</dt>
-                  <dd>
-                    {state === "edits"
-                      ? `${sentences.length} to edit`
-                      : SENTENCES[state]}
-                  </dd>
-                </div>
+                <Fact label="Sentences">
+                  {state === "edits"
+                    ? `${sentences.length} to edit`
+                    : SENTENCES[state]}
+                </Fact>
               )}
-            </dl>
+            </Facts>
           )}
           {sentences.length > 0 && (
             <ul className="card-sentences" aria-label="Sentences">

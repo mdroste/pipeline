@@ -2,8 +2,9 @@ import SourcePassageReview, {
   useSourceReviewRequest,
 } from "./SourcePassageReview";
 import type { SourceAnchor } from "../../lib/passageReview";
-// One open file: its toolbar and the viewer its kind selects. Heavy viewers are
-// lazy, so opening a text file never loads PDF, table or notebook code.
+// One open file: its toolbar and the viewer its kind selects. The viewer puts
+// its own controls in that toolbar and its ⋯ menu (PaneTools). Heavy viewers
+// are lazy, so opening a text file never loads PDF, table or notebook code.
 import {
   lazy,
   Suspense,
@@ -26,9 +27,12 @@ import {
   modeLabel,
   type FileMode,
 } from "../../lib/fileKinds";
-import { confirmDialog, notify } from "../DialogService";
+import { notify } from "../DialogService";
+import { confirmDiscard } from "../confirmDiscard";
 import { copyText } from "../../lib/clipboard";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { comboAria, comboLabel } from "../app/shortcuts";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
+import { parentFolder } from "../../lib/fileTree";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import {
   Button,
@@ -36,9 +40,9 @@ import {
   IconButton,
   Menu,
   MenuItem,
-  MenuSeparator,
   Notice,
   PaneToolbar,
+  SegmentedControl,
   Spinner,
   Tooltip,
 } from "../../ui";
@@ -46,6 +50,11 @@ import { Icon } from "../../ui/icons";
 import ReportViewer from "../ReportViewer";
 import ResearchTablePreview from "../ResearchTablePreview";
 import SplitView from "../SplitView";
+import {
+  createViewerMenu,
+  PaneMenuGroups,
+  PaneToolsContext,
+} from "./PaneTools";
 import SourceDiff from "./SourceDiff";
 import type { ReferenceNavigation } from "./useReferenceNavigation";
 import SourceEditor, { type SourceEditorHandle } from "./SourceEditor";
@@ -57,7 +66,6 @@ import type { PdfSelection } from "./PdfReader";
 import MediaViewer from "./viewers/MediaViewer";
 import HtmlViewer from "./viewers/HtmlViewer";
 import "./viewers/viewers.css";
-import ReportIssueLink from "../ReportIssueLink";
 import { ArtifactRunOutput, useArtifactRun } from "./ArtifactRunOutput";
 import { formatBytes } from "../../lib/format";
 
@@ -71,7 +79,7 @@ const NotebookViewer = lazy(() => import("./viewers/NotebookViewer"));
 const DocumentTextViewer = lazy(() => import("./viewers/DocumentTextViewer"));
 const DataViewer = lazy(() => import("./viewers/DataViewer"));
 
-/** The largest file a "Load more" view keeps in memory. */
+/** The largest file a "Show more" view keeps in memory. */
 const MAX_LOADED_TEXT = 64 * 1024 * 1024;
 const LOAD_STEP = 2 * 1024 * 1024;
 
@@ -95,10 +103,6 @@ interface Props {
   onOpenInFiles?: () => void;
   onReveal: () => void;
   onPassage: (passage: FilePassage | null) => void;
-}
-function splitPath(path: string): [string, string] {
-  const slash = path.lastIndexOf("/");
-  return [path.slice(0, Math.max(slash, 0)), path.slice(slash + 1)];
 }
 function byteOffset(text: string, index: number) {
   return new TextEncoder().encode(text.slice(0, index)).length;
@@ -172,6 +176,8 @@ export default function FilePane({
   const scripts = useContext(ScriptContext);
   const editorRef = useRef<SourceEditorHandle>(null);
   const [scriptSlot, setScriptSlot] = useState<HTMLDivElement | null>(null);
+  const [viewerSlot, setViewerSlot] = useState<HTMLDivElement | null>(null);
+  const [viewerMenu] = useState(createViewerMenu);
   const interactive =
     scripts?.workspaceId &&
     interactiveScript(file.path) &&
@@ -191,13 +197,13 @@ export default function FilePane({
   const [menu, setMenu] = useState(false);
   const [openingCopy, setOpeningCopy] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const [folder, name] = splitPath(file.path);
+  const folder = parentFolder(file.path);
   const openCopyWith = async () => {
     setOpeningCopy(true);
     try {
       await adapter.openCopyWith?.(file.path);
     } catch (error) {
-      notify(workbenchErrorMessage(error));
+      notify(workbenchErrorMessage(error), "error");
     } finally {
       setOpeningCopy(false);
     }
@@ -226,9 +232,7 @@ export default function FilePane({
       setExtra((old) => old + text);
       setExtraBytes((old) => old + bytes.length);
     } catch (e) {
-      setLoadError(
-        `Couldn't load more of this file. ${workbenchErrorMessage(e)}`,
-      );
+      setLoadError(couldnt("load more of this file", e));
     } finally {
       setLoading(false);
     }
@@ -310,14 +314,14 @@ export default function FilePane({
   const conflict = dirty && file.editable && buffer.status !== "Saved";
   const notice =
     kind === "data"
-      ? { title: "This data file can't be shown here.", type: "Data" }
+      ? { title: "This data file can’t be shown here.", type: "Data" }
       : kind === "table"
-        ? { title: "This table can't be previewed here.", type: "Table" }
-        : { title: "This type of file can't be shown here.", type: "Binary" };
+        ? { title: "This table can’t be previewed here.", type: "Table" }
+        : { title: "This type of file can’t be shown here.", type: "Binary" };
   const binaryNotice = (
     <div className="file-empty">
       <EmptyState
-        icon={<Icon name="file" className="h-8 w-8" />}
+        icon={<Icon name="file" size="lg" />}
         title={notice.title}
         description={`${notice.type} file · ${formatBytes(file.bytes)}`}
         action={
@@ -336,19 +340,7 @@ export default function FilePane({
     </div>
   );
   const reload = async () => {
-    if (
-      dirty &&
-      file.editable &&
-      !(await confirmDialog(
-        `Reload ${file.path} from the project and discard your unsaved draft?`,
-        {
-          title: "Discard unsaved draft?",
-          confirmLabel: "Discard and reload",
-          destructive: true,
-        },
-      ))
-    )
-      return;
+    if (dirty && file.editable && !(await confirmDiscard(file.path))) return;
     setExtra("");
     setExtraBytes(0);
     tailDecoder.current = new TextDecoder();
@@ -356,15 +348,11 @@ export default function FilePane({
   };
   const discard = async () => {
     if (
-      await confirmDialog(
+      await confirmDiscard(
+        file.path,
         stranded
-          ? `Discard your unsaved draft of ${file.path}? The file was moved or deleted, so this text can't be brought back.`
-          : `Discard your unsaved draft of ${file.path}?`,
-        {
-          title: "Discard unsaved draft?",
-          confirmLabel: "Discard changes",
-          destructive: true,
-        },
+          ? "The file was moved or deleted, so this text can’t be brought back."
+          : undefined,
       )
     )
       onDiscard();
@@ -432,9 +420,7 @@ export default function FilePane({
         />
       );
     if (mode === "diff")
-      return (
-        <SourceDiff before={file.text} after={buffer.draft} path={file.path} />
-      );
+      return <SourceDiff before={file.text} after={buffer.draft} />;
     if (mode === "source") return editor;
     if (mode === "preview" && kind === "html" && stream)
       return <HtmlViewer src={stream} title={file.path} stale={dirty} />;
@@ -459,45 +445,52 @@ export default function FilePane({
       />
     );
   };
+  // The project editor's bar is dense; a file read on its own keeps "sm".
+  const size = projectEditor ? "xs" : "sm";
+  const viewerTools = useMemo(
+    () => ({ slot: viewerSlot, menu: viewerMenu, size }) as const,
+    [viewerSlot, viewerMenu, size],
+  );
+  // The tab names the file, so the bar shows only the folder it is in.
+  const crumbs = (
+    <div className="file-crumbs" title={folder ? file.path : undefined}>
+      {folder && <span>{folder.split("/").join(" / ")}</span>}
+      {runnable && !dirty && buffer.status === "Saved" && (
+        <span role="status">Saved</span>
+      )}
+    </div>
+  );
+  /** What this view leaves out, with where to see it. */
+  const limits =
+    kind === "docx"
+      ? ["Text only", "Open externally to see the page layout."]
+      : mode === "preview" && kind === "html" && stream
+        ? [
+            "Scripts off",
+            "Scripts and online content are off here. Open externally for interactive pages.",
+          ]
+        : null;
   return (
     <div className="file-pane" data-script={runnable || undefined} tabIndex={0}>
       <PaneToolbar className={projectEditor ? "file-editor-bar" : ""}>
-        {!runnable && (
-          <div className="file-crumbs" title={file.path}>
-            {folder && <span>{folder.split("/").join(" / ")} /</span>}
-            <strong>{name}</strong>
-          </div>
-        )}
+        {!runnable && crumbs}
         {modes.length > 1 && (
-          <div
-            className="ui-segmented file-modes"
-            role="group"
-            aria-label="View"
-          >
-            {modes.map((m) => (
-              <button
-                key={m}
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-              >
-                {modeLabel(m)}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            className="file-modes"
+            size={size}
+            label="View"
+            value={mode}
+            onChange={setMode}
+            options={modes.map((m) => ({ value: m, label: modeLabel(m) }))}
+          />
         )}
-        {runnable && (
-          <div className="file-crumbs" title={file.path}>
-            {folder && <span>{folder.split("/").join(" / ")}</span>}
-            {!dirty && buffer.status === "Saved" && (
-              <span role="status">Saved</span>
-            )}
-          </div>
-        )}
+        {runnable && crumbs}
         {adapter.reviewScope &&
           !adapter.reviewScope.revisionId &&
           (mode === "source" || mode === "split") &&
           file.text !== null && (
             <SourcePassageReview
+              size={size}
               menu={sourceReview}
               workspaceId={adapter.reviewScope.workspaceId}
               checkpointId={adapter.reviewScope.checkpointId}
@@ -510,7 +503,7 @@ export default function FilePane({
           )}
         {editOnDemand && file.editable && (
           <Button
-            size="sm"
+            size={size}
             variant="quiet"
             onClick={() => {
               if (!editing) setMode("source");
@@ -522,7 +515,7 @@ export default function FilePane({
         )}
         {artifact.enabled && (
           <Button
-            size="sm"
+            size={size}
             variant="quiet"
             disabled={
               artifact.active
@@ -546,25 +539,29 @@ export default function FilePane({
         {file.editable && dirty && (
           <>
             {(!runnable || stranded) && (
-              <Button size="sm" variant="quiet" onClick={() => void discard()}>
-                Discard draft
+              <Button
+                size={size}
+                variant="quiet"
+                onClick={() => void discard()}
+              >
+                Discard draft…
               </Button>
             )}
             {stranded && !adapter.saveNew ? (
               <Button
-                size="sm"
+                size={size}
                 variant="primary"
                 onClick={() => void copyText(buffer.draft, "draft")}
               >
                 Copy draft
               </Button>
             ) : (
-              <Tooltip label="Save (⌘S or Ctrl+S)">
+              <Tooltip label={comboLabel(["mod", "S"])}>
                 <Button
-                  size="sm"
+                  size={size}
                   variant={projectEditor && !stranded ? "default" : "primary"}
                   disabled={saving !== null}
-                  aria-keyshortcuts="Meta+S Control+S"
+                  aria-keyshortcuts={comboAria(["mod", "S"])}
                   onClick={onSave}
                 >
                   {saving === location.path
@@ -582,67 +579,87 @@ export default function FilePane({
             ? (scope) => editorRef.current?.execute?.(scope)
             : undefined,
         )}
+        <div className="contents" ref={setViewerSlot} />
+        {limits && (
+          <Tooltip label={limits[1]} side="bottom">
+            <span
+              tabIndex={0}
+              className="shrink-0 rounded-ui-sm text-ui-meta text-ink-muted"
+            >
+              {limits[0]}
+            </span>
+          </Tooltip>
+        )}
         <IconButton
           ref={menuButton}
-          size="sm"
-          label="More file actions"
+          size={size}
+          label="More actions"
           tooltipSide="bottom"
           aria-haspopup="menu"
           aria-expanded={menu}
           onClick={() => setMenu(!menu)}
         >
-          <Icon name="more" className="h-4 w-4" />
+          <Icon name="more" />
         </IconButton>
         <Menu
           open={menu}
           onClose={() => setMenu(false)}
           anchorRef={menuButton}
-          label="More file actions"
+          label="More actions"
         >
-          {file.editable && dirty && !stranded && (
-            <MenuItem disabled={saving !== null} onSelect={onCompare}>
-              Compare with current file
-            </MenuItem>
-          )}
-          {!stranded && (
-            <MenuItem onSelect={() => void reload()}>Reload</MenuItem>
-          )}
-          {runnable && file.editable && dirty && !stranded && (
-            <MenuItem
-              danger
-              disabled={saving !== null}
-              onSelect={() => void discard()}
-            >
-              Discard draft
-            </MenuItem>
-          )}
-          {(onOpenInFiles ||
-            adapter.openCopyWith ||
-            adapter.external ||
-            adapter.reveal) && <MenuSeparator />}
-          {onOpenInFiles && (
-            <MenuItem onSelect={onOpenInFiles}>Open project files</MenuItem>
-          )}
-          {adapter.openCopyWith && (
-            <MenuItem
-              disabled={openingCopy}
-              onSelect={() => void openCopyWith()}
-            >
-              Open a copy with…
-            </MenuItem>
-          )}
-          {adapter.external && (
-            <MenuItem onSelect={onExternal}>Open externally</MenuItem>
-          )}
-          {adapter.reveal && (
-            <MenuItem onSelect={onReveal}>{SHOW_IN_FOLDER}</MenuItem>
-          )}
+          <PaneMenuGroups
+            menu={viewerMenu}
+            groups={[
+              [
+                file.editable && dirty && !stranded && (
+                  <MenuItem disabled={saving !== null} onSelect={onCompare}>
+                    Compare with current file
+                  </MenuItem>
+                ),
+                !stranded && (
+                  <MenuItem onSelect={() => void reload()}>Reload</MenuItem>
+                ),
+                runnable && file.editable && dirty && !stranded && (
+                  <MenuItem
+                    danger
+                    disabled={saving !== null}
+                    onSelect={() => void discard()}
+                  >
+                    Discard draft…
+                  </MenuItem>
+                ),
+              ],
+              [
+                onOpenInFiles && (
+                  <MenuItem onSelect={onOpenInFiles}>
+                    Open project files
+                  </MenuItem>
+                ),
+                adapter.openCopyWith && (
+                  <MenuItem
+                    disabled={openingCopy}
+                    onSelect={() => void openCopyWith()}
+                  >
+                    Open a copy with…
+                  </MenuItem>
+                ),
+                adapter.external && (
+                  <MenuItem onSelect={onExternal}>Open externally</MenuItem>
+                ),
+                adapter.reveal && (
+                  <MenuItem onSelect={onReveal}>{SHOW_IN_FOLDER}</MenuItem>
+                ),
+              ],
+            ]}
+          />
         </Menu>
       </PaneToolbar>
-      {file.truncated && (
+      {(file.truncated || file.approximateText) && (
         <p role="status" className="file-status">
-          Showing the first {formatBytes(shownBytes)} of{" "}
-          {formatBytes(file.bytes)}. Editing is disabled.
+          {file.truncated &&
+            `Showing the first ${formatBytes(shownBytes)} of ${formatBytes(file.bytes)}. `}
+          {file.approximateText && "Some characters may be wrong (not UTF-8). "}
+          Read only.
           {canLoadMore && (
             <Button
               size="sm"
@@ -650,15 +667,9 @@ export default function FilePane({
               disabled={loading}
               onClick={() => void loadMore()}
             >
-              {loading ? "Loading more…" : "Load more"}
+              {loading ? "Loading more…" : "Show more"}
             </Button>
           )}
-        </p>
-      )}
-      {file.approximateText && (
-        <p role="status" className="file-status">
-          This file is not UTF-8, so some characters may be wrong. Editing is
-          disabled.
         </p>
       )}
       {loadError && (
@@ -679,7 +690,6 @@ export default function FilePane({
           }
         >
           {loadError}
-          <ReportIssueLink />
         </Notice>
       )}
       {buffer.status &&
@@ -713,9 +723,11 @@ export default function FilePane({
             {buffer.status}
           </p>
         ))}
-      <Suspense fallback={<Spinner label="Opening viewer…" />}>
-        {body()}
-      </Suspense>
+      <PaneToolsContext.Provider value={viewerTools}>
+        <Suspense fallback={<Spinner label={`Opening ${file.path}…`} />}>
+          {body()}
+        </Suspense>
+      </PaneToolsContext.Provider>
       <ArtifactRunOutput run={artifact.run} error={artifact.error} />
     </div>
   );

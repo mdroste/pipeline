@@ -54,9 +54,7 @@ pub fn render_pdf_pages(
     // a child reading the original can be silently denied on macOS (TCC).
     // (The page-preview entry point renders app-owned run copies and needs
     // no staging.)
-    let staging = tempfile::Builder::new()
-        .prefix("pipeline_pdf_render_input_")
-        .tempdir()
+    let staging = crate::private_temp::dir("pipeline_pdf_render_input_")
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let staged = stage_pdf_input(pdf, staging.path())?;
     // A run's page images are on the critical path before orientation.

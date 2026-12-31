@@ -196,15 +196,15 @@ it("gives a Projects row the project menu on right-click", async () => {
   expect(fireEvent.contextMenu(row)).toBe(false);
   expect(items()).toEqual([
     "Open",
-    "Go to…",
-    "Copy folder path",
-    "Rename project…",
+    "Go to",
     "Pin",
+    "Copy path",
+    "Rename…",
     "Project settings",
-    "Delete project…",
+    "Move to Trash…",
   ]);
-  choose("Go to…");
-  const sections = within(screen.getByRole("menu", { name: "Go to…" }));
+  choose("Go to");
+  const sections = within(screen.getByRole("menu", { name: "Go to" }));
   expect(sections.getAllByRole("menuitem").map(label)).toEqual(SECTIONS);
   fireEvent.click(sections.getByRole("menuitem", { name: "Files" }));
   expect(screen.queryByRole("menu")).toBeNull();
@@ -212,7 +212,7 @@ it("gives a Projects row the project menu on right-click", async () => {
   await waitFor(() => expect(row).not.toBeDisabled());
 
   fireEvent.contextMenu(row);
-  choose("Copy folder path");
+  choose("Copy path");
   await waitFor(() =>
     expect(writeText).toHaveBeenCalledWith("C:/research/networks"),
   );
@@ -230,7 +230,7 @@ it("gives a Projects row the project menu on right-click", async () => {
   expect(items()).toContain("Unpin");
 });
 
-it("opens the desk title's project menu and navigates within the project", async () => {
+it("opens the desk title’s project menu and navigates within the project", async () => {
   router.init({ page: "workspace", projectId: "a" });
   router.setGuard(null);
   mocks.listWorkspaces.mockResolvedValue({
@@ -241,15 +241,15 @@ it("opens the desk title's project menu and navigates within the project", async
     screen.getByRole("button", { name: "Switch project: Trade" }),
   );
   // The folder comes with the project list, which loads for the menu.
-  await waitFor(() => expect(items()).toContain("Copy folder path"));
+  await waitFor(() => expect(items()).toContain("Copy path"));
   expect(items()).toEqual([
-    "Go to…",
-    "Copy folder path",
-    "Rename project…",
+    "Go to",
     "Pin",
+    "Copy path",
+    "Rename…",
     "Project settings",
   ]);
-  const goTo = screen.getByRole("menuitem", { name: "Go to…" });
+  const goTo = screen.getByRole("menuitem", { name: "Go to" });
   fireEvent.keyDown(goTo, { key: "ArrowRight" });
   const overview = screen.getByRole("menuitem", { name: "Overview" });
   expect(overview).toHaveFocus();
@@ -259,7 +259,7 @@ it("opens the desk title's project menu and navigates within the project", async
   fireEvent.keyDown(documents, { key: "ArrowLeft" });
   expect(goTo).toHaveFocus();
   expect(screen.queryByRole("menuitem", { name: "Documents" })).toBeNull();
-  choose("Go to…");
+  choose("Go to");
   fireEvent.click(screen.getByRole("menuitem", { name: "Changes" }));
   await waitFor(() =>
     expect(router.route).toMatchObject({
@@ -298,7 +298,7 @@ const document = (
   } as PaperWithRevision["revision"],
 });
 
-it("shows the More menu's items when a document or the picker is right-clicked", async () => {
+it("shows the More menu’s items when a document or the picker is right-clicked", async () => {
   mocks.documentVersions.mockResolvedValue([]);
   mocks.read.mockImplementation(async (_ws, id: string) => ({
     revision: { id, paperId: id.split("-")[0] },
@@ -329,9 +329,9 @@ it("shows the More menu's items when a document or the picker is right-clicked",
   const picker = screen.getByRole("button", {
     name: "Choose document and version",
   });
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   const more = items();
-  expect(more).toEqual(["Document details…", "Copy name", "Archive document"]);
+  expect(more).toEqual(["Copy name", "Details…", "Archive document"]);
   close();
   fireEvent.contextMenu(picker);
   expect(items()).toEqual(more);
@@ -345,7 +345,7 @@ it("shows the More menu's items when a document or the picker is right-clicked",
   expect(screen.getByRole("status")).toHaveTextContent("deck-2");
 });
 
-it("offers a document's actions on the Overview and shows its source file", async () => {
+it("offers a document’s actions on the Overview and shows its source file", async () => {
   mocks.invoke.mockResolvedValue(undefined);
   const onAction = vi.fn();
   const paper = document("paper", "Main paper", {
@@ -371,14 +371,14 @@ it("offers a document's actions on the Overview and shows its source file", asyn
   fireEvent.click(actions);
   expect(items()).toEqual([
     "Read",
-    "Edit",
+    "Open in Editor",
+    "Open externally",
+    SHOW_IN_FOLDER,
     "Compare",
     "Copy name",
     "Copy path",
-    SHOW_IN_FOLDER,
-    "Open externally",
   ]);
-  choose("Edit");
+  choose("Open in Editor");
   expect(onAction).toHaveBeenCalledWith({
     kind: "document",
     label: "Edit",
@@ -448,7 +448,7 @@ const note = (
   body,
 });
 
-it("offers a note's actions, copy and settings on right-click", async () => {
+it("offers a note’s actions, copy and settings on right-click", async () => {
   const data = makeProjectHome();
   data.notes = [
     note("kept", "accepted", "Which shocks matter?"),
@@ -466,7 +466,7 @@ it("offers a note's actions, copy and settings on right-click", async () => {
     "Edit note",
     "Mark no longer current",
     "Copy note text",
-    "Pin in project brief",
+    "Add to project context",
     "Hide from the assistant",
   ]);
   choose("Hide from the assistant");
@@ -507,7 +507,7 @@ it("gives the compact project context the same note items as the Notes page", as
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("sets an action item's status from its right-click menu", async () => {
+it("sets an action item’s status from its right-click menu", async () => {
   const task: ProjectRecord<ResearchTask> = {
     id: "t1",
     workspaceId: "A",
@@ -552,7 +552,7 @@ it("sets an action item's status from its right-click menu", async () => {
   });
 });
 
-it("goes to a thumbnail's page and copies its text once read", async () => {
+it("goes to a thumbnail’s page and copies its text once read", async () => {
   const pdf = {
     numPages: 2,
     getPage: vi.fn(async () => ({
@@ -631,7 +631,7 @@ it("repeats the image toolbar on right-click and its key opens the menu", () => 
     "Zoom out",
     "Fit",
     "Actual size",
-    "Rotate",
+    "Rotate clockwise",
     "Copy image",
   ]);
   choose("Actual size");
@@ -639,6 +639,6 @@ it("repeats the image toolbar on right-click and its key opens the menu", () => 
   fireEvent.keyDown(screen.getByRole("group", { name: "Image: plot.png" }), {
     key: "ContextMenu",
   });
-  choose("Rotate");
+  choose("Rotate clockwise");
   expect(image).toHaveStyle({ transform: "rotate(90deg)" });
 });

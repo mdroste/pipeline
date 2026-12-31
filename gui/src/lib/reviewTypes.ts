@@ -221,6 +221,8 @@ export interface DocumentEdit {
   /** What the author can put in its place, the first choice first. Absent in
    *  reviews that suggest one replacement; empty when none was good enough. */
   versions?: EditVersion[];
+  /** `versions` is empty because no writer answered for the sentence. */
+  unwritten?: boolean;
   /** What only the author can settle about the sentence. */
   question?: string;
   /** The number of the paragraph in `EditSet.reading` it is part of. */
@@ -473,7 +475,8 @@ export interface TrashedRun {
 export type QueuedRunStatus =
   "queued" | "running" | "done" | "failed" | "cancelled";
 
-/** A review that was waiting when an earlier Pipeline closed. */
+/** A review that was waiting, or still reading its document, when an earlier
+ * Pipeline closed. */
 export interface LeftReview {
   key: string;
   title: string;
@@ -487,6 +490,8 @@ export interface LeftReview {
   runId: string | null;
   /** Ties a review started from a project to that project's document. */
   reviewHandoffId?: string | null;
+  /** It had started, but had no entry in Review history yet. */
+  started?: boolean;
   inputMissing: boolean;
 }
 
@@ -510,6 +515,15 @@ export interface QueuedRun {
   stages?: RuntimeStage[];
   passTimes?: Record<string, PassTiming>;
   reviewRouting?: ReviewRoutingSummary | null;
+  /** What its model calls have used so far. */
+  usage?: {
+    input_tokens: number;
+    output_tokens: number;
+    cached_input_tokens?: number;
+    cache_write_input_tokens?: number;
+    model_round_trips?: number;
+    tool_calls?: Partial<ToolCallCounts>;
+  };
   /** Present only while PaddleOCR is reading this review’s input. */
   paddlePaused?: boolean;
   /** Why a queued review cannot start yet beyond waiting its turn. */

@@ -84,3 +84,64 @@ fn symlinks_are_refused_including_a_swap_after_preview() {
     let config = crate::pipeline_config::workflow_template().unwrap().config;
     assert!(validate_named_input_paths(&config, &map, true).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_folder_is_refused_with_a_slash_at_its_end_too() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("replication");
+    std::fs::create_dir(&folder).unwrap();
+    let link = root.path().join("code");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    for ending in ["", "/", "//", "/."] {
+        let path = format!("{}{ending}", link.display());
+        let error = add(&mut HashMap::new(), vec![path]).unwrap_err();
+        assert!(error.contains("'code'"), "{ending}: {error}");
+        let path = format!("{}{ending}", folder.display());
+        add(&mut HashMap::new(), vec![path]).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_name_ends_in_a_space_can_be_attached() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Replication code ");
+    std::fs::create_dir(&folder).unwrap();
+    let mut inputs = HashMap::new();
+    add(&mut inputs, vec![folder.to_string_lossy().into_owned()]).unwrap();
+    let config = crate::pipeline_config::workflow_template().unwrap().config;
+    validate_named_input_paths(&config, &inputs, true).unwrap();
+    assert_eq!(
+        crate::pipeline::attachments::chosen_path(&inputs, &key(1, true)),
+        folder.to_str()
+    );
+}
+
+#[test]
+fn a_text_file_that_cannot_be_read_is_refused_before_the_review_starts() {
+    let root = tempfile::tempdir().unwrap();
+    let config = crate::pipeline_config::workflow_template().unwrap().config;
+    let utf16: &[u8] = b"\xFF\xFEu\0s\0e\0";
+    for (name, content, reason) in [
+        ("analysis.do", utf16, "UTF-8"),
+        ("notes.txt", utf16, "UTF-8"),
+        ("empty.py", b" \n".as_slice(), "empty"),
+        ("empty.md", b"".as_slice(), "empty"),
+    ] {
+        let file = root.path().join(name);
+        std::fs::write(&file, content).unwrap();
+        let mut inputs = HashMap::new();
+        add(&mut inputs, vec![file.to_string_lossy().into_owned()]).unwrap();
+        let error = validate_named_input_paths(&config, &inputs, true).unwrap_err();
+        assert!(error.contains(name) && error.contains(reason), "{error}");
+        // Choosing files in New review does not read them yet.
+        validate_named_input_paths(&config, &inputs, false).unwrap();
+    }
+    // An older script is read in its own encoding.
+    let file = root.path().join("clean.do");
+    std::fs::write(&file, b"* R\xe9sum\xe9 du mod\xe8le\n").unwrap();
+    let mut inputs = HashMap::new();
+    add(&mut inputs, vec![file.to_string_lossy().into_owned()]).unwrap();
+    validate_named_input_paths(&config, &inputs, true).unwrap();
+}

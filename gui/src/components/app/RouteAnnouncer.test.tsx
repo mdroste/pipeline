@@ -27,7 +27,7 @@ function Shell({ route, page }: { route: AppRoute; page: React.ReactNode }) {
   );
 }
 
-it("titles the window and moves focus from the sidebar to the new page's heading", () => {
+it("titles the window and moves focus from the sidebar to the new page’s heading", () => {
   const { rerender } = render(
     <Shell route={{ page: "home" }} page={<h1>Home</h1>} />,
   );
@@ -42,7 +42,7 @@ it("titles the window and moves focus from the sidebar to the new page's heading
   expect(screen.getByTestId("route-announcer")).toHaveTextContent("");
 });
 
-it("waits for a lazy page's heading", async () => {
+it("waits for a lazy page’s heading", async () => {
   const { rerender } = render(
     <Shell route={{ page: "home" }} page={<h1>Home</h1>} />,
   );

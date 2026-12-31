@@ -25,7 +25,7 @@ use cli_workspace::{
 #[cfg(test)]
 use argv::{
     absolute_rule_path, append_claude_output_schema, cli_deny_list, cli_disallowed_tools,
-    review_args, ClaudeSessionMode, ReviewArgs,
+    edit_rules, review_args, ClaudeSessionMode, ReviewArgs,
 };
 #[cfg(test)]
 use claude_cli::{

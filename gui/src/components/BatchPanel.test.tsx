@@ -104,7 +104,7 @@ describe("BatchPanel", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Batch reviews · 3 documents",
+        name: "Batch reviews",
       }),
     ).toBeVisible();
     expect(screen.getByText(/^Paper Review · started/)).toBeVisible();
@@ -194,9 +194,7 @@ describe("BatchPanel", () => {
       ),
     ];
     const panel = render(<BatchPanel onOpenRun={vi.fn()} runs={runs} />);
-    expect(
-      screen.getByRole("heading", { name: /100 documents/ }),
-    ).toBeVisible();
+    expect(screen.getByText(/of 100 reviews finished/)).toBeVisible();
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Stop batch" }));

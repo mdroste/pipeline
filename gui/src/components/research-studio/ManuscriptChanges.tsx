@@ -12,13 +12,11 @@ export type ChangesMode = "source" | "prose";
 export default function ManuscriptChanges({
   before,
   after,
-  path,
   mode,
   onMode,
 }: {
   before: string;
   after: string;
-  path: string;
   mode: ChangesMode;
   onMode: (mode: ChangesMode) => void;
 }) {
@@ -41,16 +39,25 @@ export default function ManuscriptChanges({
         ]}
       />
       {mode === "prose" && (
-        <p className="text-xs text-ink-muted">
+        <p className="text-ui-meta text-ink-muted">
           Check equations, labels, and citations in the source view.
         </p>
       )}
       {mode === "source" ? (
-        <SourceDiff before={before} after={after} path={path} />
+        <SourceDiff before={before} after={after} />
       ) : (
-        <pre className="whitespace-pre-wrap text-xs">
+        <pre className="whitespace-pre-wrap text-ui-meta">
           {prose.map((line, i) => (
-            <div key={i}>
+            <div
+              key={i}
+              className={
+                line.type === "add"
+                  ? "bg-diff-add"
+                  : line.type === "del"
+                    ? "bg-diff-del"
+                    : undefined
+              }
+            >
               {line.type === "add" ? "+ " : line.type === "del" ? "− " : "  "}
               {line.text}
             </div>

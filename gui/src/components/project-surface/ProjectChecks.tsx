@@ -1,177 +1,213 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import useReopenCount from "../../hooks/useReopenCount";
 import { deskClient, type DeskRecord } from "../../lib/deskClient";
-import { studioClient } from "../../lib/studioClient";
 import {
   projectIntegrations,
   type CheckPolicy,
 } from "../../lib/projectIntegrations";
-import { Inspect } from "../research-studio/shared";
-import { useStudioAction } from "../research-studio/useStudioAction";
-import { plainLabel } from "../research-panel/format";
+import { studioClient } from "../../lib/studioClient";
 import { dateTimeLabel } from "../../lib/time";
-import { Button, Checkbox, TextField } from "../../ui";
-import { Icon } from "../../ui/icons";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Fact,
+  Facts,
+  Fold,
+  TextField,
+} from "../../ui";
+import SaveFeedback from "../SaveFeedback";
+import { CopyDetails } from "../research-studio/shared";
+import { useStudioAction } from "../research-studio/useStudioAction";
 import ActionError from "./ActionError";
-import "./map/ChecksPage.css";
+import {
+  checkFindings,
+  checkOutcome,
+  type CitationResult,
+} from "./citationCheck";
+import { useComposerRequest } from "./composerRequest";
+import { Card, muted } from "./shared";
+import useSaveFeedback from "./useSaveFeedback";
+
+const UNSET: CheckPolicy = {
+  enabled: false,
+  sourcePath: "main.tex",
+  bibliographies: ["references.bib"],
+};
 
 /**
- * The citation-key check a researcher sets up, with its past results. Its
- * settings and results are read when asked for, so nothing here says whether
- * the check holds until then.
+ * The citation-key check in Project settings: the files it compares, when it
+ * runs, and its past results. The Checks page runs it and shows the latest
+ * result. Opening this never runs a check.
  */
 export default function ProjectChecks({
   workspaceId,
-  layout = "section",
+  active = true,
 }: {
   workspaceId: string;
-  /** "row" on the Checks page, in the style of the checks above it. */
-  layout?: "section" | "row";
+  /** False while this retained view is hidden; showing it again reads the
+   * settings. */
+  active?: boolean;
 }) {
-  const [policy, setPolicy] = useState<CheckPolicy>({
-    enabled: false,
-    sourcePath: "main.tex",
-    bibliographies: ["references.bib"],
-  });
+  const [saved, setSaved] = useState<CheckPolicy>(UNSET);
+  // The researcher's edits; null while they match what was read.
+  const [draft, setDraft] = useState<CheckPolicy | null>(null);
+  // Null until the settings are read, 0 when none were saved yet.
   const [revision, setRevision] = useState<number | null>(null);
-  const [history, setHistory] = useState<DeskRecord[]>([]);
-  const [notice, setNotice] = useState("");
-  const action = useStudioAction();
-  const { busy, error } = action;
-  // What the last action was, so a failure can say what didn't happen.
-  const [failed, setFailed] = useState("Couldn't finish this.");
-  const run = (lead: string, work: () => Promise<unknown>) => {
-    setFailed(lead);
-    return action.run(work);
-  };
-  const load = async () => {
-    const [policies, receipts] = await Promise.all([
-      studioClient.records(workspaceId, "check_policy"),
-      deskClient.records(workspaceId, "check_receipt"),
-    ]);
-    if (policies[0]) setPolicy(policies[0].body);
-    setRevision(policies[0]?.revision ?? 0);
-    setHistory(receipts);
-  };
-  const configure = () => void run("Couldn't load the check settings.", load);
-  const details = (
-    <>
-      <ActionError lead={failed} error={error} />
-      {revision !== null && (
-        <>
-          <TextField
-            label="Checked TeX source"
-            value={policy.sourcePath}
-            onChange={(event) =>
-              setPolicy({ ...policy, sourcePath: event.target.value })
-            }
-          />
-          <TextField
-            multiline
-            label="Bibliographies (one project path per line)"
-            value={policy.bibliographies.join("\n")}
-            onChange={(event) =>
-              setPolicy({
-                ...policy,
-                bibliographies: event.target.value.split("\n"),
-              })
-            }
-          />
-          <Checkbox
-            label="Check after saving one of these files in Pipeline"
-            checked={policy.enabled}
-            onChange={(enabled) => setPolicy({ ...policy, enabled })}
-          />
-          <p className="text-xs">
-            Checks for missing and duplicate citation keys on this computer. No
-            model or network access needed.
-          </p>
-          <Button
-            disabled={busy}
-            onClick={() =>
-              void run("Couldn't save the check settings.", async () => {
-                const saved = await projectIntegrations.saveCheckPolicy(
-                  workspaceId,
-                  revision,
-                  {
-                    ...policy,
-                    bibliographies: policy.bibliographies
-                      .map((path) => path.trim())
-                      .filter(Boolean),
-                  },
-                );
-                setPolicy(saved.body);
-                setRevision(saved.revision);
-                setNotice("Settings saved.");
-              })
-            }
-          >
-            Save check settings
-          </Button>{" "}
-          <Button
-            disabled={busy || revision === 0}
-            onClick={() =>
-              void run("Couldn't check the saved files.", async () => {
-                await projectIntegrations.runCheck(workspaceId);
-                await load();
-                setNotice("Checked saved files.");
-              })
-            }
-          >
-            Check saved files now
-          </Button>
-        </>
-      )}
-      {history.map((receipt) => (
-        <details key={receipt.id}>
-          <summary>
-            {plainLabel(String(receipt.body.outcome))} ·{" "}
-            {dateTimeLabel(receipt.createdAt)}
-          </summary>
-          <Inspect value={receipt.body} label="Input versions and result" />
-        </details>
-      ))}
-      {notice && <p role="status">{notice}</p>}
-    </>
+  const [history, setHistory] = useState<DeskRecord<CitationResult>[] | null>(
+    null,
   );
-  if (layout === "row")
-    return (
-      <section className="checks-section" aria-label="Research checks">
-        <div className="checks-head">
-          <h2>Research checks</h2>
-        </div>
-        <ul className="checks-rows">
-          <li>
-            <div className="checks-row checks-fact">
-              <Icon name="book" />
-              <span className="checks-title">Citation keys</span>
-              <span className="checks-detail">
-                Checks the citation keys in your paper against your
-                bibliographies.
-              </span>
-              <button
-                type="button"
-                className="checks-action"
-                disabled={busy}
-                onClick={configure}
-              >
-                Configure and view history
-              </button>
-            </div>
-            <div className="checks-setup space-y-3">{details}</div>
-          </li>
-        </ul>
-      </section>
+  const [showHistory, setShowHistory] = useState(false);
+  const { error, run } = useStudioAction();
+  const past = useStudioAction();
+  const save = useSaveFeedback();
+  const policy = draft ?? saved;
+  const changed =
+    draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const load = async () => {
+    const [record] = await studioClient.records(workspaceId, "check_policy");
+    setSaved(record?.body ?? UNSET);
+    setRevision(record?.revision ?? 0);
+  };
+  const reopened = useReopenCount(active);
+  useEffect(() => {
+    if (active) void run(load);
+  }, [workspaceId, reopened]);
+  const loadPast = () =>
+    void past.run(async () =>
+      setHistory(
+        await deskClient.records<CitationResult>(workspaceId, "check_receipt"),
+      ),
     );
+  useEffect(() => {
+    if (active && showHistory) loadPast();
+  }, [workspaceId, reopened, showHistory]);
+
+  // Check settings on the Checks page leads here.
+  const root = useRef<HTMLDivElement>(null);
+  const source = useRef<HTMLInputElement>(null);
+  const [asked, setAsked] = useState(false);
+  useComposerRequest(
+    workspaceId,
+    "citation-check",
+    () => setAsked(true),
+    active,
+  );
+  useEffect(() => {
+    // Once the form is read, or couldn't be.
+    if (!asked || (revision === null && !error)) return;
+    setAsked(false);
+    root.current?.scrollIntoView?.({ block: "start" });
+    source.current?.focus({ preventScroll: true });
+  }, [asked, revision, error]);
+
+  const write = () =>
+    void save.run(async () => {
+      try {
+        const next = await projectIntegrations.saveCheckPolicy(
+          workspaceId,
+          revision ?? 0,
+          {
+            ...policy,
+            bibliographies: policy.bibliographies
+              .map((path) => path.trim())
+              .filter(Boolean),
+          },
+        );
+        setSaved(next.body);
+        setRevision(next.revision);
+        setDraft((current) => (current === draft ? null : current));
+      } catch (cause) {
+        // Another window may have saved first. Read its version, so Retry
+        // saves over what is there now.
+        await load().catch(() => undefined);
+        throw cause;
+      }
+    });
   return (
-    <section className="project-section space-y-3">
-      <h3>Research checks</h3>
-      <p className="text-xs text-ink-muted">
-        Check citation keys in your paper and bibliographies.
-      </p>
-      <Button disabled={busy} onClick={configure}>
-        Configure and view history
-      </Button>
-      {details}
-    </section>
+    <div ref={root}>
+      <Card title="Citation check">
+        <p className={muted}>
+          Checks for missing and duplicate citation keys on this computer. No
+          model or network access needed.
+        </p>
+        <ActionError
+          lead="Couldn’t load the check settings."
+          error={error}
+          retry={() => void run(load)}
+        />
+        {revision !== null && (
+          <>
+            <TextField
+              ref={source}
+              label="TeX source"
+              value={policy.sourcePath}
+              onChange={(event) =>
+                setDraft({ ...policy, sourcePath: event.target.value })
+              }
+            />
+            <TextField
+              multiline
+              label="Bibliographies (one project path per line)"
+              value={policy.bibliographies.join("\n")}
+              onChange={(event) =>
+                setDraft({
+                  ...policy,
+                  bibliographies: event.target.value.split("\n"),
+                })
+              }
+            />
+            <Checkbox
+              label="Check after saving one of these files in Pipeline"
+              checked={policy.enabled}
+              onChange={(enabled) => setDraft({ ...policy, enabled })}
+            />
+            <div>
+              <Button
+                disabled={save.feedback.pending || (!changed && revision > 0)}
+                onClick={write}
+              >
+                Save check settings
+              </Button>
+              <SaveFeedback {...save.feedback} dirty={changed} retry={write} />
+            </div>
+          </>
+        )}
+        <Fold title="Past results" onToggle={setShowHistory}>
+          <ActionError
+            lead="Couldn’t load the past results."
+            error={past.error}
+            retry={loadPast}
+          />
+          {history?.length === 0 && (
+            <EmptyState compact title="No results yet." />
+          )}
+          {history?.map((receipt) => (
+            <Fold
+              key={receipt.id}
+              title={checkOutcome(receipt.body.outcome)}
+              detail={dateTimeLabel(receipt.createdAt)}
+            >
+              <Facts>
+                <Fact label="TeX source">{receipt.body.sourcePath}</Fact>
+                {receipt.body.details.versions && (
+                  <Fact label="Bibliographies">
+                    {Object.keys(receipt.body.details.versions)
+                      .filter((path) => path !== receipt.body.sourcePath)
+                      .join(", ")}
+                  </Fact>
+                )}
+                <Fact label="Result">
+                  {checkFindings(receipt.body).map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </Fact>
+              </Facts>
+              <CopyDetails value={receipt.body} />
+            </Fold>
+          ))}
+        </Fold>
+      </Card>
+    </div>
   );
 }

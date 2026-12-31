@@ -36,6 +36,8 @@ export default function useTabList<T extends string>(
     onFocus: () => setFocused(id),
     onClick: () => onSelect(id),
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      // Alt with an arrow goes back or forward on Windows and Linux.
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
       const index = ids.indexOf(id);
       let next: T | undefined;
       if (event.key === "ArrowRight") next = ids[(index + 1) % ids.length];

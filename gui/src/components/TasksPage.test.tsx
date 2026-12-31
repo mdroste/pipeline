@@ -153,7 +153,7 @@ it("prepares a concrete scope before starting work", async () => {
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "Continue the idea" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   await screen.findByRole("button", { name: "Start automation" });
   expect(
     mocks.invoke.mock.calls.some(([command]) => command === "task_control"),
@@ -180,7 +180,7 @@ it("surfaces preparation failures without launching or clearing the request", as
       ? Promise.reject("Conversation changed")
       : implementation(command, ...args),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Conversation changed",
   );
@@ -380,9 +380,8 @@ it("inspects the retained operation for a prior attempt after retry", async () =
     return implementation(command, args);
   });
   render(<TasksPage initialTaskId={run.id} />);
-  const prior = await screen.findByText(
-    "Earlier attempt: Continue the idea · Outcome unknown",
-  );
+  const prior = await screen.findByText("Earlier attempt: Continue the idea");
+  expect(prior.closest("summary")).toHaveTextContent("Outcome unknown");
   const priorDetails = prior.closest("details")!;
   fireEvent.click(prior);
   const output = within(priorDetails)
@@ -547,17 +546,27 @@ it("retains drafts when changing type or closing setup and discards only explici
     "Keep this draft",
   );
   expect(mocks.confirmDialog).not.toHaveBeenCalled();
+  // Typed instructions are lost with the draft, so discarding asks first.
+  mocks.confirmDialog.mockResolvedValueOnce(false);
   fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+  await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(1));
   expect(
     localStorage.getItem("pipeline.automation.review.draft.v1"),
-  ).toBeNull();
+  ).not.toBeNull();
+  mocks.confirmDialog.mockResolvedValueOnce(true);
+  fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+  await waitFor(() =>
+    expect(
+      localStorage.getItem("pipeline.automation.review.draft.v1"),
+    ).toBeNull(),
+  );
 });
 
 it("offers the full action limit the automation validator accepts", async () => {
   render(<TasksPage initialSessionId="session" />);
   await screen.findByText("Research idea");
   const limit = screen.getByRole("spinbutton", {
-    name: "Maximum assistant steps",
+    name: "Maximum actions",
   });
   fireEvent.change(limit, { target: { value: "1024" } });
   fireEvent.blur(limit);
@@ -633,7 +642,7 @@ it("reports the builder unsaved only when its draft cannot be saved", async () =
       target: { value: "An idea" },
     });
     expect(
-      await screen.findByText(/Could not save this draft on this device/),
+      await screen.findByText(/Couldn’t save this draft on this device/),
     ).toBeVisible();
     expect(dirty).toHaveBeenLastCalledWith(true);
     expect(screen.queryByText(/Draft saved on this device/)).toBeNull();
@@ -716,7 +725,7 @@ it("takes input past the deadline and says what that does", async () => {
   fireEvent.change(screen.getByLabelText("Supply the data"), {
     target: { value: "The data" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Provide input" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith(
       "task_input",
@@ -731,9 +740,9 @@ it("takes input past the deadline and says what that does", async () => {
 
 it("hides the input form when the run cannot take input", async () => {
   showing(inputWait("cancelled", 600));
-  await screen.findByText("This automation can’t take input right now.");
+  await screen.findByText("This question can’t be answered right now.");
   expect(
-    screen.queryByRole("button", { name: "Provide input" }),
+    screen.queryByRole("button", { name: "Send answer" }),
   ).not.toBeInTheDocument();
 });
 
@@ -764,7 +773,7 @@ it("offers every automation starting point from the same entry on Active and His
     "Follow up",
     "Wait for input",
     "Investigate a question",
-    "Discover research projects",
+    "Discover research ideas",
     "Custom steps",
   ]) {
     expect(screen.getByRole("button", { name })).toBeVisible();
@@ -791,7 +800,7 @@ it("offers every automation starting point from the same entry on Active and His
   expect(
     await screen.findByRole("form", { name: "New investigation" }),
   ).toBeVisible();
-  for (const section of ["Where", "What", "When", "Limits"])
+  for (const section of ["Where", "What", "Limits"])
     expect(screen.getByRole("region", { name: section })).toBeVisible();
   expect(screen.getByText("Tools and review")).toBeVisible();
   expect(
@@ -799,7 +808,7 @@ it("offers every automation starting point from the same entry on Active and His
   ).toBeNull();
   await user.click(screen.getByRole("button", { name: "Change type" }));
   await user.click(
-    screen.getByRole("button", { name: "Discover research projects" }),
+    screen.getByRole("button", { name: "Discover research ideas" }),
   );
   expect(
     await screen.findByRole("form", {
@@ -824,7 +833,7 @@ it("opens the selected regular template directly and prepares it from the shared
     screen.getByLabelText("What should happen next?"),
     "Inspect the new results.",
   );
-  await user.click(screen.getByRole("button", { name: "Review automation →" }));
+  await user.click(screen.getByRole("button", { name: "Check setup" }));
   expect(
     await screen.findByRole("button", { name: "Start automation" }),
   ).toBeVisible();
@@ -916,7 +925,7 @@ it("opens the prepared research scope from the shared chooser before starting", 
     await screen.findByRole("option", { name: "Research idea · Project" }),
   );
   const preview = screen.getByRole("button", {
-    name: "Review automation →",
+    name: "Check setup",
   });
   await waitFor(() => expect(preview).toBeEnabled());
   await user.click(preview);
@@ -924,9 +933,9 @@ it("opens the prepared research scope from the shared chooser before starting", 
     await screen.findByRole("button", { name: "Start automation" }),
   ).toBeVisible();
   // The review screen shows the prepared plan before anything starts.
-  expect(
-    screen.getByRole("region", { name: "Review automation" }),
-  ).toHaveTextContent("/research/task");
+  expect(screen.getByRole("region", { name: "Check setup" })).toHaveTextContent(
+    "/research/task",
+  );
   expect(mocks.invoke).toHaveBeenCalledWith(
     "mission_prepare",
     expect.objectContaining({
@@ -998,4 +1007,35 @@ it("warns on Schedules when the Claude sign-in will end, while a schedule is on"
   expect(await screen.findByText(/Your Claude sign-in ends on/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
   expect(check).toHaveBeenCalledOnce();
+});
+
+it("lists records it could not read without their IDs, which the diagnostic keeps", async () => {
+  const base = mocks.invoke.getMockImplementation()!;
+  const issue = {
+    kind: "schedule",
+    id: "schedule-7f3a",
+    diagnostic: "The saved timing is not valid.",
+  };
+  mocks.invoke.mockImplementation((command, args) =>
+    command === "task_storage_issues"
+      ? Promise.resolve([issue])
+      : base(command, args),
+  );
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  render(<TasksPage />);
+  expect(
+    await screen.findByText("Automation records needing repair (1)"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Schedule · The saved timing is not valid."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/schedule-7f3a/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Copy diagnostic" }));
+  await waitFor(() =>
+    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual([issue]),
+  );
 });

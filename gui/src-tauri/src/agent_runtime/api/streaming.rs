@@ -1,7 +1,7 @@
 //! Bounded SSE assembly. Only complete, terminal provider replies enter the
 //! tool loop. Text deltas are presentation only; signatures and tool arguments
 //! are retained in native messages and never emitted as assistant text.
-use super::{responses::MESSAGE_BREAK, wire};
+use super::{failures, responses::MESSAGE_BREAK, wire};
 use crate::connections::ApiProvider as Provider;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -112,9 +112,7 @@ impl Stream {
         let event: Value =
             serde_json::from_str(data).map_err(|_| "Invalid JSON in model stream")?;
         if event.get("error").is_some() || event["type"] == "error" {
-            return Err(
-                "Model server reported a streaming error; the request was not retried".into(),
-            );
+            return Err(failures::in_stream(&event));
         }
         match self.provider {
             Provider::OpenAi => self.response_event(event, emit)?,
@@ -335,11 +333,7 @@ impl Stream {
                 self.value = event["response"].take();
                 self.done = true;
             }
-            "response.failed" => {
-                return Err(
-                    "Model server reported a streaming error; the request was not retried".into(),
-                )
-            }
+            "response.failed" => return Err(failures::in_stream(&event["response"])),
             _ => (),
         }
         Ok(())

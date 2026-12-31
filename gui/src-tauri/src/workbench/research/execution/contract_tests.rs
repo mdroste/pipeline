@@ -786,3 +786,42 @@ fn snapshot_rejects_over_budget_missing_and_substituted_inputs_before_adoption()
         super::outputs::snapshot_execution_inputs(&f.store, &profile, "test", &approved, 6);
     assert_eq!(result["artifacts"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn a_job_without_a_saved_result_says_so_when_it_is_reconciled() {
+    let f = fixture();
+    let id = prepare(&f, "true", &[]).execution_id.clone();
+    let connection = f.store.connection().unwrap();
+    connection
+        .execute(
+            "UPDATE research_executions SET outcome='outcome_unknown' WHERE id=?1",
+            [&id],
+        )
+        .unwrap();
+    for listed in [true, false] {
+        if !listed {
+            connection
+                .execute("DELETE FROM execution_jobs WHERE execution_id=?1", [&id])
+                .unwrap();
+        }
+        let refused =
+            crate::workbench::research::jobs::reconcile_job(&f.store, &f.workspace_id, &id)
+                .unwrap_err();
+        assert!(refused.message.contains("No completed adoption journal"));
+    }
+}
+
+#[test]
+fn stopping_a_job_nothing_runs_any_more_keeps_no_note_of_it() {
+    let f = fixture();
+    let id = prepare(&f, "true", &[]).execution_id.clone();
+    start_execution(&f.store, &id).unwrap();
+    cancel_execution(
+        &f.store,
+        CancelExecutionRequest {
+            execution_id: id.clone(),
+        },
+    )
+    .unwrap();
+    assert!(!cancelled_executions().lock().unwrap().contains(&id));
+}

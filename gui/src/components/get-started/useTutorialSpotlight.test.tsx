@@ -20,7 +20,7 @@ function Tutorial() {
   );
 }
 
-it("leaves the window's caption buttons and title bar usable", () => {
+it("leaves the window’s caption buttons and title bar usable", () => {
   const close = vi.fn();
   const appButton = vi.fn();
   render(
@@ -51,7 +51,7 @@ it("leaves the window's caption buttons and title bar usable", () => {
   expect(appButton).not.toHaveBeenCalled();
 });
 
-it("lets the target's own list, portaled elsewhere, take clicks", async () => {
+it("lets the target’s own list, portaled elsewhere, take clicks", async () => {
   const user = userEvent.setup();
   const choose = vi.fn();
   function Spotlit() {

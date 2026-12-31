@@ -111,6 +111,21 @@ export function showIn(
   };
 }
 
+/** Adds tabs to the focused group. The file on screen stays there. */
+export function addTabs(
+  layout: FileLayout,
+  paths: readonly string[],
+): FileLayout {
+  const { tabs, active } = layout.groups[layout.focus];
+  return {
+    ...layout,
+    groups: replaced(layout.groups, layout.focus, {
+      tabs: [...new Set([...tabs, ...paths])],
+      active: active ?? (paths.length ? { path: paths[0] } : null),
+    }),
+  };
+}
+
 /** Closes tabs in one group, or in every group when `group` is left out. */
 export function closeTabs(
   layout: FileLayout,

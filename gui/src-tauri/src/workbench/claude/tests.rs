@@ -328,7 +328,8 @@ pub(super) fn fake_cli(script: &str) -> transport::Process {
         .arg("-c")
         .arg(format!("read prompt\n{script}"))
         .kill_on_drop(true);
-    transport::Process::attach(command, tempfile::tempdir().unwrap(), None, None).unwrap()
+    let folders = transport::TurnFolders::stage(&mut [], None).unwrap();
+    transport::Process::attach(command, folders, None, None).unwrap()
 }
 
 #[cfg(unix)]

@@ -118,9 +118,9 @@ describe("AboutYouSettings", () => {
     render(<AboutYouSettings />);
     const field = await background();
     expect(field).toHaveValue("Economist.");
-    expect(field).toHaveAccessibleDescription(
-      /Shared with conversations that use About you/,
-    );
+    expect(
+      screen.getByText(/Shared with conversations that use About you/),
+    ).toBeVisible();
     expect(saveButton()).toBeDisabled();
     fireEvent.change(field, {
       target: { value: "  Labor economist. British spelling.\n" },
@@ -153,7 +153,7 @@ describe("AboutYouSettings", () => {
     fireEvent.change(field, { target: { value: "Sociologist." } });
     fireEvent.click(saveButton());
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t save Background: The folder is read-only",
+      "Couldn’t save Background. The folder is read-only",
     );
     expect(field).toHaveValue("Sociologist.");
     expect(saveButton()).toBeEnabled();
@@ -206,7 +206,7 @@ describe("AboutYouSettings", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  it("saves a paper's details as they are changed", async () => {
+  it("saves a paper’s details as they are changed", async () => {
     const original = sample({ year: null });
     const update = vi.fn(({ update }: { update: Partial<WritingSample> }) =>
       profile({ samples: [{ ...original, ...update }] }),
@@ -446,7 +446,7 @@ describe("AboutYouSettings", () => {
     fail = true;
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t draft style notes: Sign in to ChatGPT first.",
+      "Couldn’t draft style notes. Sign in to ChatGPT first.",
     );
   });
 

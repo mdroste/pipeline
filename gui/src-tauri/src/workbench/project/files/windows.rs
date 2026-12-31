@@ -4,7 +4,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::{
     ffi::OsStringExt,
-    fs::OpenOptionsExt,
+    fs::{MetadataExt, OpenOptionsExt},
     io::{AsRawHandle, FromRawHandle},
 };
 use std::path::{Path, PathBuf};
@@ -25,11 +25,13 @@ use windows_sys::Win32::{
         UNICODE_STRING,
     },
     Storage::FileSystem::{
-        FileAttributeTagInfo, FileDispositionInfo, FileDispositionInfoEx, FileIdBothDirectoryInfo,
-        FileIdBothDirectoryRestartInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-        GetFinalPathNameByHandleW, ReOpenFile, SetFileInformationByHandle,
-        BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_ATTRIBUTE_TAG_INFO, FILE_DISPOSITION_FLAG_DELETE,
+        FileAttributeTagInfo, FileBasicInfo, FileDispositionInfo, FileDispositionInfoEx,
+        FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetFileInformationByHandle,
+        GetFileInformationByHandleEx, GetFinalPathNameByHandleW, ReOpenFile,
+        SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_ARCHIVE,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NOT_CONTENT_INDEXED,
+        FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM,
+        FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_DISPOSITION_FLAG_DELETE,
         FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
         FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_ID_BOTH_DIR_INFO,
@@ -376,6 +378,41 @@ fn rename_into(file: &File, target: Option<&File>, name: &str) -> io::Result<()>
     };
     if status < 0 {
         return Err(nt_error(status));
+    }
+    Ok(())
+}
+
+/// Whether an open file is read-only, hidden, a system file, or left out of
+/// search, which a file that replaces it should be too.
+pub(super) fn attributes(file: &File) -> io::Result<u32> {
+    const KEPT: u32 = FILE_ATTRIBUTE_READONLY
+        | FILE_ATTRIBUTE_HIDDEN
+        | FILE_ATTRIBUTE_SYSTEM
+        | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+    Ok(file.metadata()?.file_attributes() & KEPT)
+}
+
+/// Sets what `attributes` found on the file it was found on. The time fields stay
+/// zero, which leaves those of the file as they are.
+pub(super) fn set_attributes(file: &File, attributes: u32) -> io::Result<()> {
+    if attributes == 0 {
+        return Ok(());
+    }
+    let info = FILE_BASIC_INFO {
+        FileAttributes: attributes | FILE_ATTRIBUTE_ARCHIVE,
+        ..Default::default()
+    };
+    // SAFETY: the handle is live and the buffer holds the class named for it.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&raw const info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }
@@ -776,5 +813,33 @@ mod tests {
         assert!(!root.join("notes/new.md").exists());
         safe.clear_claim("notes/new.md", "delete").unwrap();
         assert_eq!(fs::read_dir(root.join("notes")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_replacement_stays_hidden_and_read_only() {
+        use super::super::super::hash;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("notes.md");
+        fs::write(&path, "first").unwrap();
+        let wanted = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_READONLY;
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        set_attributes(&file, wanted).unwrap();
+        drop(file);
+        let safe = super::super::SafeRoot::open(temp.path()).unwrap();
+        let first = hash(b"first");
+        let replace = |from: &str, to: &[u8], claim: &str| {
+            safe.replace("notes.md", Some(from), false, Some(to), false, claim)
+                .unwrap();
+            safe.clear_claim("notes.md", claim).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), to);
+            assert_eq!(attributes(&fs::File::open(&path).unwrap()).unwrap(), wanted);
+        };
+        replace(&first, b"second", "accept");
+        replace(&hash(b"second"), b"first", "undo");
+        // Windows can't remove a read-only file with the folder.
+        let mut open = fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        open.set_readonly(false);
+        fs::set_permissions(&path, open).unwrap();
     }
 }

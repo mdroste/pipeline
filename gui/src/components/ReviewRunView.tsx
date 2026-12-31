@@ -1,7 +1,6 @@
 import PageHeader from "../ui/PageHeader";
 import WorkStatus from "../ui/WorkStatus";
 import type { ReactNode } from "react";
-import ReportIssueLink from "./ReportIssueLink";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { paddleAction } from "./review-run/paddleAction";
 import ReviewRunWorkspace from "./review-run/ReviewRunWorkspace";
@@ -93,17 +92,10 @@ function ReviewRunBody({
   if (run.status === "queued") {
     return (
       <Centered>
-        <div className="flex flex-col items-center text-center">
-          <span
-            aria-hidden="true"
-            className="h-9 w-9 rounded-full border-2 border-dashed border-line-strong"
-          />
-
-          <p className="mt-2 text-sm leading-6 text-ink-muted">
-            {queuedExplanation(run, runs, limit)} You can keep working or set up
-            another review; this one stays in Activity until it finishes.
-          </p>
-        </div>
+        <p className="text-center text-ui-body leading-6 text-ink-muted">
+          {queuedExplanation(run, runs, limit)} You can keep working or set up
+          another review. This one stays in Activity until it finishes.
+        </p>
       </Centered>
     );
   }
@@ -170,13 +162,12 @@ function ReviewRunBody({
               run.resumable &&
               run.runId && (
                 <Button size="sm" onClick={() => onOpenHistory(run.runId!)}>
-                  Open saved outputs
+                  Open Sources
                 </Button>
               )
             }
           >
             <p>{state.message}</p>
-            <ReportIssueLink />
           </Notice>
         ))}
     </Centered>
@@ -229,11 +220,7 @@ export default function ReviewRunView(props: Props) {
                   </MenuItem>
                 )}
                 {run.status !== "done" && (
-                  <MenuItem onSelect={props.onNewReview}>
-                    {run.status === "queued"
-                      ? "Set up another review"
-                      : "Start a new review"}
-                  </MenuItem>
+                  <MenuItem onSelect={props.onNewReview}>New review</MenuItem>
                 )}
               </WorkspaceMenu>
             </>
@@ -250,7 +237,10 @@ export default function ReviewRunView(props: Props) {
       />
       {parsing && (
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-sunken px-[var(--ui-page-gutter)] py-3">
-          <p role="status" className="min-w-48 flex-1 text-sm text-ink-muted">
+          <p
+            role="status"
+            className="min-w-48 flex-1 text-ui-body text-ink-muted"
+          >
             {run?.paddlePaused
               ? "The Full Parser is paused. Current requests may finish. Other PDFs may have to wait."
               : "The Full Parser is reading the PDF."}

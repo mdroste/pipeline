@@ -190,11 +190,13 @@ describe("SettingsPage workflow", () => {
       ),
     );
     expect(
-      screen.queryByText(/Claude subscription calls won’t use this backup/),
+      screen.queryByText(
+        /Claude subscription calls use only another subscription as a backup/,
+      ),
     ).not.toBeInTheDocument();
   });
 
-  it("says when Claude subscription calls can't use the backup", async () => {
+  it("says when Claude subscription calls can’t use the backup", async () => {
     mockLoad({
       ...makeSettings(),
       google_api_key: "key",
@@ -209,7 +211,7 @@ describe("SettingsPage workflow", () => {
     );
     expect(
       await screen.findByText(
-        /Claude subscription calls won’t use this backup/,
+        /Claude subscription calls use only another subscription as a backup/,
       ),
     ).toBeVisible();
   });
@@ -273,7 +275,7 @@ describe("SettingsPage workflow", () => {
     expect(maxConcurrentAgents).toHaveAttribute("max", "8");
     const timeLimit = screen.getByRole("combobox", { name: "Step time limit" });
     expect(selectValue(timeLimit)).toBe("2700");
-    expect(timeLimit).toHaveTextContent("45 minutes (default)");
+    expect(timeLimit).toHaveTextContent("45 minutes · Default");
     await chooseOption(user, timeLimit, "120 minutes");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
@@ -282,12 +284,12 @@ describe("SettingsPage workflow", () => {
     );
     expect(screen.getByLabelText("Step retries")).toHaveValue("1");
 
-    await user.click(screen.getByRole("button", { name: "PDF extraction" }));
+    await user.click(screen.getByRole("button", { name: "PDF reading" }));
     const pdfTimeLimit = screen.getByRole("combobox", {
       name: "PDF extraction time limit",
     });
     expect(selectValue(pdfTimeLimit)).toBe("2700");
-    expect(pdfTimeLimit).toHaveTextContent("45 minutes (default)");
+    expect(pdfTimeLimit).toHaveTextContent("45 minutes · Default");
     await chooseOption(user, pdfTimeLimit, "60 minutes");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
@@ -308,11 +310,11 @@ describe("SettingsPage workflow", () => {
       />,
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: "PDF extraction" }),
+      await screen.findByRole("button", { name: "PDF reading" }),
     );
     expect(
       screen.getByRole("radio", {
-        name: /^Full Parser — Best quality/,
+        name: /^Full Parser, Best quality/,
       }),
     ).toBeInTheDocument();
     expect(
@@ -335,7 +337,7 @@ describe("SettingsPage workflow", () => {
     ).not.toBeVisible();
   });
 
-  it("ranks manual PDF extraction methods from best to basic quality", async () => {
+  it("ranks the ways to read a PDF from best to basic quality", async () => {
     mockLoad(makeSettings(), [], [paddleEngine()]);
     render(
       <SettingsPage
@@ -345,19 +347,19 @@ describe("SettingsPage workflow", () => {
       />,
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: "PDF extraction" }),
+      await screen.findByRole("button", { name: "PDF reading" }),
     );
 
     const paddle = screen.getByRole("radio", {
-      name: /^Full Parser — Best quality/,
+      name: /^Full Parser, Best quality/,
     });
-    const llm = screen.getByRole("radio", { name: /^Selected model\b/ });
-    const pdftotext = screen.getByRole("radio", { name: /^pdftotext\b/ });
+    const llm = screen.getByRole("radio", { name: /^Your model\b/ });
+    const pdftotext = screen.getByRole("radio", { name: /^Text layer\b/ });
 
     expect(screen.getByText("Best quality")).toBeVisible();
     expect(screen.getByText("High quality")).toBeVisible();
     expect(screen.getByText("Basic quality")).toBeVisible();
-    expect(screen.getByText(/may add API charges/)).toBeVisible();
+    expect(screen.getByText(/Uses model calls/)).toBeVisible();
     expect(
       paddle.compareDocumentPosition(llm) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -376,7 +378,7 @@ describe("SettingsPage workflow", () => {
       />,
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: "PDF extraction" }),
+      await screen.findByRole("button", { name: "PDF reading" }),
     );
     expect(await screen.findByText("Document structure")).not.toBeVisible();
     await userEvent.click(await screen.findByText("Full Parser tuning"));
@@ -407,7 +409,7 @@ describe("SettingsPage workflow", () => {
       />,
     );
     await user.click(
-      await screen.findByRole("button", { name: "PDF extraction" }),
+      await screen.findByRole("button", { name: "PDF reading" }),
     );
 
     expect(screen.getByRole("radio", { name: /^Automatic/ })).toBeChecked();
@@ -415,7 +417,7 @@ describe("SettingsPage workflow", () => {
       await screen.findByText(/Uses the Full Parser if it’s installed/),
     ).toBeVisible();
 
-    await user.click(screen.getByRole("radio", { name: /^Selected model/ }));
+    await user.click(screen.getByRole("radio", { name: /^Your model/ }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: { pdf_extractor: "llm" },
@@ -434,12 +436,12 @@ describe("SettingsPage workflow", () => {
       />,
     );
     await user.click(
-      await screen.findByRole("button", { name: "PDF extraction" }),
+      await screen.findByRole("button", { name: "PDF reading" }),
     );
     await userEvent.click(await screen.findByText("Full Parser tuning"));
     await user.click(
       screen.getByRole("radio", {
-        name: /^Full Parser — Best quality/,
+        name: /^Full Parser, Best quality/,
       }),
     );
 
@@ -476,18 +478,18 @@ describe("SettingsPage workflow", () => {
       />,
     );
     await user.click(
-      await screen.findByRole("button", { name: "PDF extraction" }),
+      await screen.findByRole("button", { name: "PDF reading" }),
     );
     await userEvent.click(await screen.findByText("Full Parser tuning"));
     await user.click(
       screen.getByRole("radio", {
-        name: /^Full Parser — Best quality/,
+        name: /^Full Parser, Best quality/,
       }),
     );
     const layoutThreshold = screen.getByRole("combobox", {
       name: "Layout confidence threshold",
     });
-    expect(layoutThreshold).toHaveTextContent("0.30 (recommended)");
+    expect(layoutThreshold).toHaveTextContent("0.30 · Default");
     await chooseOption(user, layoutThreshold, "0.70 (fewest regions)");
     await chooseOption(
       user,

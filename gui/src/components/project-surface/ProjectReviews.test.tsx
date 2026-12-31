@@ -86,8 +86,8 @@ it("scopes runs and ledgers to the project folder and files the rest away", asyn
     }),
   );
   expect(screen.queryByText("Unrelated collection")).toBeNull();
-  // The host supplies Start a review. The list doesn't add its own copy.
-  expect(screen.queryByRole("button", { name: "Start a review" })).toBeNull();
+  // The host supplies New review. The list doesn't add its own copy.
+  expect(screen.queryByRole("button", { name: "New review" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Reviews" })).toBeNull();
   expect(
     screen.getByRole("region", { name: "Past reviews" }),
@@ -198,7 +198,7 @@ it("keeps reports and the existing list when new findings cannot be added", asyn
   );
   renderFolder();
   const notice = (
-    await screen.findByText("Couldn't add new findings to the revision list.")
+    await screen.findByText("Couldn’t add new findings to the revision list.")
   ).closest('[role="status"]');
   expect(notice).toHaveTextContent("Some saved reviews could not be read.");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -215,7 +215,7 @@ it("keeps reports and the existing list when new findings cannot be added", asyn
     ).toHaveLength(2),
   );
   await waitFor(() =>
-    expect(screen.queryByText(/Couldn't add new findings/)).toBeNull(),
+    expect(screen.queryByText(/Couldn’t add new findings/)).toBeNull(),
   );
 });
 
@@ -223,11 +223,11 @@ it("asks for a folder when the project has none", async () => {
   render(<ProjectReviews workspaceRoot={null} />);
   expect(await screen.findByText("Past reviews")).toBeInTheDocument();
   expect(
-    screen.getByText("No reviews of this project's documents yet."),
+    screen.getByText("No reviews of this project’s documents yet."),
   ).toBeInTheDocument();
 });
 
-it("lists a folderless project's handed-off papers by immutable staged path or explicit run ID", async () => {
+it("lists a folderless project’s handed-off papers by immutable staged path or explicit run ID", async () => {
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === "list_runs")
       return [

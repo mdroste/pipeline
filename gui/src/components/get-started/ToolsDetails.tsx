@@ -22,7 +22,7 @@ export default function ToolsDetails({
     (kind) => !found.some((tool) => tool.kind === kind),
   ).map((kind) => TOOL_NAMES[kind]);
   return (
-    <div className="space-y-2 pl-[1.125rem]">
+    <div className="space-y-2">
       {found.length > 0 && (
         <ul aria-label="Research tools" className="space-y-1 text-ui-meta">
           {TOOL_ORDER.flatMap((kind) =>

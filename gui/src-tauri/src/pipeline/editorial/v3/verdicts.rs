@@ -322,9 +322,9 @@ pub(super) fn reach(
             .map(|reached| &mut reached.before),
     );
 
-    // Every paragraph that reads as AI goes on to be edited. A document with
-    // more than the step's calls can take gives up its notes and appendices
-    // first, and then the end of its body.
+    // Every paragraph that reads as AI goes on to have its sentences checked.
+    // A document with more than the step's calls can take gives up its notes
+    // and appendices first, and then the end of its body.
     let mut edited: Vec<&Passage> = passages
         .iter()
         .filter(|passage| product.is(passage.number, Verdict::Ai))
@@ -336,7 +336,7 @@ pub(super) fn reach(
     edited.truncate(size * calls);
     if flagged > edited.len() {
         product.reading_notes.push(format!(
-            "Suggestions were written for {} of the {flagged} paragraphs that read as AI: the abstract, introduction, and conclusion first, then the paper’s own order, with notes and appendices last.",
+            "The review checks the sentences of up to {} of the {flagged} paragraphs that read as AI: the abstract, introduction, and conclusion first, then the paper’s own order, with notes and appendices last.",
             edited.len()
         ));
     }

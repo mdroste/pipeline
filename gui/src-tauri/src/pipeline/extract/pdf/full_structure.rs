@@ -216,8 +216,8 @@ pub(in crate::pipeline::extract) fn full_parser_page_limit(
     };
     Err(format!(
         "This PDF has {pages} pages; the PaddleOCR-VL Full Parser reads at most \
-         {MAX_RENDERED_PDF_PAGES}.{chosen} Choose Selected model or pdftotext extraction \
-         for this review, or change the default in Settings → Reviews → PDF extraction."
+         {MAX_RENDERED_PDF_PAGES}.{chosen} Choose Your model or Text layer \
+         for this review, or change the default in Settings → Reviews → PDF reading."
     ))
 }
 

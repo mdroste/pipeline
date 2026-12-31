@@ -1,6 +1,12 @@
 import PaneHeader from "../ui/PaneHeader";
 // The docked frame is independent of the lazy file viewers it contains.
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
@@ -9,6 +15,9 @@ import ResizeHandle from "./ResizeHandle";
 const DEFAULT_WIDTH = 520;
 const MIN_WIDTH = 300;
 const MAX_WIDTH = 1000;
+
+/** Where the files inside put what belongs in the pane’s header. */
+export const ArtifactsHeaderSlot = createContext<HTMLElement | null>(null);
 
 export default function WorkspaceArtifactsPane({
   id,
@@ -22,6 +31,7 @@ export default function WorkspaceArtifactsPane({
   children: ReactNode;
 }) {
   const pane = useRef<HTMLElement>(null);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [width, setWidth] = usePersistentPanelWidth(
     "pipeline.workspace.artifactsWidth",
     DEFAULT_WIDTH,
@@ -72,16 +82,21 @@ export default function WorkspaceArtifactsPane({
       <PaneHeader
         title="Conversation files"
         actions={
-          <IconButton
-            label="Close conversation files"
-            size="sm"
-            onClick={onCollapse}
-          >
-            <Icon name="close" className="h-4 w-4" />
-          </IconButton>
+          <>
+            <span ref={setHeaderSlot} className="contents" />
+            <IconButton
+              label="Close conversation files"
+              size="sm"
+              onClick={onCollapse}
+            >
+              <Icon name="close" />
+            </IconButton>
+          </>
         }
       />
-      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+      <ArtifactsHeaderSlot.Provider value={headerSlot}>
+        <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+      </ArtifactsHeaderSlot.Provider>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import type { WorkbenchSession } from "../../lib/workbench/sessionTypes";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import type { WorkspacePageController } from "../useWorkspacePageController";
 import useConversationTabs, { neighbourTab } from "./useConversationTabs";
 
@@ -11,6 +11,7 @@ import useConversationTabs, { neighbourTab } from "./useConversationTabs";
  */
 export default function useSessionActions(
   {
+    actions: { exporting, exportSession },
     chrome: { harnessEditor },
     context: { contextBusy },
     conversation: { setError },
@@ -60,11 +61,7 @@ export default function useSessionActions(
     onGenerateTitle: () =>
       void mutations
         .generateTitle(session)
-        .catch((cause) =>
-          setError(
-            `Couldn't generate a title: ${workbenchErrorMessage(cause)}`,
-          ),
-        ),
+        .catch((cause) => setError(couldnt("generate a title", cause))),
     onMove: () => askToMove(session),
     onRevealFiles: session.workspaceId
       ? undefined
@@ -72,6 +69,8 @@ export default function useSessionActions(
           void conversationClient
             .revealConversationFolder(session.id)
             .catch(reportError),
+    onExport: () => void exportSession(session),
+    exporting,
     onArchive: () => void mutations.archiveSession(session).catch(reportError),
     onDelete: () => void deleteSession(session).catch(reportError),
   });

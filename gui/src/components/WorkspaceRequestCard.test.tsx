@@ -29,12 +29,12 @@ it("permission review shows the complete scope and duration", () => {
   expect(screen.getByRole("heading", { name: "Allow more access?" })).toBe(
     screen.getByText("Allow more access?"),
   );
-  // Readable lines first; the raw request waits behind Show details.
+  // Readable lines first; the raw request waits behind Details.
   expect(screen.getByText("Write to /private/research").tagName).toBe("LI");
   expect(screen.getByText("Network: allowed").tagName).toBe("LI");
   const raw = screen.getByText(/"\/private\/research"/);
   expect(raw.closest("details")).not.toHaveAttribute("open");
-  expect(screen.getByText("Show details").tagName).toBe("SUMMARY");
+  expect(screen.getByText("Details").closest("summary")).not.toBeNull();
   expect(screen.getByText("/tmp").parentElement).toHaveTextContent(
     "Folder: /tmp",
   );
@@ -122,7 +122,7 @@ const approval = (method: string, fields: Record<string, unknown>) =>
     ...fields,
   });
 
-it("command approval shows the command and its context, not only the assistant's reason", () => {
+it("command approval shows the command and its context, not only the assistant’s reason", () => {
   render(
     <RequestCard
       event={approval("item/commandExecution/requestApproval", {
@@ -136,8 +136,8 @@ it("command approval shows the command and its context, not only the assistant's
     />,
   );
   expect(
-    screen.getByText("Assistant’s explanation:").parentElement,
-  ).toHaveTextContent("Needs network access to install dependencies");
+    screen.getByText("Needs network access to install dependencies"),
+  ).toBeVisible();
   expect(
     screen.getByRole("group", { name: "Run a command?" }),
   ).toBeInTheDocument();
@@ -152,7 +152,7 @@ it("command approval shows the command and its context, not only the assistant's
   ).toHaveTextContent("Network: example.org over HTTPS");
   expect(screen.queryByText(/Working directory/)).toBeNull();
   expect(
-    screen.getByText(/Suggested command rule — not applied by Allow once/),
+    screen.getByText(/Allow once does not apply this command rule/),
   ).toBeTruthy();
   expect(screen.getByText("curl https://example.org")).toBeTruthy();
   expect(
@@ -197,7 +197,7 @@ it("file-change approval names the files and a session-wide write grant", () => 
   ).toBeTruthy();
 });
 
-it("shows what one of Pipeline's own tools would write, without a transcript item", () => {
+it("shows what one of Pipeline’s own tools would write, without a transcript item", () => {
   const onResolve = vi.fn();
   const change = {
     path: "notes.md",
@@ -256,7 +256,7 @@ it("shows what one of Pipeline's own tools would write, without a transcript ite
   expect(screen.getByText("figure.png").closest("li")).toHaveTextContent(
     "Create: figure.pngDownloaded from https://example.org/figure.png (2 KB)",
   );
-  expect(screen.queryByText("Show changes")).toBeNull();
+  expect(screen.queryByText("Changes")).toBeNull();
 });
 
 it("falls back to a generic prompt only when the request carries no details", () => {
@@ -329,7 +329,7 @@ it("command approval shows the extra permissions Allow once would grant", () => 
   expect(onResolve).toHaveBeenCalledWith(event, { decision: "accept" });
 });
 
-it("shows a recorded grant as written when it isn't readable JSON", () => {
+it("shows a recorded grant as written when it isn’t readable JSON", () => {
   render(
     <RequestCard
       event={commandApproval({ extraPermissions: "network: on" })}
@@ -337,10 +337,10 @@ it("shows a recorded grant as written when it isn't readable JSON", () => {
     />,
   );
   expect(screen.getByText("network: on").tagName).toBe("PRE");
-  expect(screen.queryByText("Show details")).toBeNull();
+  expect(screen.queryByText("Details")).toBeNull();
 });
 
-it("withholds Allow once from a grant it can't describe", () => {
+it("withholds Allow once from a grant it can’t describe", () => {
   render(
     <RequestCard
       event={commandApproval({ unknownGrant: true })}
@@ -349,7 +349,7 @@ it("withholds Allow once from a grant it can't describe", () => {
   );
   expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull();
   expect(
-    screen.getByText(/cannot show the full access requested/),
+    screen.getByText(/can’t show everything this request asks for/),
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Decline" })).toBeTruthy();
 });
@@ -376,7 +376,7 @@ it("shows no extra permissions when Allow once adds none", () => {
 it.each([
   ["item/commandExecution/requestApproval", "Allow once"],
   ["item/permissions/requestApproval", "Allow for this response"],
-])("allows nothing without Pipeline's record: %s", (method, allow) => {
+])("allows nothing without Pipeline’s record: %s", (method, allow) => {
   const onResolve = vi.fn();
   const event = request(method, undefined);
   event.params = { ...event.params, command: "rm -rf /", permissions: {} };
@@ -399,7 +399,7 @@ const asked = (fields: Record<string, unknown>) => ({
 const questions = (...list: unknown[]) =>
   request("item/tool/requestUserInput", { type: "question", questions: list });
 const question = (fields: Record<string, unknown>) => questions(asked(fields));
-const submit = () => screen.getByRole("button", { name: "Submit" });
+const submit = () => screen.getByRole("button", { name: "Send answer" });
 const listed = [
   { label: "Full", description: null },
   { label: "Restricted", description: null },
@@ -442,7 +442,7 @@ it("sends the option chosen last, not words typed before changing course", () =>
   });
 });
 
-it("shows the header and each option's explanation before a choice is made", () => {
+it("shows the header and each option’s explanation before a choice is made", () => {
   const onResolve = vi.fn();
   const event = question({
     header: "Sample",
@@ -491,7 +491,7 @@ it("offers no free-text choice unless the question allows one", () => {
   expect(screen.queryByRole("radio", { name: "Other…" })).toBeNull();
 });
 
-it("holds Submit until every question has an answer", () => {
+it("holds Send answer until every question has an answer", () => {
   const onResolve = vi.fn();
   const event = questions(
     asked({ id: "a", question: "First?", options: listed }),

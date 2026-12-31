@@ -41,8 +41,8 @@ export default function WindowTitleBar({
   }, [isMac]);
 
   const vertical = isMac
-    ? "z-40 !h-[24px] !w-[24px] -translate-y-1/2"
-    : "top-0.5 z-10 !h-6 !w-6";
+    ? "z-ui-pane-overlay !h-[24px] !w-[24px] -translate-y-1/2"
+    : "top-0.5 z-ui-sticky !h-6 !w-6";
   const focus =
     "focus-visible:!outline-1 focus-visible:!-outline-offset-1 focus-visible:!outline-ink-muted";
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -91,8 +91,9 @@ export default function WindowTitleBar({
                   {index > 0 && (
                     <>
                       <Icon
+                        size="sm"
                         name="chevron-right"
-                        className="h-3.5 w-3.5 shrink-0 opacity-70"
+                        className="shrink-0 opacity-70"
                       />
                       <span className="sr-only">, </span>
                     </>

@@ -206,7 +206,7 @@ describe("turnWork", () => {
     item("t1", "agentMessage", { text: "Let me check." }),
     item("t1", "agentMessage", { text: "Done." }),
     item("t2", "userMessage", { text: "Thanks" }),
-    item("t2", "agentMessage", { text: "You're welcome." }),
+    item("t2", "agentMessage", { text: "You’re welcome." }),
   ];
 
   it("sums each finished response and anchors it to its answer", () => {
@@ -230,7 +230,7 @@ describe("turnWork", () => {
     expect(turnWork(items.slice(1), [turn("t1")], true).has("t1")).toBe(true);
   });
 
-  it("follows the researcher's message when the response wrote no answer", () => {
+  it("follows the researcher’s message when the response wrote no answer", () => {
     const stopped = [items[0], items[3]];
     const work = turnWork(stopped, [turn("t1")], true).get("t1")!;
     expect(work).toMatchObject({ anchorId: items[0].id, after: true });

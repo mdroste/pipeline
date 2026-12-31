@@ -47,7 +47,7 @@ it("opens at the pointer and hands focus back to something the row can take", ()
   expect(screen.getByRole("treeitem")).toHaveFocus();
 });
 
-it("leaves text fields inside a row to the platform's menu", () => {
+it("leaves text fields inside a row to the platform’s menu", () => {
   function Row() {
     const menu = useContextMenu<string>();
     return (

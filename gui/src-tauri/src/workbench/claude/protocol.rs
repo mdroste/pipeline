@@ -89,7 +89,7 @@ pub(super) fn arguments(
         (true, true) => "Change files in the working folder with Bash.",
         (true, false) if file_tools => "Bash is not available in this conversation on this computer. Use the pipeline project tools for files.",
         (true, false) => "No command or file tool is available in this conversation on this computer. Put file contents in your reply instead.",
-        (false, _) => "Project tools are exposed through the pipeline MCP server. File edits need Allow edits access and use project_edit.",
+        (false, _) => "Project tools are exposed through the pipeline MCP server. File edits need File changes allowed and use project_edit.",
     };
     args.extend(["--append-system-prompt".into(), format!("{}\n\n{project} {shell} Native filesystem and third-party tools are disabled; web access uses the enabled search and page-reading tools. Conversation history is supplied by Pipeline on each turn. Never claim to have run a tool that is unavailable.", effective.developer_instructions)]);
     if let Some(model) = model.filter(|s| !s.is_empty()) {

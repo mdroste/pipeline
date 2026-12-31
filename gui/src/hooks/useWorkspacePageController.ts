@@ -177,7 +177,6 @@ export function useWorkspacePageController({
   const actions = useConversationActions({
     sessionId,
     sessionRef: conversation.sessionRef,
-    snapshotRef: conversation.snapshotRef,
     activeRef: conversation.activeRef,
     hydrate: conversation.hydrate,
   });

@@ -1,132 +1,42 @@
 .pdf-reader {
+  container: pdf-reader / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 420px;
   height: 100%;
   min-width: 0;
 }
-.pdf-toolbars {
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-}
-.pdf-reader {
-  container-type: inline-size;
-  container-name: pdf-reader;
-}
-.pdf-toolbar {
+.pdf-page-controls,
+.pdf-page-field,
+.pdf-toolbar-actions {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 46px;
-  padding: 6px 12px;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}
-.pdf-control-group,
-.pdf-page-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
   flex-shrink: 0;
+  align-items: center;
+  gap: var(--ui-space-1);
 }
-.pdf-page-label {
-  gap: 8px;
+/* The page's label stands beside its field and reads as the bar's text. */
+.pdf-page-field > label {
+  color: inherit;
+  font: inherit;
+}
+.pdf-page-field > input {
+  width: 3rem;
+  margin: 0;
+  padding-inline: var(--ui-space-1);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-page-count {
+  padding-inline: var(--ui-space-1);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .pdf-toolbar-actions {
   margin-left: auto;
 }
-/* A second line keeps a page's own choice in view in a narrow window. */
-.pdf-toolbar:has(.pdf-toolbar-extra) {
-  flex-wrap: wrap;
-}
-.pdf-toolbar-extra {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.pdf-page-count {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  padding: 0 4px;
-}
-.pdf-toolbar-divider {
-  height: 18px;
-  width: 1px;
-  flex-shrink: 0;
-  background: var(--ui-border);
-  margin: 0 3px;
-}
-.pdf-page-input {
-  width: 3rem;
-  height: 30px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.pdf-zoom-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 88px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-text);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.pdf-zoom-trigger:hover:not(:disabled),
-.pdf-zoom-trigger[aria-expanded="true"] {
-  background: var(--ui-sunken);
-}
-.pdf-toolbar button:disabled,
-.pdf-findbar button:disabled {
-  opacity: 0.4;
-}
 .pdf-reader :is(button, input, [tabindex]):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: -2px;
-}
-.pdf-findbar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: min(100%, 520px);
-  margin-left: auto;
-  padding: 6px 12px;
-  border-top: 1px solid var(--ui-border);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}
-.pdf-findbar input {
-  min-width: 0;
-  flex: 1;
-  height: 30px;
-  padding: 0 6px;
-  background: transparent;
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-text);
-}
-.pdf-find-submit,
-.pdf-find-count {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.pdf-selection-mode {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-sunken);
-  color: var(--ui-text);
-  font-size: var(--ui-text-label);
 }
 .pdf-layout {
   display: flex;
@@ -167,21 +77,6 @@
 .pdf-outline {
   overflow: auto;
   padding: 8px;
-}
-.pdf-outline p {
-  padding: 8px;
-}
-.pdf-outline > button {
-  display: block;
-  text-align: left;
-  width: 100%;
-  padding: 8px;
-  border-radius: var(--ui-radius-sm);
-  overflow-wrap: anywhere;
-}
-.pdf-outline > button:hover {
-  background: var(--ui-sunken);
-  color: var(--ui-text);
 }
 .pdf-thumbnail-scroll {
   flex: 1;
@@ -238,73 +133,29 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-@container pdf-reader (max-width: 540px) {
-  .pdf-toolbar {
-    gap: 2px;
-    padding-inline: 6px;
-  }
-  .pdf-toolbar .pdf-zoom-step,
-  .pdf-page-caption {
+@container viewer-bar (max-width: 540px) {
+  .pdf-page-field > label,
+  .pdf-page-controls ~ .file-zoom > .file-zoom-step {
     display: none;
   }
+  .pdf-page-field > input {
+    width: 2.5rem;
+  }
+}
+@container pdf-reader (max-width: 540px) {
   .pdf-layout {
     position: relative;
   }
   .pdf-sidebar {
     position: absolute;
     inset: 0 auto 0 0;
-    z-index: 10;
+    z-index: var(--ui-z-sticky);
     box-shadow: var(--ui-shadow-2);
-  }
-  .pdf-page-input {
-    width: 2.5rem;
-  }
-  .pdf-zoom-trigger {
-    min-width: 78px;
-    gap: 4px;
-  }
-  .pdf-findbar {
-    padding-inline: 6px;
-  }
-}
-@container pdf-reader (max-width: 360px) {
-  .pdf-toolbar-divider {
-    display: none;
-  }
-  .pdf-control-group {
-    gap: 0;
-  }
-  .pdf-toolbar .ui-icon-button {
-    width: 28px;
-  }
-  .pdf-zoom-trigger {
-    min-width: 70px;
-    padding-inline: 4px;
-  }
-  .pdf-page-count {
-    padding-inline: 3px;
-  }
-}
-@container pdf-reader (max-width: 400px) {
-  .pdf-findbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 32px 32px 32px 40px;
-  }
-  .pdf-findbar > svg {
-    display: none;
-  }
-  .pdf-findbar input {
-    grid-column: span 4;
-    width: 100%;
-  }
-  .pdf-find-count {
-    grid-column: span 2;
-    padding-left: 6px;
   }
 }
 .pdf-research-selection {
   position: absolute;
-  z-index: 6;
+  z-index: calc(var(--ui-z-raised) + 5);
   border: 2px solid var(--ui-accent);
   background: var(--ui-sunken);
   pointer-events: none;
@@ -333,7 +184,7 @@
 
 .pdf-passage-fragment {
   position: absolute;
-  z-index: 6;
+  z-index: calc(var(--ui-z-raised) + 5);
   background: color-mix(in srgb, var(--ui-accent) 26%, transparent);
   pointer-events: none;
 }

@@ -5,6 +5,7 @@ import { useMemo, useRef } from "react";
 import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import Tooltip from "../ui/Tooltip";
+import { plural } from "../lib/format";
 import { findUnknownPlaceholders } from "../lib/workflowLint";
 import {
   placeholdersFor,
@@ -84,15 +85,12 @@ export default function PromptEditor({
         onChange={(e) => onChange(e.target.value)}
         spellCheck={false}
         rows={rows}
-        className={`ui-input ${fillHeight ? "flex-1 min-h-0" : ""} w-full resize-none p-4 font-mono leading-relaxed`}
+        className={`ui-input ${fillHeight ? "flex-1 min-h-0" : ""} w-full resize-none p-4 text-ui-body leading-relaxed`}
       />
       {lintHits.length > 0 && (
-        <Notice tone="warning" className="mt-2 text-ui-meta">
+        <Notice tone="warning" className="mt-2">
           <span className="font-medium">
-            {lintHits.length === 1
-              ? "1 unknown placeholder"
-              : `${lintHits.length} unknown placeholders`}
-            :
+            {plural(lintHits.length, "unknown placeholder")}:
           </span>{" "}
           <span className="font-mono">
             {lintHits
@@ -101,9 +99,11 @@ export default function PromptEditor({
               .join(", ")}
             {lintHits.length > 5 ? ", …" : ""}
           </span>
-          <span className="ml-1">
-            — these placeholders will reach the model unchanged.
-          </span>
+          <p>
+            {lintHits.length === 1
+              ? "It reaches the model unchanged."
+              : "They reach the model unchanged."}
+          </p>
         </Notice>
       )}
     </div>

@@ -322,6 +322,31 @@ fn trash_lists_the_recorded_deletion_time_and_restore_clears_it() {
 }
 
 #[test]
+fn trash_lists_the_newest_first_across_the_end_of_daylight_saving() {
+    let temp = tempfile::tempdir().unwrap();
+    let trash = temp.path().join("trash/runs");
+    // Twice an hour through the nights the clocks go back in Europe and
+    // North America, so it covers the zone this computer is set to.
+    let mut newest_first = Vec::new();
+    for night in ["2026-10-25T00:15:00Z", "2026-11-01T04:15:00Z"] {
+        let night = chrono::DateTime::parse_from_rfc3339(night).unwrap();
+        for half_hours in 0..12 {
+            let run_id = format!("run_{}_{half_hours}", night.timestamp());
+            trashed_run(&trash, &run_id);
+            let moved = night + chrono::Duration::minutes(half_hours * 30);
+            record_trashed_at(&trash, &run_id, moved.with_timezone(&chrono::Utc)).unwrap();
+            newest_first.insert(0, run_id);
+        }
+    }
+    let listed: Vec<String> = list_trashed_runs_in(&trash, chrono::Utc::now())
+        .unwrap()
+        .into_iter()
+        .map(|run| run.run_id)
+        .collect();
+    assert_eq!(listed, newest_first);
+}
+
+#[test]
 fn only_a_run_folder_still_in_trash_counts_as_trashed() {
     let temp = tempfile::tempdir().unwrap();
     let trash = temp.path().join("trash/runs");

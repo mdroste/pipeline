@@ -33,13 +33,14 @@ const claude = (overrides: Partial<DepStatus> = {}): DepStatus => ({
 
 const waiting: DepsReport = {
   ready: false,
-  deps: [claude({ plan_notice_needed: true })],
+  deps: [claude({ plan_notice_needed: true, plan_waits_for_notice: true })],
 };
 
 // Settings as the native side holds them: a save changes what the next read
 // returns.
 let stored: Settings;
 let failSave = false;
+let failLoad = false;
 
 function respond(command: string, args?: { settings?: Partial<Settings> }) {
   switch (command) {
@@ -57,6 +58,7 @@ function respond(command: string, args?: { settings?: Partial<Settings> }) {
         loginInProgress: false,
       });
     case "get_settings":
+      if (failLoad) return Promise.reject(new Error("The file is busy."));
       return Promise.resolve({ settings: stored, warnings: [] });
     case "save_settings":
       if (failSave) return Promise.reject(new Error("The disk is full."));
@@ -94,6 +96,7 @@ beforeEach(() => {
   localStorage.clear();
   stored = { ...makeSettings(), ...claudePlanAnswer(false) };
   failSave = false;
+  failLoad = false;
   invoke.mockReset().mockImplementation(respond);
 });
 
@@ -129,9 +132,11 @@ describe("Welcome card", () => {
     });
     await waitFor(() => expect(box).toBeEnabled());
     expect(box).not.toBeChecked();
-    expect(
-      within(card).getByRole("button", { name: "Get started" }),
-    ).toHaveFocus();
+    await waitFor(() =>
+      expect(
+        within(card).getByRole("button", { name: "Get started" }),
+      ).toHaveFocus(),
+    );
     expect(saves()).toEqual([]);
   });
 
@@ -171,11 +176,28 @@ describe("Welcome card", () => {
     await waitFor(() => expect(box).toBeEnabled());
     await user.click(box);
     expect(await within(card).findByRole("alert")).toHaveTextContent(
-      "Couldn’t save your answer: The disk is full.",
+      "Couldn’t save your answer. The disk is full.",
     );
     expect(box).not.toBeChecked();
     expect(box).toBeEnabled();
     expect(onCheckDependencies).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved answer when the settings can’t be read again", async () => {
+    const user = userEvent.setup();
+    const { onCheckDependencies } = renderHost();
+    const card = await welcome();
+    const box = within(card).getByRole("checkbox", {
+      name: CLAUDE_PLAN_STATEMENT,
+    });
+    await waitFor(() => expect(box).toBeEnabled());
+    failLoad = true;
+    await user.click(box);
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(stored.claude_plan_notice).toBe(1);
+    expect(box).toBeChecked();
+    expect(within(card).queryByRole("alert")).toBeNull();
+    expect(onCheckDependencies).toHaveBeenCalledOnce();
   });
 
   it("continues to the guide without an answer and does not come back", async () => {
@@ -262,6 +284,42 @@ describe("Claude plan notice in the guide", () => {
     ]);
     expect(onCheckDependencies).toHaveBeenCalled();
   });
+
+  it("does not ask again while readiness is being read", async () => {
+    const user = userEvent.setup();
+    // Someone who used Pipeline before reopens the guide from Home.
+    localStorage.setItem("pipeline.ui.route", "#/home");
+    const { rerender, onCheckDependencies } = renderHost({
+      ready: false,
+      deps: [],
+    });
+    act(() => openGetStarted("setup"));
+    const host = (dependencies: DepsReport) => (
+      <GetStartedHost
+        dependencies={dependencies}
+        dependenciesLoading={false}
+        onCheckDependencies={onCheckDependencies}
+        onNewReview={vi.fn()}
+        onNewProject={vi.fn()}
+      />
+    );
+    rerender(host(waiting));
+    const dialog = await guide();
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Review notice" }),
+    );
+    await user.click(
+      within(await notice()).getByRole("button", { name: "I understand" }),
+    );
+    await within(dialog).findByText("Connected");
+    // Closed before the check that the answer started has come back.
+    await user.click(within(dialog).getByRole("button", { name: /^Close/ }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    // The notice opens a moment later when it does, so wait for it in vain.
+    await expect(
+      screen.findByRole("dialog", undefined, { timeout: 300 }),
+    ).rejects.toThrow();
+  });
 });
 
 describe("Claude plan notice after an update", () => {
@@ -282,6 +340,17 @@ describe("Claude plan notice after an update", () => {
     renderHost();
     await act(async () => {});
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["an API key", claude({ authenticated: true, version: "direct API" })],
+    ["Console billing", claude({ authenticated: true })],
+  ])("asks when reviews are ready on %s", async (_, dep) => {
+    renderHost({
+      ready: true,
+      deps: [{ ...dep, plan_waits_for_notice: true }],
+    });
+    expect(await notice()).toBeVisible();
   });
 
   it("saves the confirmation and reads readiness again", async () => {
@@ -308,7 +377,7 @@ describe("Claude plan notice after an update", () => {
       within(prompt).getByRole("button", { name: "I understand" }),
     );
     expect(await within(prompt).findByRole("alert")).toHaveTextContent(
-      "Couldn’t save your answer: The disk is full.",
+      "Couldn’t save your answer. The disk is full.",
     );
     expect(onCheckDependencies).not.toHaveBeenCalled();
   });

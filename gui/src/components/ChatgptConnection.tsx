@@ -2,24 +2,27 @@ import {
   chatgptAccountClient,
   PLAN_USE_OFF,
 } from "../lib/chatgptAccountClient";
+import { chatgptConnectionState } from "../lib/connectionStatus";
 import {
   afterSignIn,
   allowAutomations,
   openChatgptUsage,
+  SIGN_IN_AGAIN,
 } from "../lib/chatgptNotes";
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceModelCatalog } from "../lib/workbench/runtimeTypes";
-import ReportIssueLink from "./ReportIssueLink";
-import { Badge, Button, IconButton, Notice } from "../ui";
+import { plural } from "../lib/format";
+import { Button, Fold, IconButton, Notice } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Icon } from "../ui/icons";
+import ConnectionPill from "./settings/ConnectionPill";
 import useChatgptAccount, {
   type ChatgptAccount,
 } from "./settings/useChatgptAccount";
 
 /**
  * The ChatGPT account panel. Settings passes the reader it shares with the
- * OpenAI card's status pill; on its own the panel reads the account itself.
+ * rest of the ChatGPT card; on its own the panel reads the account itself.
  * A status line (state and email), one main action, and a More menu for the
  * rest. Usage lives in ChatGPT, which tells connected apps nothing about it.
  */
@@ -37,7 +40,8 @@ export default function ChatgptConnection({
     onStatusChange,
     enabled: !shared,
   });
-  const { status, busy, error, identity, act, isCurrent } = shared ?? own;
+  const { status, pollError, busy, error, identity, act, isCurrent } =
+    shared ?? own;
   const signedIn = status?.account.status === "chatgpt";
   const planOff = status?.account.unsupportedAccountType === PLAN_USE_OFF;
   const [catalog, setCatalog] = useState<WorkspaceModelCatalog | null>(null);
@@ -59,23 +63,18 @@ export default function ChatgptConnection({
   return (
     <div role="group" aria-label="ChatGPT account" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm">
-          {signedIn ? (
-            <>
-              <Badge kind="ok" label="Signed in" showLabel />
-              {status.account.email && (
+        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui-label">
+          <ConnectionPill
+            live
+            state={chatgptConnectionState(status ?? undefined, pollError)}
+          />
+          {signedIn
+            ? status.account.email && (
                 <span className="truncate">· {status.account.email}</span>
-              )}
-            </>
-          ) : planOff ? (
-            "Pipeline can't use your ChatGPT plan yet."
-          ) : status?.signInAgain ? (
-            "Pipeline connects to ChatGPT in a new way. Sign in again to keep using it."
-          ) : status ? (
-            "Not signed in to ChatGPT."
-          ) : (
-            "Checking ChatGPT account…"
-          )}
+              )
+            : planOff
+              ? "Pipeline can’t use your ChatGPT plan yet."
+              : status?.signInAgain && SIGN_IN_AGAIN}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
           {signedIn ? (
@@ -163,32 +162,31 @@ export default function ChatgptConnection({
         </div>
       </div>
       {status?.loginInProgress && (
-        <p className="text-sm">Finish signing in to ChatGPT in your browser.</p>
+        <p className="text-ui-body">
+          Finish signing in to ChatGPT in your browser.
+        </p>
       )}
       {catalog && (
-        <details className="settings-disclosure">
-          <summary>
-            Available models <span>{catalog.models.length} models</span>
-          </summary>
-          <div className="space-y-2">
-            {catalog.models.map((model) => (
-              <p className="text-sm" key={model.id}>
-                {model.displayName}
-                {model.isDefault ? " · Default" : ""}
-                <span className="ml-2 text-xs text-ink-muted">
-                  {model.supportedReasoningEfforts
-                    .map((effort) => effort.reasoningEffort)
-                    .join(" · ")}
-                </span>
-              </p>
-            ))}
-          </div>
-        </details>
+        <Fold
+          title="Available models"
+          detail={plural(catalog.models.length, "model")}
+        >
+          {catalog.models.map((model) => (
+            <p className="text-ui-body" key={model.id}>
+              {model.displayName}
+              {model.isDefault ? " · Default" : ""}
+              <span className="ui-muted ml-2">
+                {model.supportedReasoningEfforts
+                  .map((effort) => effort.reasoningEffort)
+                  .join(" · ")}
+              </span>
+            </p>
+          ))}
+        </Fold>
       )}
       {error && (
         <Notice tone="error" role="alert">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
     </div>

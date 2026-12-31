@@ -147,7 +147,7 @@ describe("DefaultModelSettings", () => {
     await chooseOption(
       user,
       screen.getByLabelText("Default provider"),
-      "OpenAI",
+      "ChatGPT",
     );
     expect(latest).toMatchObject({
       preferred_provider: "codex",
@@ -182,15 +182,15 @@ describe("DefaultModelSettings", () => {
 
     const provider = screen.getByLabelText("Default provider");
     expect(await selectOptionLabels(user, provider)).toEqual([
-      "Anthropic",
-      "OpenAI",
-      "Google",
-      "Local / custom",
+      "Claude",
+      "ChatGPT",
+      "Gemini",
+      "Local models",
     ]);
     expect(selectValue(provider)).toBe("claude");
     const connection = screen.getByLabelText("Default connection");
     expect(await selectOptionLabels(user, connection)).toHaveLength(3);
-    await chooseOption(user, connection, "Claude Code · Console billing");
+    await chooseOption(user, connection, "Claude Code with Console billing");
     expect(latest).toMatchObject({
       preferred_provider: "claude",
       claude_access_mode: "code_api",
@@ -198,12 +198,12 @@ describe("DefaultModelSettings", () => {
       default_effort: "",
     });
     expect(connection).toHaveAccessibleDescription(
-      /Uses your Console sign-in in Claude Code/,
+      /API use is billed to your Console account/,
     );
     await user.click(screen.getByLabelText("Default model"));
     await user.click(screen.getByRole("option", { name: "OPUS" }));
     await chooseOption(user, screen.getByLabelText("Default thinking"), "High");
-    await chooseOption(user, connection, "Direct API · API key");
+    await chooseOption(user, connection, "Anthropic API key");
     expect(latest).toMatchObject({
       preferred_provider: "claude",
       claude_access_mode: "api",
@@ -211,13 +211,11 @@ describe("DefaultModelSettings", () => {
       default_effort: "",
     });
     expect(connection).toHaveAccessibleDescription(
-      /Uses the Anthropic API key saved in Pipeline/,
+      /API use is billed by the provider/,
     );
-    await chooseOption(user, connection, "Claude Code · Subscription");
+    await chooseOption(user, connection, "Claude plan");
     expect(latest.claude_access_mode).toBe("subscription");
-    expect(connection).toHaveAccessibleDescription(
-      /Uses your Claude Code subscription sign-in/,
-    );
+    expect(connection).not.toHaveAccessibleDescription();
   });
 
   it.each([
@@ -256,7 +254,7 @@ describe("DefaultModelSettings", () => {
     },
   );
 
-  it("retains each provider's connection when switching providers", async () => {
+  it("retains each provider’s connection when switching providers", async () => {
     const user = userEvent.setup();
     render(
       <Harness
@@ -270,11 +268,11 @@ describe("DefaultModelSettings", () => {
       />,
     );
     const provider = screen.getByLabelText("Default provider");
-    await chooseOption(user, provider, "OpenAI");
+    await chooseOption(user, provider, "ChatGPT");
     expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
       "openai-api",
     );
-    await chooseOption(user, provider, "Anthropic");
+    await chooseOption(user, provider, "Claude");
     expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
       "claude-code-api",
     );
@@ -287,10 +285,10 @@ describe("DefaultModelSettings", () => {
     await chooseOption(
       user,
       screen.getByLabelText("Default connection"),
-      "Claude Code · Subscription",
+      "Claude plan",
     );
-    await chooseOption(user, provider, "OpenAI");
-    await chooseOption(user, provider, "Anthropic");
+    await chooseOption(user, provider, "ChatGPT");
+    await chooseOption(user, provider, "Claude");
     expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
       "claude",
     );
@@ -318,7 +316,7 @@ describe("DefaultModelSettings", () => {
     });
   });
 
-  it("labels connections that aren't ready but still lets you pick them", async () => {
+  it("labels connections that aren’t ready but still lets you pick them", async () => {
     const user = userEvent.setup();
     render(
       <Harness
@@ -340,24 +338,20 @@ describe("DefaultModelSettings", () => {
 
     const connection = screen.getByLabelText("Default connection");
     expect(await selectOptionLabels(user, connection)).toEqual([
-      "Claude Code · Subscription",
-      "Claude Code · Console billing",
-      "Direct API · API key (not connected)",
+      "Claude plan",
+      "Claude Code with Console billing",
+      "Anthropic API key · API key needed",
     ]);
-    await chooseOption(
-      user,
-      connection,
-      "Direct API · API key (not connected)",
-    );
+    await chooseOption(user, connection, "Anthropic API key · API key needed");
     expect(latest.claude_access_mode).toBe("api");
 
     await chooseOption(
       user,
       screen.getByLabelText("Default provider"),
-      "Google",
+      "Gemini",
     );
     expect(latest.preferred_provider).toBe("antigravity");
-    expect(screen.getByText("Not connected.")).toBeVisible();
+    expect(screen.getByText("API key needed")).toBeVisible();
     expect(
       screen.queryByLabelText("Default connection"),
     ).not.toBeInTheDocument();
@@ -382,7 +376,7 @@ describe("DefaultModelSettings", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("uses the local server's own model setting", async () => {
+  it("uses the local server’s own model setting", async () => {
     const user = userEvent.setup();
     render(
       <Harness
@@ -398,7 +392,7 @@ describe("DefaultModelSettings", () => {
 });
 
 describe("the shared default", () => {
-  it("clears its model when its connection's access mode changes", () => {
+  it("clears its model when its connection’s access mode changes", () => {
     const settings = {
       ...makeSettings(),
       default_model: "opus",
@@ -421,10 +415,10 @@ describe("the shared default", () => {
         { ...makeSettings(), default_model: "opus", default_effort: "high" },
         catalogs,
       ),
-    ).toBe("Claude Code · OPUS · High");
+    ).toBe("Claude plan · OPUS · High");
     // An unset default names who picks the model rather than "Automatic".
     expect(defaultModelSummary(makeSettings(), catalogs)).toBe(
-      "Claude Code · Claude Code's choice",
+      "Claude plan · Claude Code’s choice",
     );
   });
 

@@ -10,10 +10,10 @@ import { describeStep } from "./language";
 /** Every automation kind shares one status badge and vocabulary, so the
  *  list, the detail panes and the Dashboard say the same word. */
 export function Status({ state }: { state: string }) {
-  return <WorkStatus state={state} className="task-status" />;
+  return <WorkStatus state={state} />;
 }
 
-/** Opens the page where a check that changed is approved. */
+/** Opens the page where a command that changed is approved. */
 export function OpenCommands({ projectId }: { projectId: string }) {
   return (
     <Button
@@ -36,15 +36,15 @@ export function OpenCommands({ projectId }: { projectId: string }) {
  *  shown inline after the badge. */
 export function StatusDetail({ state, kind }: { state: string; kind: string }) {
   const detail = workStatus(state, kind).detail;
-  return detail ? <span className="task-muted"> · {detail}</span> : null;
+  return detail ? <span className="ui-muted"> · {detail}</span> : null;
 }
 
 /** Stop asks first in every automation detail pane, with the same words. */
 export function confirmStop(name: string) {
   return confirmDialog(
-    "The current step is cancelled. Finished work stays available. A stopped automation can't be resumed.",
+    "The current step stops. Finished work stays available. A stopped automation can’t be resumed.",
     {
-      title: `Stop ${name}?`,
+      title: `Stop “${name}”?`,
       confirmLabel: "Stop automation",
       cancelLabel: "Keep running",
       destructive: true,
@@ -63,7 +63,7 @@ export function confirmDelete(name: string, kind: AutomationKind) {
       title:
         kind === "discovery"
           ? `Delete the discovery “${name}”?`
-          : `Delete ${name}?`,
+          : `Delete “${name}”?`,
       confirmLabel: "Delete automation",
       cancelLabel: "Keep automation",
       destructive: true,
@@ -92,7 +92,7 @@ export function DeleteButton({
 }
 
 /** Read-only outline: each row is the step name plus a plain-language
- * sentence — never an internal kind id. */
+ * sentence, never an internal kind id. */
 export function Outline({
   steps,
   chain,

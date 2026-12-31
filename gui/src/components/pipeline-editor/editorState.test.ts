@@ -52,18 +52,18 @@ describe("renaming an extra input", () => {
   });
 
   it("moves the readers of the renamed input only", () => {
-    const { config: next, removedSelectors } = prepareExtractionChange(
+    const { config: next, affectedSteps } = prepareExtractionChange(
       config(
         ["letter", "rubric"],
         [reader("s1", "letter"), reader("s2", "rubric")],
       ),
       { extra_inputs: slots(["letter", "scores"]) },
     );
-    expect(removedSelectors).toBe(0);
+    expect(affectedSteps).toBe(0);
     expect(readKeys(next)).toEqual({ s1: ["letter"], s2: ["scores"] });
   });
 
-  it("does not merge readers when the new key is another input's key", () => {
+  it("does not merge readers when the new key is another input’s key", () => {
     const { config: next } = prepareExtractionChange(
       config(
         ["letter", "rubric"],

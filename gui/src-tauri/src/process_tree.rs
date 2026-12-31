@@ -355,10 +355,19 @@ pub(crate) fn kill_process(pid: u32) {
     }
 }
 
+// Whether each process this thread signalled was still its own to signal.
+#[cfg(all(test, unix))]
+thread_local! {
+    pub(crate) static SIGNALLED_OWNED: std::cell::RefCell<Vec<bool>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn kill_untracked_process(pid: u32) {
     if pid == 0 || pid > i32::MAX as u32 {
         return;
     }
+    #[cfg(all(test, unix))]
+    SIGNALLED_OWNED.with(|seen| seen.borrow_mut().push(exited_unreaped(pid).is_ok()));
     #[cfg(unix)]
     {
         // Validate PID fits in a positive i32 to prevent overflow when negating

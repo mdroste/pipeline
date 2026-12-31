@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { highlightedSource, languageId } from "../../lib/codeHighlight";
 import { copyText, copyToClipboard } from "../../lib/clipboard";
-import { ContextMenu, MenuItem, useContextMenu } from "../../ui";
+import { Button, ContextMenu, MenuItem, useContextMenu } from "../../ui";
 import "./files.css";
 
 /** A code block as fenced Markdown, with a fence longer than any inside it. */
@@ -44,16 +44,17 @@ export default function HighlightedCode({
       {copy && (
         <div className="file-code-toolbar">
           <span>{languageId(language)}</span>
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="quiet"
             onClick={() =>
               void copyToClipboard(text).then((copied) =>
-                setStatus(copied ? "Copied" : "Couldn't copy"),
+                setStatus(copied ? "Copied" : "Couldn’t copy"),
               )
             }
           >
             {status || "Copy code"}
-          </button>
+          </Button>
         </div>
       )}
       <pre>

@@ -208,10 +208,7 @@ async fn committed_literature_lookup_is_adopted_by_retry_without_dispatch() {
 #[tokio::test]
 async fn nested_action_limit_prevents_second_dispatch_after_restart() {
     let (_temp, m) = coordinator_fixture();
-    let mut group = chain(vec![
-        step("first", Action::Delay { seconds: 0 }),
-        step("second", Action::Delay { seconds: 0 }),
-    ]);
+    let mut group = chain(vec![note("first"), note("second")]);
     group.limits.max_actions = 1;
     let run = m
         .store
@@ -230,6 +227,7 @@ async fn nested_action_limit_prevents_second_dispatch_after_restart() {
         )
         .unwrap();
     m.tick().await.unwrap();
+    settled(&m, &run.id).await;
     m.store.recover().unwrap();
     m.tick().await.unwrap();
     let r = m.store.get(&run.id).unwrap();
@@ -327,7 +325,7 @@ fn relocated_tree_verifies_its_members() {
 #[tokio::test]
 async fn retry_does_not_refill_a_groups_action_budget() {
     let (_temp, m) = coordinator_fixture();
-    let mut group = chain(vec![step("leaf", Action::Delay { seconds: 0 })]);
+    let mut group = chain(vec![note("leaf")]);
     group.limits.max_actions = 1;
     let mut r = m
         .store
@@ -404,7 +402,7 @@ fn a_json_reply_cannot_grant_access_to_another_runs_captured_file() {
 #[tokio::test]
 async fn retry_keeps_group_charges_while_a_sibling_is_in_free_backoff() {
     let (_temp, m) = coordinator_fixture();
-    let mut group = chain(vec![step("leaf", Action::Delay { seconds: 0 })]);
+    let mut group = chain(vec![note("leaf")]);
     group.limits.max_actions = 1;
     let mut r = m
         .store

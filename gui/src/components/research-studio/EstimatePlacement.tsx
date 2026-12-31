@@ -1,8 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Button,
   Checkbox,
   EmptyState,
+  Fact,
+  Facts,
+  Field,
   Notice,
   Select,
   Sheet,
@@ -14,7 +17,7 @@ import type { ResearchResultV1 } from "../../lib/workbench/executionTypes";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
 import { placeEstimate, sameEstimate } from "../../lib/estimatePlacement";
 import { studioClient } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 
 export default function EstimatePlacement({
   ws,
@@ -39,8 +42,6 @@ export default function EstimatePlacement({
   >([]);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const resultLabel = useId(),
-    placementLabel = useId();
   const changed = () => {
     setPreview([]);
     setError("");
@@ -53,10 +54,7 @@ export default function EstimatePlacement({
         if (live) setResults(rows);
       })
       .catch((e) => {
-        if (live)
-          setError(
-            `Couldn't load recorded estimates. ${workbenchErrorMessage(e)}`,
-          );
+        if (live) setError(couldnt("load recorded estimates", e));
       });
     return () => {
       live = false;
@@ -92,14 +90,17 @@ export default function EstimatePlacement({
               ),
             );
           } catch (e) {
-            throw new Error(source + " — " + workbenchErrorMessage(e));
+            throw new Error(`${source}: ${workbenchErrorMessage(e)}`);
           }
         }
         setPreview(rows);
       }
     } catch (e) {
       setError(
-        `Couldn't ${preview.length ? "stage the edits" : "preview the placements"}. ${workbenchErrorMessage(e)}`,
+        couldnt(
+          `${preview.length ? "stage the edits" : "preview the placements"}`,
+          e,
+        ),
       );
       setPreview([]);
     } finally {
@@ -119,61 +120,61 @@ export default function EstimatePlacement({
         {result && results ? (
           <>
             <fieldset disabled={busy} className="space-y-3" onChange={changed}>
-              <div className="ui-field">
-                <span id={resultLabel} className="ui-field-label">
-                  Result
-                </span>
-                <Select
-                  labelledBy={resultLabel}
-                  className="w-full"
-                  disabled={busy}
-                  value={String(next)}
-                  onChange={(value) => {
-                    setNext(Number(value));
-                    setPrevious(-1);
-                    changed();
-                  }}
-                  options={results.map((r, i) => ({
-                    value: String(i),
-                    label: `${r.estimand} · ${r.estimate} ${r.units} · ${r.resultId}`,
-                  }))}
-                />
-              </div>
-              <p>
-                Sample {result.sampleId} · Specification{" "}
-                {result.specificationId}
-              </p>
-              <div className="ui-field">
-                <span id={placementLabel} className="ui-field-label">
-                  Placement
-                </span>
-                <Select
-                  labelledBy={placementLabel}
-                  className="w-full"
-                  disabled={busy}
-                  value={String(previous)}
-                  onChange={(value) => {
-                    setPrevious(Number(value));
-                    changed();
-                  }}
-                  options={[
-                    {
-                      value: "-1",
-                      label: "Replace a {{estimate}} placeholder",
-                    },
-                    ...results.flatMap((r, i) =>
-                      sameEstimate(r, result)
-                        ? [
-                            {
-                              value: String(i),
-                              label: `Update ${r.estimate} ${r.units} from ${r.resultId}`,
-                            },
-                          ]
-                        : [],
-                    ),
-                  ]}
-                />
-              </div>
+              <Field label="Result">
+                {(field) => (
+                  <Select
+                    id={field.id}
+                    labelledBy={field.labelId}
+                    className="w-full"
+                    disabled={busy}
+                    value={String(next)}
+                    onChange={(value) => {
+                      setNext(Number(value));
+                      setPrevious(-1);
+                      changed();
+                    }}
+                    options={results.map((r, i) => ({
+                      value: String(i),
+                      label: `${r.estimand} · ${r.estimate} ${r.units} · ${r.resultId}`,
+                    }))}
+                  />
+                )}
+              </Field>
+              <Facts layout="inline">
+                <Fact label="Sample">{result.sampleId}</Fact>
+                <Fact label="Specification">{result.specificationId}</Fact>
+              </Facts>
+              <Field label="Placement">
+                {(field) => (
+                  <Select
+                    id={field.id}
+                    labelledBy={field.labelId}
+                    className="w-full"
+                    disabled={busy}
+                    value={String(previous)}
+                    onChange={(value) => {
+                      setPrevious(Number(value));
+                      changed();
+                    }}
+                    options={[
+                      {
+                        value: "-1",
+                        label: "Replace a {{estimate}} placeholder",
+                      },
+                      ...results.flatMap((r, i) =>
+                        sameEstimate(r, result)
+                          ? [
+                              {
+                                value: String(i),
+                                label: `Update ${r.estimate} ${r.units} from ${r.resultId}`,
+                              },
+                            ]
+                          : [],
+                      ),
+                    ]}
+                  />
+                )}
+              </Field>
               <TextField
                 label="Decimal places"
                 type="number"
@@ -207,10 +208,12 @@ export default function EstimatePlacement({
                 <strong>
                   {p.source.path} · line {p.line}
                 </strong>
-                <pre className="whitespace-pre-wrap text-ink-muted">
-                  {p.before}
+                <pre className="whitespace-pre-wrap bg-diff-del">
+                  − {p.before}
                 </pre>
-                <pre className="whitespace-pre-wrap">{p.after}</pre>
+                <pre className="whitespace-pre-wrap bg-diff-add">
+                  + {p.after}
+                </pre>
               </div>
             ))}
             <Button

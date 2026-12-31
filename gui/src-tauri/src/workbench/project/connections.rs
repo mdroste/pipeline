@@ -52,7 +52,7 @@ pub fn save_connection(
         return put(store, ws, &old.id, "connection", expected, &body);
     }
     let directory = root(store, ws)?;
-    let identity = crate::workbench::store::root_identity(&directory)?;
+    let identity = store.folder_identity(&store.workspace(ws)?, &directory)?;
     let mut remote_identity = Value::Null;
     let mut observed_revisions = Value::Null;
     let mut branch = None;
@@ -84,7 +84,7 @@ pub fn save_connection(
                 .next()
                 .is_some()
         {
-            return Err(WorkbenchError::conflict("This folder contains older Pipeline task copies in .pipeline-tasks. Finish or discard those copies and move any retained folder outside Dropbox before connecting. New copies use private app storage."));
+            return Err(WorkbenchError::conflict("This folder contains older copies of assistant edits in .pipeline-tasks. Finish or discard those edits and move any retained folder outside Dropbox before connecting. New copies use private app storage."));
         }
         if store.root_path().starts_with(&directory) {
             return Err(WorkbenchError::invalid(
@@ -190,11 +190,10 @@ pub fn check_transport_action(
 ) -> WorkbenchResult<()> {
     if let Some(connection) = connection(store, ws)? {
         if connection.body["active"] == true {
-            if connection.body["rootIdentity"]
-                != crate::workbench::store::root_identity(&root(store, ws)?)?
-            {
+            let saved = connection.body["rootIdentity"].as_str().unwrap_or_default();
+            if !store.is_folder(ws, saved, &root(store, ws)?)? {
                 return Err(WorkbenchError::conflict(
-                    "The connected folder changed; disconnect and reconnect its mapping",
+                    "This project now uses another folder than the connected one. In Project settings, choose Disconnect under Version control, then connect again",
                 ));
             }
             if connection.body["provider"] == "dropbox"

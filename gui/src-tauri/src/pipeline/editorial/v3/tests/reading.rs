@@ -320,8 +320,10 @@ fn every_paragraph_that_reads_as_ai_is_edited_and_the_back_gives_way_first() {
     assert_eq!(sizes(&calls), [15; 4]);
     let kept: Vec<usize> = (1..=58).chain([64, 65]).collect();
     assert_eq!(calls.concat(), kept);
-    assert!(short.reading_notes[0]
-        .starts_with("Suggestions were written for 60 of the 70 paragraphs that read as AI"));
+    // Which of them get suggestions is for a later step to say.
+    assert!(short.reading_notes[0].starts_with(
+        "The review checks the sentences of up to 60 of the 70 paragraphs that read as AI:"
+    ));
 }
 
 #[test]
@@ -385,6 +387,121 @@ fn the_writer_follows_only_paragraphs_with_no_clear_signs() {
         .filter(|number| *number != teachers)
         .collect();
     assert!(text(&most).starts_with("MARKED SENTENCES"));
+}
+
+#[test]
+fn a_long_paper_leaves_its_back_without_suggestions_and_each_sentence_says_so() {
+    // Three marks in each of 134 paragraphs are more than twenty writers take.
+    let body = |count: usize| format!("{FILLER} {FILLER} {FILLER}\n\n").repeat(count);
+    let source = format!(
+        "## 1. Introduction\n\n{}## 2. Results\n\n{}## 3. Conclusion\n\n{}## Appendix A. Data\n\n{}",
+        body(2),
+        body(122),
+        body(2),
+        body(8)
+    );
+    let total = passages::read(&source).len();
+    assert_eq!(total, 134);
+    let rows = (1..=total).map(|paragraph| row(paragraph, 90.0)).collect();
+    let verdicts = read(&source, rows, Some(tested(0, 0)));
+    let screened = |sentences: Vec<Value>| -> Marked {
+        let reports = [
+            upstream(None, to_value(&verdicts).unwrap()),
+            upstream(
+                verdicts.batches[0]["id"].as_str(),
+                json!({ "sentences": sentences }),
+            ),
+        ];
+        let product = run(MARKS, &Value::Null, &source, None, &reports, Some(20));
+        serde_json::from_value(product.unwrap()).unwrap()
+    };
+    let named: Vec<_> = (1..=total)
+        .flat_map(|paragraph| (1..=3).map(move |at| (paragraph, at)))
+        .map(|(paragraph, at)| habit(paragraph, at, "Trailing comment", "so that"))
+        .collect();
+    let marked = screened(named.clone());
+    assert_eq!(marked.marks.len(), 402);
+    assert_eq!(marked.batches.len(), 20);
+    assert_eq!(
+        marked.notes.last().unwrap(),
+        "42 marks have no suggested versions: the review writes them for up to 360."
+    );
+    let listed = |batch: &Value| -> Vec<String> {
+        let text = batch[ITEM_TEXT_KEY].as_str().unwrap();
+        let rows = text.lines().filter_map(|line| line.strip_prefix("## "));
+        rows.map(str::to_string).collect()
+    };
+    let sent: Vec<String> = marked.batches.iter().flat_map(listed).collect();
+    assert_eq!(sent.len(), 360);
+    // The appendix gives way, then the end of the body, and not the conclusion
+    // between them.
+    let left: Vec<usize> = marked
+        .marks
+        .iter()
+        .filter(|mark| !sent.contains(&mark.id))
+        .map(|mark| mark.paragraph)
+        .collect();
+    let expected: Vec<usize> = (119..=124)
+        .chain(127..=134)
+        .flat_map(|paragraph| [paragraph; 3])
+        .collect();
+    assert_eq!(left, expected);
+
+    // One over the limit is as strong as the rest.
+    let one = screened(named[..361].to_vec());
+    assert_eq!(
+        one.notes.last().unwrap(),
+        "1 mark has no suggested versions: the review writes them for up to 360."
+    );
+
+    // The writers of the first batch have nothing good enough, and the call for
+    // the second fails.
+    let mut reports = vec![upstream(None, to_value(&marked).unwrap())];
+    for (index, batch) in marked.batches.iter().enumerate() {
+        let answer = |id: String| {
+            let versions = match index {
+                0 => Vec::new(),
+                _ => vec![written("say it", "We keep schools that report both.")],
+            };
+            json!({"id": id, "question": "", "versions": versions})
+        };
+        if index != 1 {
+            let marks: Vec<_> = listed(batch).into_iter().map(answer).collect();
+            reports.push(upstream(batch["id"].as_str(), json!({ "marks": marks })));
+        }
+    }
+    let product = run(VERSIONS, &Value::Null, &source, None, &reports, Some(20)).unwrap();
+    let decisions: Vec<_> = serde_json::from_value::<Marked>(product.clone())
+        .unwrap()
+        .marks
+        .iter()
+        .flat_map(|mark| &mark.versions)
+        .map(|version| {
+            json!({"version": version.id, "decision": "accept", "certainty": "same",
+                "reason": ""})
+        })
+        .collect();
+    let reports = [
+        upstream(None, to_value(&verdicts).unwrap()),
+        upstream(None, product),
+        upstream(Some("Sentences"), json!({ "decisions": decisions })),
+    ];
+    let product = run(REPORT, &Value::Null, &source, None, &reports, None).unwrap();
+    let set: EditSet = serde_json::from_value(product["set"].clone()).unwrap();
+    let (first, second) = (listed(&marked.batches[0]), listed(&marked.batches[1]));
+    for edit in set.edits.iter().filter(|edit| !edit.whole) {
+        let versions = edit.versions.as_ref().expect("a list, if an empty one");
+        let unwritten = second.contains(&edit.id) || !sent.contains(&edit.id);
+        assert_eq!(edit.unwritten, unwritten, "{}", edit.id);
+        let none = unwritten || first.contains(&edit.id);
+        assert_eq!(versions.is_empty(), none, "{}", edit.id);
+        // Accepting one without a version must not delete the sentence.
+        let accepted = crate::models::EditChoice {
+            edit: edit.id.clone(),
+            ..Default::default()
+        };
+        assert_eq!(edit.chosen(&[accepted]).is_none(), none, "{}", edit.id);
+    }
 }
 
 /// What the last step publishes.

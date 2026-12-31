@@ -1,6 +1,7 @@
 //! The key this computer keeps, and what is sealed with it: API keys and sign-ins.
 
 use std::fs;
+use std::path::Path;
 
 use aes_gcm::{
     aead::{Aead, KeyInit},
@@ -31,7 +32,42 @@ pub(crate) fn load_or_create_key() -> Result<[u8; KEY_SIZE], String> {
     Ok(key)
 }
 
-fn read_keyfile(path: &std::path::Path) -> Result<Vec<u8>, String> {
+fn read_keyfile(path: &Path) -> Result<Vec<u8>, String> {
+    #[cfg(windows)]
+    {
+        read_or_repair(path, restore_inherited_permissions)
+    }
+    #[cfg(not(windows))]
+    {
+        read_once(path)
+    }
+}
+
+/// Reads the key file, and once more if it was closed to this account and
+/// `repair` could open it. Only the key file itself is repaired: a link or a
+/// folder in its place is refused as it is.
+#[cfg(any(windows, test))]
+fn read_or_repair(
+    path: &Path,
+    repair: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    let error = match read_once(path) {
+        Ok(bytes) => return Ok(bytes),
+        Err(error) => error,
+    };
+    let is_file = fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file());
+    let denied = fs::File::open(path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    if !is_file || !denied {
+        return Err(error);
+    }
+    match repair(path) {
+        Ok(()) => read_once(path),
+        Err(reason) => Err(format!("{error}. {reason}")),
+    }
+}
+
+fn read_once(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
     let file = crate::safety::open_regular_file(path)?;
     let mut bytes = Vec::with_capacity(KEY_SIZE + 1);
@@ -39,6 +75,30 @@ fn read_keyfile(path: &std::path::Path) -> Result<Vec<u8>, String> {
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Failed to read keyfile: {error}"))?;
     Ok(bytes)
+}
+
+/// Gives the file back the permissions of the folder it is in, which only this
+/// account, the system and administrators can read. Earlier versions replaced
+/// them with one entry for the user name without its domain, and Windows can
+/// take that for another account. The owner may always do this.
+#[cfg(windows)]
+fn restore_inherited_permissions(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let system = std::env::var_os("SystemRoot").ok_or("Windows system folder was not found.")?;
+    let output = std::process::Command::new(Path::new(&system).join(r"System32\icacls.exe"))
+        .arg(path)
+        .arg("/reset")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| format!("Its permissions could not be reset: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "Its permissions could not be reset: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    ))
 }
 
 fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
@@ -109,8 +169,11 @@ fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
     temp.flush()
         .map_err(|e| format!("Failed to flush keyfile: {e}"))?;
     crate::safety::sync_file(temp.as_file()).map_err(|e| format!("Failed to sync keyfile: {e}"))?;
-    let created = match temp.persist_noclobber(&path) {
-        Ok(_) => true,
+    // On Windows the file has the permissions of the folder it is created in,
+    // and nothing narrows them: an entry for the wrong account would shut the
+    // researcher out of every saved key.
+    match temp.persist_noclobber(&path) {
+        Ok(_) => {}
         Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
             let bytes =
                 read_keyfile(&path).map_err(|e| format!("Failed to read winning keyfile: {e}"))?;
@@ -121,43 +184,9 @@ fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
                 ));
             }
             key.copy_from_slice(&bytes);
-            false
         }
         Err(error) => return Err(format!("Failed to publish keyfile: {}", error.error)),
-    };
-
-    #[cfg(windows)]
-    if created {
-        // Best-effort: restrict keyfile to current user via icacls.
-        // Inheritance from %USERPROFILE% usually provides this already,
-        // but this makes it explicit on non-standard directory layouts.
-        // icacls is invoked without a shell, so %USERNAME% would be passed
-        // literally — resolve it in Rust first.
-        if let Some(path_str) = path.to_str() {
-            if let Ok(username) = std::env::var("USERNAME") {
-                if !username.is_empty() {
-                    use std::os::windows::process::CommandExt;
-                    let grant = format!("{username}:F");
-                    let result = std::process::Command::new("icacls")
-                        .args([path_str, "/inheritance:r", "/grant:r", &grant])
-                        .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                        .output();
-                    match result {
-                        Ok(out) if !out.status.success() => eprintln!(
-                            "WARNING: icacls could not restrict keyfile permissions: {}",
-                            String::from_utf8_lossy(&out.stderr).trim()
-                        ),
-                        Err(e) => eprintln!(
-                            "WARNING: could not run icacls to restrict keyfile permissions: {e}"
-                        ),
-                        _ => {}
-                    }
-                }
-            }
-        }
     }
-    #[cfg(not(windows))]
-    let _ = created;
 
     Ok(key)
 }
@@ -222,7 +251,7 @@ pub(crate) fn decrypt_string(stored: &str, key: &[u8; KEY_SIZE]) -> Result<Strin
 /// On Unix, tempfile creates the file with 0o600 by default (owner-only), which
 /// is what we want since settings may contain encrypted API keys.
 /// Not `safety::write_atomic`, because the permissions are set before the rename.
-pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     use std::io::Write as _;
     let dir = path
         .parent()
@@ -254,4 +283,71 @@ pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), 
         crate::safety::sync_landed(&directory);
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// How often the repair ran, and what reading the file came to.
+    fn read(path: &Path, repair: impl Fn(&Path)) -> (u32, Result<Vec<u8>, String>) {
+        let repairs = Cell::new(0);
+        let read = read_or_repair(path, |path| {
+            repairs.set(repairs.get() + 1);
+            repair(path);
+            Ok(())
+        });
+        (repairs.get(), read)
+    }
+
+    fn allow(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn a_key_file_closed_to_its_owner_is_repaired_once_and_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("keyfile");
+        fs::write(&path, [7; KEY_SIZE]).unwrap();
+        assert_eq!(read(&path, |_| {}), (0, Ok(vec![7; KEY_SIZE])));
+
+        allow(&path, 0o000);
+        if fs::File::open(&path).is_ok() {
+            return; // Root reads anything.
+        }
+        let (repairs, still_closed) = read(&path, |_| {});
+        assert_eq!(repairs, 1);
+        assert!(still_closed.unwrap_err().contains("Permission denied"));
+        assert_eq!(
+            read(&path, |path| allow(path, 0o600)),
+            (1, Ok(vec![7; KEY_SIZE]))
+        );
+
+        // A repair that failed leaves the first reason in front of its own.
+        allow(&path, 0o000);
+        let error = read_or_repair(&path, |_| Err("Not the owner.".into())).unwrap_err();
+        assert!(error.contains("Permission denied"), "{error}");
+        assert!(error.ends_with(". Not the owner."), "{error}");
+    }
+
+    #[test]
+    fn nothing_but_a_closed_key_file_is_repaired() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = folder.path().join("target");
+        fs::write(&target, [7; KEY_SIZE]).unwrap();
+        allow(&target, 0o000);
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let closed_folder = folder.path().join("folder");
+        fs::create_dir(&closed_folder).unwrap();
+        allow(&closed_folder, 0o000);
+        for path in [link, closed_folder.clone(), folder.path().join("missing")] {
+            let (repairs, result) = read(&path, |_| {});
+            assert_eq!(repairs, 0, "{}", path.display());
+            assert!(result.is_err(), "{}", path.display());
+        }
+        allow(&closed_folder, 0o700);
+    }
 }

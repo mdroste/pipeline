@@ -10,6 +10,7 @@ import {
 import { displayPath } from "../lib/displayPath";
 import type { WorkspaceDestination } from "../lib/workspaceNavigation";
 import Badge from "../ui/Badge";
+import Button from "../ui/Button";
 import { NavChild, NavMark } from "./nav-rail/NavRows";
 import { renameProject } from "./projectActions";
 import { router } from "../lib/router";
@@ -164,7 +165,7 @@ export default function ProjectLocation({
     }
   const describe = (p: Workspace) =>
     [
-      p.missingRootAt && "Folder not found",
+      p.missingRootAt && "Folder unavailable",
       (p.id === projectId || p.missingRootAt || repeatedNames.has(p.name)) &&
         displayPath(p.root),
     ]
@@ -200,17 +201,18 @@ export default function ProjectLocation({
           onKeyDown={(event) => projectMenu.onMenuKey(projectId, event)}
           suffix={
             current?.missingRootAt ? (
-              <Badge kind="attention" label="Folder not found" />
+              <Badge kind="attention" label="Folder unavailable" />
             ) : (
               <Icon name="chevron-down" className="nav-switch-mark" />
             )
           }
         />
       ) : (
-        <button
+        <Button
           ref={anchor}
-          type="button"
-          className="workspace-desk-button workspace-desk-title"
+          variant="quiet"
+          size={iconOnly ? "xs" : "sm"}
+          className="workspace-desk-title"
           aria-label={`Switch project: ${name}`}
           title={[
             iconOnly ? `Switch project: ${name}` : name,
@@ -227,10 +229,10 @@ export default function ProjectLocation({
             disabled ? undefined : projectMenu.onContextMenu(projectId)
           }
         >
-          <Icon name="project" className="h-4 w-4 shrink-0" />
+          <Icon size="md" name="project" className="shrink-0" />
           {!iconOnly && <span className="truncate">{name}</span>}
-          <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
-        </button>
+          <Icon size="sm" name="chevron-down" className="shrink-0" />
+        </Button>
       )}
       <Menu
         id={menuId}
@@ -307,7 +309,7 @@ export default function ProjectLocation({
             rail?.onNewProject ?? onNewProject ?? (() => setCreating(true))
           }
         >
-          New project…
+          New project
         </MenuItem>
         <MenuItem
           onSelect={() => (rail?.onRenameProject ?? renameProject)(projectId)}

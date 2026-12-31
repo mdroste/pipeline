@@ -4,6 +4,8 @@ use super::super::download::tests::host;
 use super::super::engine::tests::Bench;
 use super::super::hub::tests::SITE_FOR_TEST;
 use super::*;
+use crate::local_models::server::tests::serve;
+use serde_json::json;
 use std::time::Duration;
 
 fn version(label: &str, body: &[u8]) -> Version {
@@ -342,4 +344,206 @@ async fn a_live_download_cannot_mask_another_models_missing_shard() {
         .unwrap_err()
         .contains("revision"));
     assert_eq!(list().unwrap()[0].item.job, item.job);
+}
+
+/// A version of `pub/X-GGUF` with one file.
+fn file_version(label: &str, name: &str, body: &[u8]) -> Version {
+    let mut version = version(label, body);
+    version.pieces[0].name = name.into();
+    version
+}
+
+/// Puts a version in the shared folder and the library, as a download does.
+fn installed_item(version: &Version, revision: &str, body: &[u8]) -> Item {
+    let item = Item {
+        model: "pub/X-GGUF".into(),
+        label: version.label.clone(),
+        pieces: version.pieces.clone(),
+        ..toy(State::Done, revision)
+    };
+    let folder = home(&shared().unwrap(), &item.model);
+    let piece = &item.pieces[0];
+    let blob = folder.join("blobs").join(&piece.sha256);
+    std::fs::create_dir_all(blob.parent().unwrap()).unwrap();
+    std::fs::write(&blob, body).unwrap();
+    place(&folder, revision, piece, &blob).unwrap();
+    items(|list| list.push(item.clone())).unwrap();
+    item
+}
+
+#[tokio::test]
+async fn a_version_is_known_by_its_file_when_labels_were_shared() {
+    let root = tempfile::tempdir().unwrap();
+    let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
+    let revision = "a".repeat(40);
+    // Recorded when both files were called BF16.
+    let small = file_version("BF16", "X-bf16-q4_k.gguf", b"small");
+    let first = installed_item(&small, &revision, b"small");
+    let offered = [
+        file_version("X-bf16-q4_k", "X-bf16-q4_k.gguf", b"newer"),
+        file_version("X-bf16", "X-bf16.gguf", b"whole"),
+    ];
+    let named = |label| version_named(&offered, "pub/X-GGUF", label).map(Version::file);
+    assert_eq!(named("X-bf16").as_deref(), Some("X-bf16"));
+    assert_eq!(named("BF16").as_deref(), Some("X-bf16-q4_k"));
+    assert_eq!(named("Q8_0"), None);
+    // The other file is a download of its own. Nothing answers for the
+    // website here, so it fails, but it was the one asked for.
+    add("pub/X-GGUF", &revision, &offered[1]).unwrap();
+    let asked = settled(State::Failed).await.item;
+    assert_eq!(asked.pieces[0].name, "X-bf16.gguf");
+    assert_eq!(items(|list| list[0].clone()).unwrap(), first);
+    // A newer copy of the first replaces it, and nothing else.
+    let newer = Item {
+        label: "X-bf16-q4_k".into(),
+        pieces: offered[0].pieces.clone(),
+        ..toy(State::Downloading, "b")
+    };
+    let newer = Item {
+        model: "pub/X-GGUF".into(),
+        ..newer
+    };
+    items(|list| list.push(newer.clone())).unwrap();
+    finish(&newer, Ok(())).unwrap();
+    let left = items(|list| list.iter().map(|item| item.job.clone()).collect::<Vec<_>>());
+    assert_eq!(left.unwrap(), [asked.job, newer.job]);
+}
+
+#[tokio::test]
+async fn the_chosen_one_of_two_versions_with_one_tag_is_queued() {
+    let root = tempfile::tempdir().unwrap();
+    let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
+    let (url, _) = serve(|_, _| {
+        let file = |name: &str, size: u64, mark: &str| json!({"rfilename":name,"size":size,"lfs":{"sha256":mark.repeat(64)}});
+        let answer = json!({"id":"pub/X-GGUF","sha":"a".repeat(40),"gated":false,
+            "siblings":[file("a/m-f16.gguf", 5, "a"), file("b/m-f16.gguf", 9, "b")]});
+        (200, "application/json", answer.to_string())
+    });
+    let site = url.trim_end_matches("/v1").to_owned();
+    let download = |label: &str| {
+        let label = label.to_owned();
+        let asked = crate::local_models::commands::local_model_download("pub/X-GGUF".into(), label);
+        SITE_FOR_TEST.scope(site.clone(), asked)
+    };
+    download("b/m-f16").await.unwrap();
+    let asked = settled(State::Failed).await.item;
+    assert_eq!(asked.pieces[0].name, "b/m-f16.gguf");
+    // Models are listed by file name, so the other one would never be seen.
+    let refused = download("a/m-f16").await.unwrap_err();
+    assert!(refused.contains("Remove b/m-f16 first"), "{refused}");
+    assert_eq!(list().unwrap().len(), 1);
+    remove("pub/X-GGUF", "b/m-f16").unwrap();
+    download("a/m-f16").await.unwrap();
+    let asked = settled(State::Failed).await.item;
+    assert_eq!(asked.pieces[0].name, "a/m-f16.gguf");
+}
+
+#[tokio::test]
+async fn a_model_in_several_files_needs_room_for_all_of_them_at_the_start() {
+    let root = tempfile::tempdir().unwrap();
+    let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
+    let body = b"the first part".to_vec();
+    let (url, asked) = host(body.clone(), None);
+    let site = url.trim_end_matches("/model.gguf").to_owned();
+    let mut item = toy(State::Downloading, "a");
+    item.pieces = version("one", &body).pieces;
+    // No disk has room for the second part.
+    let mut second = version("two", b"the second part").pieces.remove(0);
+    second.bytes = 1_000_000_000_000_000_000;
+    item.pieces.push(second);
+    let refused = SITE_FOR_TEST
+        .scope(site.clone(), download(&item, &Handle::default()))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("This needs 1000000005.0 GB of free disk space"),
+        "{refused}"
+    );
+    assert!(asked.lock().unwrap().is_empty(), "a part was downloaded");
+    // Parts that are here already need no more room.
+    let folder = home(&shared().unwrap(), &item.model);
+    let whole = missing(&folder, &item);
+    let part = partial(&stage(
+        &folder.join("blobs").join(&item.pieces[0].sha256),
+        &item,
+    ));
+    std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+    std::fs::write(&part, &body[..4]).unwrap();
+    assert_eq!(missing(&folder, &item), whole - 4);
+    std::fs::write(folder.join("blobs").join(&item.pieces[0].sha256), &body).unwrap();
+    assert_eq!(missing(&folder, &item), item.pieces[1].bytes);
+}
+
+#[tokio::test]
+async fn a_finished_file_is_counted_once_while_the_next_one_is_checked() {
+    let root = tempfile::tempdir().unwrap();
+    let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
+    let body = b"a large first file".to_vec();
+    let (url, _) = host(body.clone(), None);
+    let site = url.trim_end_matches("/model.gguf").to_owned();
+    let mut item = toy(State::Downloading, "a");
+    item.pieces = version("one", &body).pieces;
+    item.pieces.extend(version("two", b"small").pieces);
+    let blobs = home(&shared().unwrap(), &item.model).join("blobs");
+    std::fs::create_dir_all(&blobs).unwrap();
+    // The second file is here already, so nothing of it is received.
+    std::fs::write(blobs.join(&item.pieces[1].sha256), b"small").unwrap();
+    items(|list| list.push(item.clone())).unwrap();
+    let handle = Handle::default();
+    *lock(&RUNNING) = Some(Running {
+        lease: own_queue().unwrap(),
+        job: item.job.clone(),
+        before: 0,
+        cancelled: false,
+        handle: handle.clone(),
+    });
+    SITE_FOR_TEST
+        .scope(site, download(&item, &handle))
+        .await
+        .unwrap();
+    let shown = list().unwrap().remove(0);
+    *lock(&RUNNING) = None;
+    assert_eq!((shown.received, shown.bytes), (18, 23));
+}
+
+#[tokio::test]
+async fn a_model_that_cannot_be_checked_does_not_hide_other_updates() {
+    let root = tempfile::tempdir().unwrap();
+    let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
+    let (url, asked) = serve(|path, _| {
+        if path.starts_with("/api/models/pub/Busy") {
+            return (429, "application/json", "{}".into());
+        }
+        if !path.starts_with("/api/models/pub/Toy") {
+            return (404, "application/json", "{}".into());
+        }
+        let file = json!({"rfilename":"Q/Toy-Q4.gguf","size":3,"lfs":{"sha256":"c".repeat(64)}});
+        let answer = json!({"id":"pub/Toy","sha":"b".repeat(40),"gated":false,"siblings":[file]});
+        (200, "application/json", answer.to_string())
+    });
+    let site = url.trim_end_matches("/v1").to_owned();
+    let of = |model: &str| Item {
+        model: model.into(),
+        ..toy(State::Done, "a")
+    };
+    items(|list| *list = vec![of("pub/Gone"), of("pub/Toy")]).unwrap();
+    let said = SITE_FOR_TEST
+        .scope(site.clone(), look_for_updates())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        said,
+        "Couldn’t check pub/Gone. Hugging Face has no model at that address."
+    );
+    let updates = items(|list| list.iter().map(|item| item.update).collect::<Vec<_>>());
+    assert_eq!(updates.unwrap(), [false, true]);
+    // An answer about the website holds for every model after it too.
+    items(|list| *list = vec![of("pub/Busy"), of("pub/Toy")]).unwrap();
+    let before = asked.lock().unwrap().len();
+    let said = SITE_FOR_TEST
+        .scope(site, look_for_updates())
+        .await
+        .unwrap_err();
+    assert_eq!(said, hub::TOO_MANY);
+    assert_eq!(asked.lock().unwrap().len(), before + 1);
 }

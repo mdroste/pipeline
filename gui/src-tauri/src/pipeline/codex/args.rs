@@ -60,11 +60,11 @@ pub(super) fn codex_exec_args(
 
     // codex exec refuses to run outside a "trusted" git repo unless this is
     // set ("Not inside a trusted directory and --skip-git-repo-check was not
-    // specified."). Our subprocess cwd is the system temp dir (read-only
-    // calls) or the run's artifact dir (write calls) — neither is a git repo —
-    // so without this flag codex exits without ever calling the model, leaving
-    // empty output. Sandboxing is enforced independently via --sandbox, so
-    // skipping the git-repo check costs nothing.
+    // specified."). The subprocess runs in one of the run's private folders
+    // (read-only calls) or its artifact folder (write calls). Neither is a git
+    // repo, so without this flag codex exits without ever calling the model,
+    // leaving empty output. Sandboxing is enforced independently via
+    // --sandbox, so skipping the git-repo check costs nothing.
     cmd_args.push("--skip-git-repo-check".to_string());
     // Codex submits this file to OpenAI's strict Responses API, which
     // requires additionalProperties:false and all-required objects; the

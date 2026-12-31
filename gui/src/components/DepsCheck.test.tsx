@@ -19,6 +19,9 @@ function dep(overrides: Partial<DepStatus>): DepStatus {
   };
 }
 
+/** The dot beside a status word, which alone carries the tone. */
+const dot = (status: HTMLElement) => status.querySelector(".ui-status-dot");
+
 describe("DepsCheck", () => {
   it("treats a signed-out provider as optional in the system check", () => {
     render(
@@ -39,11 +42,18 @@ describe("DepsCheck", () => {
       />,
     );
     const models = screen.getByRole("region", { name: "Model access" });
-    expect(within(models).getByText("Ready")).toBeVisible();
     expect(within(models).getByText("Sign-in needed")).toBeVisible();
     expect(within(models).getByText("Connected")).toBeVisible();
     expect(screen.queryByText("Sign in to Claude.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+    // Where a tool was found is text only while something is wrong with it.
+    expect(
+      within(models).getByText("Subscription · 1.0.0 · /usr/local/bin/claude"),
+    ).toBeVisible();
+    expect(within(models).getByText("ChatGPT").closest("li")).toHaveAttribute(
+      "title",
+      "Subscription · 1.0.0 · /usr/local/bin/claude",
+    );
+    expect(screen.queryByText(/One connected provider is enough/)).toBeNull();
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
   });
 
@@ -64,6 +74,9 @@ describe("DepsCheck", () => {
     expect(
       screen.getByText("Connect at least one provider in Settings → Models."),
     ).toBeVisible();
+    expect(
+      screen.getByText("One connected provider is enough to get started."),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
   });
 
@@ -80,9 +93,8 @@ describe("DepsCheck", () => {
     const row = screen.getByText("Claude").closest("li")!;
     expect(row.className).not.toMatch(/success/);
     const pill = within(row).getByText("Connected");
-    expect(pill).toHaveClass("status-pill", "ui-status--ok");
-    expect(pill.className).not.toMatch(/text-success/);
-    expect(pill.querySelector(".ui-status-dot")).not.toBeNull();
+    expect(pill.className).not.toMatch(/success/);
+    expect(dot(pill)).toHaveClass("ui-status--ok");
   });
 
   it("opens with a progress message before the first result arrives", () => {
@@ -90,12 +102,10 @@ describe("DepsCheck", () => {
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
       "Checking setup…",
     );
-    for (const name of ["Model access", "PDF parsing"]) {
+    for (const name of ["Model access", "PDF reading"]) {
       const section = screen.getByRole("region", { name });
       expect(section).toHaveAttribute("aria-busy", "true");
-      expect(within(section).getByText("Checking")).toBeVisible();
     }
-    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
   });
 
@@ -112,8 +122,7 @@ describe("DepsCheck", () => {
     );
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("Claude")).toBeVisible();
-    expect(within(models).getByText("Checking")).toBeVisible();
-    expect(within(models).queryByText("Needs attention")).toBeNull();
+    expect(models).toHaveAttribute("aria-busy", "true");
     expect(
       screen.queryByText(/Check the required model connections/),
     ).not.toBeInTheDocument();
@@ -159,7 +168,6 @@ describe("DepsCheck", () => {
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("ChatGPT")).toBeVisible();
     expect(within(models).getByText("Connected")).toBeVisible();
-    expect(within(models).getByText("Ready")).toBeVisible();
   });
 
   it("highlights a required connection failure even when another provider is ready", () => {
@@ -179,10 +187,11 @@ describe("DepsCheck", () => {
       />,
     );
     const models = screen.getByRole("region", { name: "Model access" });
-    expect(within(models).getByText("Needs attention")).toBeVisible();
     expect(
-      within(within(models).getByText("ChatGPT").closest("li")!).getByText(
-        "Sign-in needed",
+      dot(
+        within(within(models).getByText("ChatGPT").closest("li")!).getByText(
+          "Sign-in needed",
+        ),
       ),
     ).toHaveClass("ui-status--attention");
     expect(
@@ -217,12 +226,10 @@ describe("DepsCheck", () => {
       />,
     );
     const models = screen.getByRole("region", { name: "Model access" });
-    const pdf = screen.getByRole("region", { name: "PDF parsing" });
-    expect(within(models).getByText("Needs attention")).toBeVisible();
+    const pdf = screen.getByRole("region", { name: "PDF reading" });
     expect(
-      within(models).getByText("Local model:").parentElement,
-    ).toHaveTextContent("Local model: Start the local server.");
-    expect(within(pdf).getByText("Needs attention")).toBeVisible();
+      within(models).getByText("Local models").closest("li"),
+    ).toHaveTextContent("Start the local server.");
     expect(
       within(pdf).getByText("Choose a supported extractor."),
     ).toBeVisible();
@@ -256,7 +263,7 @@ describe("DepsCheck", () => {
     );
   });
 
-  it("shows separate ready sections when model access and PDF parsing are available", () => {
+  it("shows separate sections for model access and PDF reading", () => {
     const report: DepsReport = {
       ready: true,
       deps: [
@@ -272,11 +279,10 @@ describe("DepsCheck", () => {
       screen.getByRole("region", { name: "Model access" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "PDF parsing" }),
+      screen.getByRole("region", { name: "PDF reading" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/needs a subscription or API\s+key/),
-    ).toBeInTheDocument();
+    // What a review needs is only worth saying while it is missing.
+    expect(screen.queryByText(/needs a subscription or API\s+key/)).toBeNull();
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
@@ -325,7 +331,6 @@ describe("DepsCheck", () => {
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
     const models = screen.getByRole("region", { name: "Model access" });
-    expect(within(models).getByText("Ready")).toBeInTheDocument();
     expect(within(models).getByText("Sign-in needed")).toBeInTheDocument();
     expect(within(models).getByText("API key needed")).toBeInTheDocument();
     expect(
@@ -334,7 +339,7 @@ describe("DepsCheck", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
-  it("links a missing required PaddleOCR-VL extractor to PDF extraction settings", async () => {
+  it("links a missing required PaddleOCR-VL extractor to PDF reading settings", async () => {
     const onOpenPdfSettings = vi.fn();
     const report: DepsReport = {
       ready: false,
@@ -358,13 +363,15 @@ describe("DepsCheck", () => {
     );
     // A review set to use the Full Parser can't run without it.
     expect(screen.getByText("Full Parser")).toBeInTheDocument();
-    expect(screen.getByText("Required")).toHaveClass("ui-status--error");
+    expect(dot(screen.getByText("Not installed"))).toHaveClass(
+      "ui-status--error",
+    );
     expect(screen.queryByText(/PaddleOCR/)).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Required PDF parsing tools are missing\./),
+      screen.getByText(/Required PDF tools are missing\./),
     ).toBeInTheDocument();
     const settingsLink = screen.getByRole("link", {
-      name: "Settings → Reviews → PDF extraction",
+      name: "Settings → Reviews → PDF reading",
     });
     expect(settingsLink).toHaveAttribute("href", "#paddleocr-local-engine");
     await userEvent.setup().click(settingsLink);
@@ -438,7 +445,6 @@ describe("DepsCheck", () => {
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("Gemini")).toBeInTheDocument();
     expect(within(models).getByText("Connected")).toBeInTheDocument();
-    expect(within(models).getByText("Ready")).toBeInTheDocument();
     expect(
       screen.queryByText(/sign-in needed|not checked/i),
     ).not.toBeInTheDocument();
@@ -457,7 +463,7 @@ describe("DepsCheck", () => {
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
     expect(screen.getByText("Claude")).toBeInTheDocument();
-    expect(screen.queryByText("Local model")).not.toBeInTheDocument();
+    expect(screen.queryByText("Local models")).not.toBeInTheDocument();
     expect(
       screen.queryByText("PDF extractor configuration"),
     ).not.toBeInTheDocument();
@@ -486,8 +492,8 @@ describe("DepsCheck", () => {
         "Bundled PDF tools are unavailable. Reinstall Pipeline.",
       ),
     ).toBeInTheDocument();
-    const pdfSection = screen.getByRole("region", { name: "PDF parsing" });
-    expect(within(pdfSection).getByText("Needs attention")).toBeInTheDocument();
+    const pdfSection = screen.getByRole("region", { name: "PDF reading" });
+    expect(within(pdfSection).getByText("Not installed")).toBeInTheDocument();
   });
 
   it("shows a configured API key as ready even when the CLI is signed out", () => {
@@ -522,9 +528,11 @@ describe("DepsCheck", () => {
       ],
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
-    expect(screen.getByText("Recommended")).toBeInTheDocument();
+    expect(dot(screen.getByText("Not installed"))).toHaveClass(
+      "ui-status--idle",
+    );
     expect(
-      screen.queryByText(/Required PDF parsing tools are missing/),
+      screen.queryByText(/Required PDF tools are missing/),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });

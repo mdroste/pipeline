@@ -27,7 +27,7 @@ function MediaPlayer({ src, title, video }: Props) {
           </Button>
         }
       >
-        Couldn't play this file here. Open it externally or retry.
+        Couldn’t play this file here. Open it externally or retry.
       </Notice>
     );
   return (

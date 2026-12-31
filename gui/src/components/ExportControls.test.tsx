@@ -173,7 +173,7 @@ describe("ExportControls", () => {
       .setup()
       .click(screen.getByRole("radio", { name: "Share findings" }));
     expect(
-      screen.getByRole("button", { name: /Shareable report/ }),
+      screen.getByRole("button", { name: /Shareable package/ }),
     ).toHaveTextContent(
       "Excludes unverified findings, source documents, and raw model responses",
     );
@@ -181,10 +181,10 @@ describe("ExportControls", () => {
       .setup()
       .click(screen.getByRole("radio", { name: "Keep an archive" }));
     expect(
-      screen.getByRole("button", { name: /Complete review archive/ }),
+      screen.getByRole("button", { name: /Complete archive/ }),
     ).toHaveTextContent("Includes private material");
     expect(
-      screen.getByRole("button", { name: "Custom selection…" }),
+      screen.getByRole("button", { name: "Custom package…" }),
     ).toBeVisible();
   });
 
@@ -205,7 +205,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("radio", { name: "Share findings" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /Shareable report/ }));
+      .click(screen.getByRole("button", { name: /Shareable package/ }));
     expect(confirmDialog).not.toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith("export_run_package", {
       runId: "saved-run",
@@ -235,7 +235,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /Complete review archive/ }));
+      .click(screen.getByRole("button", { name: /Complete archive/ }));
     expect(confirmDialog.mock.calls[0][0]).toMatch(
       /source documents, raw model responses, logs/i,
     );
@@ -252,7 +252,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Custom selection…" }));
+      .click(screen.getByRole("button", { name: "Custom package…" }));
     await userEvent
       .setup()
       .click(
@@ -263,7 +263,7 @@ describe("ExportControls", () => {
     ).toBeVisible();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Export selected items…" }));
+      .click(screen.getByRole("button", { name: "Export package…" }));
     expect(confirmDialog).toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -277,7 +277,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Custom selection…" }));
+      .click(screen.getByRole("button", { name: "Custom package…" }));
     expect(
       screen.getByRole("checkbox", {
         name: "Full report · Includes unverified findings",
@@ -285,7 +285,7 @@ describe("ExportControls", () => {
     ).toBeChecked();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Export selected items…" }));
+      .click(screen.getByRole("button", { name: "Export package…" }));
     expect(confirmDialog.mock.calls[0][0]).toMatch(/unverified findings/);
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -309,7 +309,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("radio", { name: "Share findings" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /Shareable report/ }));
+      .click(screen.getByRole("button", { name: /Shareable package/ }));
     await userEvent
       .setup()
       .click(await screen.findByRole("button", { name: "Show in folder" }));
@@ -340,7 +340,7 @@ describe("ExportControls", () => {
     render(<ExportControls runId="saved-run" markdown="# report" />);
     await openMenu();
     await user.click(screen.getByRole("radio", { name: "Keep an archive" }));
-    await user.click(screen.getByRole("button", { name: "Custom selection…" }));
+    await user.click(screen.getByRole("button", { name: "Custom package…" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
       screen.getByRole("checkbox", { name: "Source documents · Sensitive" }),
@@ -367,7 +367,7 @@ describe("ExportControls", () => {
       .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /Complete review archive/ }));
+      .click(screen.getByRole("button", { name: /Complete archive/ }));
     const card = await screen.findByText(/Complete archive ready/);
     expect(card.closest("[aria-live]")).toHaveClass("absolute");
     expect(notify).not.toHaveBeenCalled();
@@ -423,10 +423,15 @@ describe("ExportControls", () => {
     expect(
       screen.queryByRole("button", { name: "Word with comments…" }),
     ).not.toBeInTheDocument();
-    for (const name of ["PDF…", "Word…", "HTML…", "Markdown…", "Print…"])
+    for (const name of ["PDF…", "Word…", "HTML…"])
       expect(
         screen.getByRole("button", { name }),
       ).toHaveAccessibleDescription();
+    // Their labels say it all.
+    for (const name of ["Markdown…", "Print…"])
+      expect(screen.getByRole("button", { name })).not.toHaveAttribute(
+        "aria-describedby",
+      );
     expect(
       screen.getByText(/quotations from the manuscript and model-written/),
     ).toBeVisible();
@@ -483,7 +488,7 @@ describe("ExportControls", () => {
         }
         fireEvent.click(
           screen.getByRole("button", {
-            name: "Export all 4 findings with notes",
+            name: "Export all 4 findings with notes…",
           }),
         );
         fireEvent.click(screen.getByRole("button", { name: "Export" }));

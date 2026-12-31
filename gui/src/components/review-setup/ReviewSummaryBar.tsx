@@ -2,33 +2,24 @@ import type { ReviewLaunchSummary } from "../../hooks/app/useReviewLaunch";
 import type { ReactNode } from "react";
 import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
-import type { ColumnAliases } from "./modelColumns";
-import {
-  batchHeadline,
-  estimateHeadline,
-  modelSummary,
-  planLimits,
-  providerNames,
-} from "./estimateSummary";
+import { batchHeadline, estimateHeadline, planLimits } from "./estimateSummary";
 
 interface Props {
-  designName: string | null;
+  workflowName: string | null;
   summary?: ReviewLaunchSummary;
-  columnAliases?: ColumnAliases;
   /** Why Start review is unavailable, or null. */
   reason: string | null;
   /** Moves focus to the field the reason names. */
   onReason?: () => void;
   /** Documents chosen for a batch; 0 for one document; null for a folder. */
   batchCount: number | null;
-  /** The workflow collects run options before it starts. */
+  /** The workflow asks for review options before it starts. */
   needsOptions: boolean;
   runActivity?: { running: number; queued: number; limit: number };
   /** A start is being prepared or queued. */
   busy: boolean;
   onStart: () => void;
   onDetails: () => void;
-  onPrivacy: () => void;
   /** The price and where the text goes, for a workflow that uses a paid
    *  service instead of a model. */
   service?: { headline: string | null; details: string[] };
@@ -38,12 +29,11 @@ interface Props {
 
 /** New review's sticky summary: what this review will use, with Details and
  *  the one Start action. The estimate comes from a plan prepared quietly for
- *  the current draft; a batch or a workflow with run options is prepared when
- *  Start is clicked, and Review details then confirms it. */
+ *  the current draft; a batch or a workflow with review options is prepared
+ *  when Start is clicked, and Review details then confirms it. */
 export default function ReviewSummaryBar({
-  designName,
+  workflowName,
   summary,
-  columnAliases,
   reason,
   onReason,
   batchCount,
@@ -52,7 +42,6 @@ export default function ReviewSummaryBar({
   busy,
   onStart,
   onDetails,
-  onPrivacy,
   service,
   notice,
 }: Props) {
@@ -82,7 +71,7 @@ export default function ReviewSummaryBar({
       : estimate?.status === "blocked"
         ? "A connection needs attention."
         : estimate?.status === "failed"
-          ? "Couldn't estimate this review."
+          ? "Couldn’t estimate this review."
           : estimate?.status === "preparing" ||
               (summary?.estimateKey && !reason)
             ? "Estimating use…"
@@ -91,28 +80,15 @@ export default function ReviewSummaryBar({
               : needsOptions && !reason
                 ? "Asks for review options before it starts"
                 : null;
-  const providers = [...new Set(plans.flatMap((plan) => plan.providers ?? []))];
   const limits = plans.length ? planLimits(plans[0]) : null;
-  const models = prepared
-    ? modelSummary(
-        plans.flatMap((plan) => plan.modelRoster ?? []),
-        columnAliases,
-      )
-    : null;
+  // Only what departs from the usual review: Review details has the rest.
   const details = service
     ? service.details
-    : prepared
-      ? [
-          models,
-          providers.length
-            ? `Sends the document to ${providerNames(providers)}`
-            : null,
-          limits ? `Limits: ${limits}` : "No limits",
-          attachmentCount
-            ? `Estimate excludes ${attachmentCount} optional ${attachmentCount === 1 ? "document" : "documents"}`
-            : null,
-        ].filter(Boolean)
-      : [];
+    : [
+        limits && `Limits: ${limits}`,
+        attachmentCount > 0 &&
+          `Estimate excludes ${attachmentCount} optional ${attachmentCount === 1 ? "document" : "documents"}`,
+      ].filter(Boolean);
   const reasons = summary?.confirmReasons ?? [];
   const startLabel = busy
     ? prepared
@@ -133,18 +109,18 @@ export default function ReviewSummaryBar({
       <div className="review-summary-inner">
         <div className="review-summary-text">
           <p className="review-summary-headline">
-            {designName ?? "Workflow"}
+            {workflowName ?? "Workflow"}
             {headline && <> · {headline}</>}
           </p>
           {details.length > 0 && (
-            <p className="review-summary-meta">{details.join(" · ")}</p>
+            <p className="text-ui-meta text-ink-muted">{details.join(" · ")}</p>
           )}
           {notice}
           {reason ? (
             <p
               id="review-start-reason"
               role="status"
-              className="review-summary-meta"
+              className="text-ui-meta text-ink-muted"
             >
               {onReason ? (
                 <button
@@ -159,7 +135,7 @@ export default function ReviewSummaryBar({
               )}
             </p>
           ) : estimate?.status === "blocked" ? (
-            <p role="status" className="review-summary-meta">
+            <p role="status" className="text-ui-meta text-ink-muted">
               <button
                 type="button"
                 className="review-summary-reason"
@@ -169,7 +145,7 @@ export default function ReviewSummaryBar({
               </button>
             </p>
           ) : estimate?.status === "failed" ? (
-            <p role="status" className="review-summary-meta">
+            <p role="status" className="text-ui-meta text-ink-muted">
               {estimate.message}{" "}
               <button
                 type="button"
@@ -180,13 +156,13 @@ export default function ReviewSummaryBar({
               </button>
             </p>
           ) : reasons.length > 0 ? (
-            <p role="status" className="review-summary-meta text-warning">
+            <p role="status" className="text-ui-meta text-warning">
               {reasons.length === 1
                 ? reasons[0]
                 : `${reasons.length} things to check before starting.`}
             </p>
           ) : (
-            <p role="status" className="review-summary-meta">
+            <p role="status" className="text-ui-meta text-ink-muted">
               {active > 0
                 ? `${runActivity!.running} running · ${runActivity!.queued} queued · ${
                     slotsFull
@@ -200,13 +176,6 @@ export default function ReviewSummaryBar({
           )}
         </div>
         <div className="review-summary-actions">
-          <button
-            type="button"
-            onClick={onPrivacy}
-            className="review-privacy-link"
-          >
-            Data and privacy
-          </button>
           <Button onClick={onDetails} data-review-tour="preview">
             Details
           </Button>
@@ -219,7 +188,7 @@ export default function ReviewSummaryBar({
             className="review-start-button"
           >
             {startLabel}
-            {!busy && <Icon name="arrow" className="h-4 w-4" />}
+            {!busy && <Icon size="md" name="arrow" />}
           </Button>
         </div>
       </div>

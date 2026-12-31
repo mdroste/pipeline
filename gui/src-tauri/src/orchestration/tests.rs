@@ -30,6 +30,19 @@ fn step(id: &str, action: Action) -> Step {
 fn delay(id: &str) -> Step {
     step(id, Action::Delay { seconds: 60 })
 }
+/// A step that does something, unlike a wait, and needs no conversation.
+fn note(id: &str) -> Step {
+    step(
+        id,
+        Action::Snapshot {
+            input: Binding::Literal {
+                value: json!("Note"),
+            },
+            filename: "note.md".into(),
+            require_change: false,
+        },
+    )
+}
 fn done(p: &mut state::Progress, ready: &state::Ready, value: Value) {
     p.receipts.insert(
         ready.address.clone(),

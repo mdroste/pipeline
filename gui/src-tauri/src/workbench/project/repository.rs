@@ -372,7 +372,7 @@ pub(super) fn remote_name(status: &RepositoryStatus, unconnected: &str) -> Workb
         Some(branch) => {
             let mut error = WorkbenchError::invalid(format!(
                 "This repository has more than one remote, and none is chosen for {branch}. \
-                 Open Remote destinations in Version control, select where {branch} goes, then \
+                 Open Remotes in Version control, select where {branch} goes, then \
                  try again."
             ));
             error.code = "git_no_destination".into();

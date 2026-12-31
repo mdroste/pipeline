@@ -62,7 +62,7 @@ describe("SettingsPage providers", () => {
       hidden: true,
     });
     expect(selectValue(selector)).toBe("app_server");
-    expect(selector).toHaveTextContent("Standard (recommended)");
+    expect(selector).toHaveTextContent("Standard · Default");
     expect(selector).not.toBeVisible();
     expect(selector.closest("details")).not.toHaveAttribute("open");
     expect(screen.queryByText(/Run.*codex login/)).not.toBeInTheDocument();
@@ -83,7 +83,7 @@ describe("SettingsPage providers", () => {
       }),
     );
 
-    await chooseOption(user, selector, "Standard (recommended)");
+    await chooseOption(user, selector, "Standard · Default");
     expect(
       await screen.findByRole("group", { name: "ChatGPT account" }),
     ).toBeVisible();
@@ -160,25 +160,21 @@ describe("SettingsPage providers", () => {
       />,
     );
     await waitFor(() => expect(onSystemChange).toHaveBeenCalledTimes(1));
-    // The OpenAI card's pill follows the same ChatGPT account reader.
-    const openai = () =>
-      document.getElementById("openai-provider")!.querySelector("header")!;
-    expect(within(openai()).getByText("Sign-in needed")).toHaveClass(
-      "ui-status--attention",
-    );
-    signedIn = true;
     const connection = screen.getByRole("group", {
       name: "ChatGPT account",
     });
+    // The account's status is said once on the card.
+    const card = document.getElementById("openai-provider")!;
+    expect(within(card).getAllByText("Sign-in needed")).toHaveLength(1);
+    expect(within(connection).getByText("Sign-in needed")).toBeVisible();
+    signedIn = true;
     await user.click(
       within(connection).getByRole("button", { name: "More account actions" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
     await waitFor(() => expect(onSystemChange).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("Signed in")).toBeVisible();
-    expect(within(openai()).getByText("Connected")).toHaveClass(
-      "ui-status--ok",
-    );
+    expect(within(connection).getByText("Connected")).toBeVisible();
+    expect(within(card).getAllByText("Connected")).toHaveLength(1);
     expect(
       invoke.mock.calls.some(
         ([cmd]) => cmd === "workbench_save_title_preferences",
@@ -256,27 +252,31 @@ describe("SettingsPage providers", () => {
       ).getByRole("button", { name: "Models" }),
     );
     expect(screen.getByRole("heading", { name: "Models" })).toBeVisible();
-    expect(screen.queryByLabelText("Claude API key")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Anthropic API key"),
+    ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("OpenAI API key")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Gemini API key")).toBeVisible();
     expect(screen.getByLabelText("Local API key")).toBeVisible();
-    const connection = screen.getByLabelText("Anthropic connection");
+    const connection = screen.getByLabelText("Claude connection");
     expect(selectValue(connection)).toBe("claude");
-    await chooseOption(user, connection, /^Claude Code · Console billing/);
+    await chooseOption(user, connection, /^Claude Code with Console billing/);
     expect(selectValue(connection)).toBe("claude-code-api");
     expect(screen.getByText("claude auth login --console")).toBeVisible();
-    expect(screen.queryByLabelText("Claude API key")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Anthropic API key"),
+    ).not.toBeInTheDocument();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: expect.objectContaining({ claude_access_mode: "code_api" }),
       }),
     );
-    await chooseOption(user, connection, /^Direct API · API key/);
+    await chooseOption(user, connection, /^Anthropic API key/);
     expect(selectValue(connection)).toBe("anthropic-api");
-    expect(screen.getByLabelText("Claude API key")).toBeVisible();
+    expect(screen.getByLabelText("Anthropic API key")).toBeVisible();
   });
 
-  it("keeps the Claude plan notice on the Anthropic card and saves the answer", async () => {
+  it("keeps the Claude plan notice on the Claude card and saves the answer", async () => {
     const user = userEvent.setup();
     mockLoad({ ...makeSettings(), claude_plan_notice: 0 });
     render(
@@ -296,7 +296,7 @@ describe("SettingsPage providers", () => {
     });
     expect(notice).not.toBeChecked();
     expect(
-      screen.getByRole("link", { name: "Anthropic’s rules" }),
+      screen.getByRole("link", { name: /^Anthropic’s rules/ }),
     ).toBeVisible();
     await user.click(notice);
     expect(notice).toBeChecked();
@@ -305,23 +305,23 @@ describe("SettingsPage providers", () => {
         settings: { claude_plan_notice: 1 },
       }),
     );
-    await user.click(screen.getByRole("link", { name: "Anthropic’s rules" }));
+    await user.click(screen.getByRole("link", { name: /^Anthropic’s rules/ }));
     expect(openUrl).toHaveBeenCalledWith(CLAUDE_PLAN_RULES_URL);
 
     // A conversation can use a Claude plan whichever connection reviews use,
     // so the box stays for the other two.
-    const connection = screen.getByLabelText("Anthropic connection");
-    await chooseOption(user, connection, /^Claude Code · Console billing/);
+    const connection = screen.getByLabelText("Claude connection");
+    await chooseOption(user, connection, /^Claude Code with Console billing/);
     expect(
       screen.getByRole("checkbox", { name: CLAUDE_PLAN_STATEMENT }),
     ).toBeChecked();
-    await chooseOption(user, connection, /^Direct API · API key/);
+    await chooseOption(user, connection, /^Anthropic API key/);
     expect(
       screen.getByRole("checkbox", { name: CLAUDE_PLAN_STATEMENT }),
     ).toBeChecked();
   });
 
-  it("presents Google as Gemini with API-only access", async () => {
+  it("offers Gemini through its API key alone", async () => {
     const user = userEvent.setup();
     // The fixture's legacy "subscription" value must render as API.
     mockLoad(makeSettings());
@@ -342,7 +342,7 @@ describe("SettingsPage providers", () => {
       screen.queryByRole("radiogroup", { name: "Gemini connection mode" }),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Gemini API key")).toBeVisible();
-    expect(screen.getByText(/Gemini uses the Google API key/)).toBeVisible();
+    expect(screen.queryByLabelText("Gemini connection")).toBeNull();
   });
 
   it("lists discovered models without stable role options", async () => {
@@ -447,7 +447,7 @@ describe("SettingsPage providers", () => {
     await user.click(await screen.findByRole("link", { name: "Ollama" }));
 
     expect(
-      await screen.findByText("Couldn’t open https://ollama.com. no browser"),
+      await screen.findByText(/Couldn’t open your browser\. Go to/),
     ).toBeVisible();
   });
 
@@ -566,12 +566,15 @@ describe("SettingsPage providers", () => {
     );
     await chooseOption(
       user,
-      screen.getByLabelText("Anthropic connection"),
-      /^Direct API · API key/,
+      screen.getByLabelText("Claude connection"),
+      /^Anthropic API key/,
     );
-    await user.type(screen.getByLabelText("Claude API key"), "sk-complete-key");
+    await user.type(
+      screen.getByLabelText("Anthropic API key"),
+      "sk-complete-key",
+    );
     await user.click(
-      screen.getByRole("button", { name: "Save Claude API key" }),
+      screen.getByRole("button", { name: "Save Anthropic API key" }),
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {

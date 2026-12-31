@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 const last = <T,>(values: T[]) => values[values.length - 1];
@@ -198,18 +199,18 @@ it("reveals tools on demand and restores focus after closing search", async () =
       matchesCount: { current: 1, total: 3 },
     }),
   );
-  expect(screen.getByLabelText("Search matches")).toHaveTextContent("1 / 3");
+  expect(screen.getByText("1 of 3")).toBeVisible();
   act(() =>
     bus.dispatch("updatefindcontrolstate", {
       matchesCount: { current: 2, total: 3 },
     }),
   );
-  expect(screen.getByLabelText("Search matches")).toHaveTextContent("2 / 3");
+  expect(screen.getByText("2 of 3")).toBeVisible();
   fireEvent.keyDown(screen.getByLabelText("Find in PDF"), { key: "Escape" });
   expect(screen.queryByLabelText("Find in PDF")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Find text" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Find" })).toHaveFocus();
   expect(last(mocks.events)).toMatchObject({ name: "findbarclose" });
-  fireEvent.click(screen.getByRole("button", { name: "More PDF tools" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /Select region/ }));
   expect(container.querySelector(".pdf-scroll-container")).toHaveClass(
     "pdf-region-mode",
@@ -222,7 +223,9 @@ it("reveals tools on demand and restores focus after closing search", async () =
   fireEvent.click(screen.getByRole("button", { name: /^Zoom:/ }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Fit page" }));
   expect(viewer().scaleValue).toBe("page-fit");
-  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Thumbnails and outline" }),
+  );
   fireEvent.click(screen.getByRole("radio", { name: "Outline" }));
   expect(screen.getByRole("button", { name: "Introduction" })).toBeVisible();
 });
@@ -251,7 +254,9 @@ it("hands sidebar and comparison previews to the same live viewer", async () => 
   const reader = opened.mock.calls[0][0];
   const rendered = () =>
     mocks.events.filter((event) => event.name === "thumbnailrendered");
-  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Thumbnails and outline" }),
+  );
   await waitFor(() => expect(rendered()).toHaveLength(1));
   expect(rendered()[0].value).toMatchObject({
     pdfPage: preview,
@@ -277,7 +282,9 @@ it("windows thumbnails while scrolling and follows page jumps in long documents"
     />,
   );
   await screen.findByText("of 500");
-  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Thumbnails and outline" }),
+  );
   const thumbnails = screen.getByLabelText("Page thumbnails");
   expect(
     screen.getAllByRole("button", { name: /^Open page/ }).length,
@@ -342,11 +349,13 @@ it("loads only supplied bytes with text and annotation layers, and routes extern
   });
   fireEvent.click(screen.getByLabelText("Next PDF page"));
   expect(screen.getByLabelText("PDF page number")).toHaveValue("1");
-  fireEvent.click(screen.getByRole("button", { name: "Find text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.change(screen.getByLabelText("Find in PDF"), {
     target: { value: "Euler" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(
+    within(screen.getByRole("search")).getByRole("button", { name: "Find" }),
+  );
   expect(mocks.events).toContainEqual({
     name: "find",
     value: expect.objectContaining({ query: "Euler", highlightAll: true }),
@@ -381,7 +390,7 @@ it("offers the existing page-image fallback when PDF bytes cannot load", async (
   expect(screen.getByText("Retained page image")).toBeVisible();
 });
 
-it("shows the backend's message when a captured PDF can't be opened", async () => {
+it("shows the backend’s message when a captured PDF can’t be opened", async () => {
   // workbench_file_open rejects with a structured WorkbenchError, not an Error.
   const read = vi.fn().mockRejectedValue({
     kind: "notFound",
@@ -506,9 +515,9 @@ it("attaches selected text with its page and normalized PDF region", async () =>
 });
 
 it.each([
-  ["Comment on selection…", "Comment or revision guidance"],
-  ["Propose wording…", "Proposed replacement"],
-  ["Find source", "Pipeline has no captured build"],
+  ["Add note…", "Note or revision guidance"],
+  ["Suggest a revision…", "Proposed replacement"],
+  ["Find source…", "Pipeline has no captured build"],
 ])("opens %s directly from selected PDF text", async (action, field) => {
   const list = vi.spyOn(reviewClient, "list").mockResolvedValue([]);
   const build = vi.spyOn(reviewClient, "build").mockResolvedValue(null);
@@ -559,7 +568,7 @@ it.each([
     expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
     selected.removeAllRanges();
     fireEvent.click(screen.getByRole("menuitem", { name: action }));
-    if (action === "Find source")
+    if (action === "Find source…")
       await screen.findByText(/Pipeline has no captured build/);
     else expect(await screen.findByLabelText(field)).toBeInTheDocument();
     expect(screen.getAllByText("Selected words").length).toBeGreaterThan(1);
@@ -649,12 +658,14 @@ it("starts thumbnails and search afresh for a different document", async () => {
     <PdfReader documentKey="long" title="Paper" load={load} />,
   );
   await screen.findByText("of 30");
-  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Thumbnails and outline" }),
+  );
   fireEvent.scroll(screen.getByLabelText("Page thumbnails"), {
     target: { scrollTop: 24 * 176 },
   });
   expect(screen.getByLabelText("Open page 25")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Find text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.change(screen.getByLabelText("Find in PDF"), {
     target: { value: "Euler" },
   });

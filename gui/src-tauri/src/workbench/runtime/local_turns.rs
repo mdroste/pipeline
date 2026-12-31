@@ -122,6 +122,18 @@ impl LocalTurn {
         }
     }
 
+    fn started_reply(&self, item_id: String) -> NormalizedEvent {
+        let kind = "agentMessage";
+        NormalizedEvent::ItemStarted {
+            epoch: self.epoch,
+            thread_id: self.thread.clone(),
+            turn_id: self.id.clone(),
+            item: json!({"id":item_id,"type":kind,"text":"","runtime":self.runtime,"model":self.model}),
+            item_id,
+            item_kind: kind.into(),
+        }
+    }
+
     /// Keeps reply text a stopped or failed turn had streamed: on screen, and
     /// in the history of the next message.
     pub async fn save_unfinished(&self, app: &impl TurnEvents) {
@@ -449,9 +461,20 @@ impl Added {
     /// also finds it if this one stops before reading it. A failure here is not
     /// a refusal: the model reads the message anyway.
     pub async fn record(self, app: &impl TurnEvents) -> Result<(), String> {
+        self.place_reply().await;
         self.turn
             .item(app, &self.suffix, "userMessage", &self.text)
             .await
+    }
+
+    /// Gives the reply on screen its place before this message. Its text is
+    /// saved only at its end, which would put it after the message.
+    async fn place_reply(&self) {
+        for item_id in self.turn.unsaved.ids() {
+            let started = self.turn.started_reply(item_id);
+            let binding = self.turn.binding.clone();
+            let _ = run_store(move |store| store.project_event(&binding, &started)).await;
+        }
     }
 }
 

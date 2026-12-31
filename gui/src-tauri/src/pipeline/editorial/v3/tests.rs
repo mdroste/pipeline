@@ -158,6 +158,22 @@ fn a_reason_names_pages_and_never_paragraph_numbers() {
         placed(at, format!("P{at} opens with it."), &passages),
         ("This paragraph opens with it.".into(), None)
     );
+    // Marks around the number alone go with it. Others keep their pair.
+    for (written, read) in [
+        ("“P5” says it above.", "Page 3 says it above."),
+        ("[P5] says it above.", "Page 3 says it above."),
+        ("(P5) says it above.", "Page 3 says it above."),
+        ("\"P5\" says it above.", "Page 3 says it above."),
+        ("“P5 says it” is all.", "“Page 3 says it” is all."),
+        ("(P5, above) says it.", "(Page 3, above) says it."),
+    ] {
+        let written = written.replace("P5", &format!("P{other}"));
+        assert_eq!(
+            placed(at, written, &passages),
+            (read.into(), Some(other)),
+            "{read}"
+        );
+    }
     let percentile = "The P90 of pay has it, and so does P900.";
     assert_eq!(
         placed(at, percentile.into(), &passages),

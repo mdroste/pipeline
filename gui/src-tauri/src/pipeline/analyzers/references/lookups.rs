@@ -5,7 +5,7 @@
 //! the word after it (a line break in the PDF can cut a DOI), then a search
 //! by the entry's details, before it is reported as not found.
 
-use super::{crossref, Limitation, LocalChecks, Reference};
+use super::{counted, crossref, Limitation, LocalChecks, Reference};
 use serde_json::{json, Value};
 
 const DEFAULT_MAX_REFERENCES: usize = 150;
@@ -490,7 +490,11 @@ pub(super) fn record_lookup_gaps(
         checks.lookup_limitations.push(Limitation::new(
             "failed-retraction-checks",
             "Some references were not checked for retractions",
-            format!("The retraction check failed for {unchecked} references, so a retraction or correction of these works would not appear in this report."),
+            format!(
+                "The retraction check failed for {}, so a retraction or correction of {} would not appear in this report.",
+                counted(unchecked, "reference", "references"),
+                if unchecked == 1 { "this work" } else { "these works" }
+            ),
         ));
     }
 }

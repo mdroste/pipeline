@@ -36,7 +36,7 @@ const AUTH_ERROR: &str = "[claude-auth] Claude subscription mode requires your C
 /// again: a lower saved number then counts as unconfirmed.
 pub(crate) const PLAN_NOTICE: u32 = 1;
 
-const PLAN_NOTICE_ERROR: &str = "[claude-auth] Confirm the Claude plan notice before Pipeline uses your Claude plan. Open Settings → Models → Anthropic and select the box that begins “I understand”. No request was sent.";
+const PLAN_NOTICE_ERROR: &str = "[claude-auth] Confirm the Claude plan notice before Pipeline uses your Claude plan. Open Settings → Models → Claude and select the box that begins “I understand”. No request was sent.";
 
 /// Whether a model call may start. A Claude subscription call waits for the
 /// notice; Console billing needs none. `confirmed` is the caller's settings
@@ -47,6 +47,14 @@ pub(crate) fn plan_notice_confirmed(mode: AuthMode, confirmed: u32) -> Result<()
         return Err(PLAN_NOTICE_ERROR.into());
     }
     Ok(())
+}
+
+/// A refusal as a researcher reads it, in a conversation, an automation or
+/// Settings. The leading marker is for Review's error classes, which match it.
+pub(crate) fn readable(message: &str) -> String {
+    ["[claude-auth] ", "[claude-auth-probe] "]
+        .iter()
+        .fold(message.to_string(), |text, marker| text.replace(marker, ""))
 }
 
 /// Billing is selected by the saved connection, never inferred from credentials.

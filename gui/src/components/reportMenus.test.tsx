@@ -86,7 +86,7 @@ describe("report headings and contents", () => {
     "Stable.",
   ].join("\n");
 
-  it("copies a heading's text and its section as Markdown", async () => {
+  it("copies a heading’s text and its section as Markdown", async () => {
     render(<ReportViewer markdown={report} />);
     const heading = screen.getByRole("heading", { name: "Methods" });
     expect(fireEvent.contextMenu(heading)).toBe(false);
@@ -179,19 +179,19 @@ describe("findings", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "Export all 2 findings with notes",
+          name: "Export all 2 findings with notes…",
         }),
       ).toBeEnabled(),
     );
     return onOpenEvidence;
   };
 
-  it("mirrors a card's note and evidence, and copies it", async () => {
+  it("mirrors a card’s note and evidence, and copies it", async () => {
     const onOpenEvidence = await loaded();
     const title = screen.getByText("Standard errors ignore clustering");
     fireEvent.contextMenu(title);
     expect(items()).toEqual([
-      "View evidence",
+      "Show in document",
       "Add a note",
       "Copy finding",
       "Copy evidence quote",
@@ -203,7 +203,7 @@ describe("findings", () => {
       ),
     );
     fireEvent.contextMenu(title);
-    choose("View evidence");
+    choose("Show in document");
     expect(onOpenEvidence).toHaveBeenCalledWith(
       issues[0].evidence?.[0],
       issues[0],
@@ -219,7 +219,7 @@ describe("findings", () => {
     );
   });
 
-  it("mirrors a collection ledger card's controls", async () => {
+  it("mirrors a collection ledger card’s controls", async () => {
     const occurrence = {
       key: "occ",
       run_id: "run_paper",
@@ -273,27 +273,35 @@ describe("findings", () => {
       />,
     );
     const card = await screen.findByRole("button", {
-      name: "Review Identification is unstated",
+      name: /^Identification is unstated/,
     });
     fireEvent.contextMenu(card);
     expect(items()).toEqual([
       "Open report",
-      "View evidence",
-      "Follow report annotations",
-      "Open",
+      "Show in document",
+      "Follow the reports",
+      "Undecided",
       "Addressed",
       "Dismissed",
-      "Regressed",
+      "Reported again",
       "Add a note",
       "Copy finding",
       "Copy evidence quote",
       "Combine duplicate into…",
     ]);
-    choose("View evidence");
+    choose("Show in document");
     expect(onOpenRun).toHaveBeenCalledWith("run_paper", {
       page: 7,
       relPath: undefined,
     });
+    // The copy names the status as the card does, not by its stored value.
+    fireEvent.contextMenu(card);
+    choose("Copy finding");
+    await waitFor(() =>
+      expect(writeText).toHaveBeenLastCalledWith(
+        expect.stringContaining("**Status:** Undecided"),
+      ),
+    );
     fireEvent.contextMenu(card);
     choose("Addressed");
     await waitFor(() =>
@@ -448,11 +456,11 @@ describe("conversation messages", () => {
 
     fireEvent.contextMenu(screen.getByText("Partial"));
     expect(items()).toEqual([
-      "Stop response",
+      "Stop answer",
       "Copy as Markdown",
       "Copy as plain text",
     ]);
-    choose("Stop response");
+    choose("Stop answer");
     expect(onStop).toHaveBeenCalledOnce();
 
     fireEvent.contextMenu(screen.getByText("Try **again**"));
@@ -460,7 +468,7 @@ describe("conversation messages", () => {
     choose("Copy as plain text");
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Try again"));
 
-    const failure = "The response failed: You have reached your usage limit.";
+    const failure = "The answer failed: You have reached your usage limit.";
     fireEvent.contextMenu(screen.getByText(failure));
     expect(items()).toEqual(["Copy error details"]);
     choose("Copy error details");

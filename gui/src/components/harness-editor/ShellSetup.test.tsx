@@ -14,7 +14,7 @@ it("checks native commands without installing a runtime", async () => {
   expect(invoke).toHaveBeenCalledWith("workbench_shell_status");
 });
 
-it("shows the platform's explanation and allows another check", async () => {
+it("shows the platform’s explanation and allows another check", async () => {
   vi.mocked(invoke)
     .mockResolvedValueOnce({ available: false, reason: "Update Windows." })
     .mockResolvedValueOnce({ available: true, reason: null });
@@ -30,7 +30,7 @@ it("allows retrying a failed availability check", async () => {
     .mockResolvedValueOnce({ available: true, reason: null });
   render(<ShellSetup disabled={false} />);
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Couldn't check the commands.",
+    "Couldn’t check the commands.",
   );
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Commands ready. Included with Pipeline.");

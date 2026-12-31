@@ -244,6 +244,36 @@ async fn pausing_adopts_finished_work_without_launching_an_investigation() {
     assert_eq!(m.actions_reserved, 1);
 }
 
+#[tokio::test]
+async fn stop_and_pause_apply_to_a_mission_that_moved_on_while_they_were_confirmed() {
+    let (_temp, s, m) = fixture();
+    let coordinator = coordinator(s.clone());
+    let seen = m.revision;
+    for (state, action, after) in [
+        ("running", "pause", "paused"),
+        ("waiting", "stop", "stopped"),
+        ("attention", "stop", "stopped"),
+        // One that ended, or already stopped moving, is only shown again.
+        ("completed", "stop", "completed"),
+        ("stopping", "stop", "stopping"),
+        ("attention", "pause", "attention"),
+    ] {
+        let mut current = storage::get(&s, &m.id).unwrap();
+        current.state = state.into();
+        storage::save(&s, &mut current, "fixture", "Moved on").unwrap();
+        assert_ne!(current.revision, seen);
+        let shown = commands::control(&coordinator, m.id.clone(), seen, action.into())
+            .await
+            .unwrap();
+        assert_eq!(shown.state, after, "{action} {state}");
+        assert_eq!(storage::get(&s, &m.id).unwrap().state, after);
+    }
+    let refused = commands::control(&coordinator, m.id.clone(), seen, "retry".into())
+        .await
+        .unwrap_err();
+    assert!(refused.contains("changed"), "{refused}");
+}
+
 #[test]
 fn mission_migration_preserves_existing_tasks_and_keeps_a_v1_backup() {
     let (_temp, s, m) = fixture();

@@ -12,6 +12,32 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+/// Every kind an import writes, each after the kinds it refers to. An object of
+/// any other kind is left out.
+pub(super) const KINDS: [&str; 21] = [
+    "paper",
+    "source",
+    "execution",
+    "claim",
+    "evidence",
+    "note",
+    "anchor",
+    "task",
+    "checkpoint",
+    "application",
+    "build",
+    "response",
+    "experiment",
+    "specification",
+    "series",
+    "binding",
+    "bibliography",
+    "literature",
+    "theory",
+    "check",
+    "direction",
+];
+
 /// The import every writer adds to.
 pub(super) struct Import<'a> {
     pub(super) tx: &'a Transaction<'a>,

@@ -73,7 +73,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("the reader test", () => {
-  it("says how the reader did and what a verdict can't show", async () => {
+  it("says how the reader did and what a verdict can’t show", async () => {
     await show(set({ reading: reading() }));
     expect(fact("Reader test")).toHaveTextContent(
       "All 24 human passages read as human. 24 of 24 AI passages read as AI." +
@@ -122,7 +122,7 @@ describe("disclosure", () => {
     await user.click(row.getByRole("button", { name: "Copy" }));
     expect(await navigator.clipboard.readText()).toBe("I used a model.");
 
-    await user.click(row.getByRole("button", { name: /^AEA/ }));
+    await user.click(row.getByRole("link", { name: /^AEA/ }));
     expect(openUrl).toHaveBeenCalledWith(
       "https://www.aeaweb.org/journals/aer/submissions",
     );
@@ -155,7 +155,7 @@ describe("disclosure", () => {
     );
   });
 
-  it("is absent when no wording is the model's", async () => {
+  it("is absent when no wording is the model’s", async () => {
     saved.notes = accepted("M3");
     await show(set({ reading: reading() }));
     expect(screen.queryByText("Disclosure")).toBeNull();

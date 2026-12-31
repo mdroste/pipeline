@@ -12,9 +12,13 @@ import {
   type AccountStatus,
 } from "./chatgptAccountClient";
 
+/** Shown when an earlier version's sign-in can no longer be used. */
+export const SIGN_IN_AGAIN =
+  "Pipeline connects to ChatGPT in a new way. Sign in again to keep using it.";
+
 export const openChatgptUsage = () =>
   void openUrl(CHATGPT_USAGE_URL).catch(() =>
-    notify("Couldn't open ChatGPT in your browser."),
+    notify("Couldn’t open ChatGPT in your browser.", "error"),
   );
 
 const unseen = (
@@ -37,10 +41,10 @@ async function welcomeToPlan(status: AccountStatus | null) {
   welcoming = true;
   try {
     await confirmDialog(
-      "Requests in Pipeline use your ChatGPT plan's limits. You can see and limit that use in ChatGPT's settings.",
+      "Requests in Pipeline use your ChatGPT plan’s limits. You can see and limit that use in ChatGPT’s settings.",
       {
-        title: "You're using your ChatGPT plan",
-        confirmLabel: "Got it",
+        title: "You’re using your ChatGPT plan",
+        confirmLabel: "Close",
         acknowledgeOnly: true,
       },
     );
@@ -95,7 +99,7 @@ export async function allowSchedules(
 
 async function ask() {
   const allowed = await confirmDialog(
-    "Automations can use your ChatGPT plan while you're away.",
+    "Automations can use your ChatGPT plan while you’re away.",
     {
       title: "Let automations use your ChatGPT plan?",
       confirmLabel: "Allow",

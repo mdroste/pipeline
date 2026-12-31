@@ -2,15 +2,16 @@ import {
   CLAUDE_PLAN_EFFECT,
   CLAUDE_PLAN_STATEMENT,
 } from "../../lib/claudePlanNotice";
-import { Button, Checkbox, Dialog } from "../../ui";
+import { Badge, Button, Checkbox, Dialog, Notice, Well } from "../../ui";
+import type { StatusTone } from "../../ui/Badge";
 import "./Welcome.css";
 
 type Access = "allowed" | "likely" | "no";
 
-const ACCESS_WORDS: Record<Access, string> = {
-  allowed: "Allowed",
-  likely: "Likely allowed",
-  no: "Not allowed",
+const ACCESS: Record<Access, { kind: StatusTone; label: string }> = {
+  allowed: { kind: "ok", label: "Allowed" },
+  likely: { kind: "attention", label: "Likely allowed" },
+  no: { kind: "idle", label: "Not allowed" },
 };
 
 /**
@@ -25,15 +26,6 @@ const PROVIDERS: { name: string; plan: Access; key: Access }[] = [
 ];
 
 export const WELCOME_TERMS_READ = "December 2026";
-
-function AccessCell({ access }: { access: Access }) {
-  return (
-    <span className={`welcome-status welcome-status--${access}`}>
-      <i aria-hidden="true" />
-      {ACCESS_WORDS[access]}
-    </span>
-  );
-}
 
 /**
  * The first thing a new researcher sees: what Pipeline needs (a model), which
@@ -77,7 +69,7 @@ export default function Welcome({
         </>
       }
     >
-      <table className="welcome-access">
+      <table className="ui-table welcome-access">
         <thead>
           <tr>
             <th scope="col">
@@ -92,17 +84,17 @@ export default function Welcome({
             <tr key={provider.name}>
               <th scope="row">{provider.name}</th>
               <td>
-                <AccessCell access={provider.plan} />
+                <Badge showLabel {...ACCESS[provider.plan]} />
               </td>
               <td>
-                <AccessCell access={provider.key} />
+                <Badge showLabel {...ACCESS[provider.key]} />
               </td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <div className="welcome-claude">
+      <Well className="mt-3">
         <Checkbox
           label={CLAUDE_PLAN_STATEMENT}
           description={CLAUDE_PLAN_EFFECT}
@@ -111,11 +103,11 @@ export default function Welcome({
           onChange={onPlanChange}
         />
         {planError && (
-          <p role="alert" className="welcome-error">
-            Couldn’t save your answer: {planError}
-          </p>
+          <Notice tone="error" variant="inline" role="alert" className="mt-2">
+            Couldn’t save your answer. {planError}
+          </Notice>
         )}
-      </div>
+      </Well>
     </Dialog>
   );
 }

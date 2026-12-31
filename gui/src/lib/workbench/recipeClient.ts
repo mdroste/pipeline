@@ -44,7 +44,6 @@ export const recipeClient = {
   },
   completeRecipe(request: {
     recipeRunId: string;
-    artifacts: Array<Record<string, unknown>>;
     checks: Array<Record<string, unknown>>;
     unresolvedIssues: string[];
     missingEvidence: string[];

@@ -1,9 +1,15 @@
 /** One manager for Settings and Dashboard. Saved URLs never populate inputs.
  * Settings → Dashboard sources draws it as a Settings card; Dashboard draws it
  * as one of its own cards. */
+import Button from "../../ui/Button";
 import Checkbox from "../../ui/Checkbox";
+import Field from "../../ui/Field";
 import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
+import Tag from "../../ui/Tag";
+import TextField from "../../ui/TextField";
 import { useState, type ReactNode } from "react";
+import { confirmDialog } from "../DialogService";
 import { useSettingsOperation } from "../settings/SaveState";
 import { SectionHeader, SettingsCard } from "../settings/controls";
 import ConnectionPill from "../settings/ConnectionPill";
@@ -11,11 +17,13 @@ import AccountPicker from "./AccountPicker";
 import TokenPicker, { type TokenService } from "./TokenPicker";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
 import { Icon } from "../../ui/icons";
 import useProjectIndex from "../../hooks/useProjectIndex";
+import { plural } from "../../lib/format";
 import { useFeeds, type Connections, type Feed, type Selection } from "./feeds";
 import type { Project } from "./data";
-import { date, primary, quiet, small } from "./Rows";
+import { date } from "./Rows";
 import "./dashboard.css";
 
 type Props = { connections: Connections; projects: Project[] };
@@ -37,6 +45,25 @@ export function ConnectionSettings() {
       />
     </>
   );
+}
+
+/** What an existing source holds, for its editor. */
+function facts(feed: Feed) {
+  return [
+    feed.resource !== feed.label && feed.resource,
+    feed.private && "Private",
+    feed.updated && "Last refreshed " + date(feed.updated),
+    feed.updated &&
+      (feed.provider === "GitHub"
+        ? plural(feed.issues.length, "issue")
+        : feed.provider === "Todoist" || feed.provider === "Trello cards"
+          ? plural(feed.tasks.length, "open item")
+          : feed.provider === "OpenAlex"
+            ? plural(feed.works.length, "citing work")
+            : plural(feed.events.length, "event") + " in the next 60 days"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function Editor({
@@ -98,7 +125,6 @@ function Editor({
         label: feed?.account ? "Reconnect " + label : label,
       })),
   ];
-  const [disconnect, setDisconnect] = useState(false);
   const [dirty, setDirty] = useState(false);
   useSettingsOperation({
     dirty:
@@ -114,13 +140,27 @@ function Editor({
   ];
   if (!options.some((o) => o.value === projectId))
     options.push({ label: "Unavailable project", value: projectId });
+  async function disconnect(source: Feed) {
+    if (
+      (await confirmDialog(
+        "This removes the connection and its links to projects.",
+        {
+          title: `Disconnect “${source.label}”?`,
+          confirmLabel: "Disconnect source",
+          destructive: true,
+        },
+      )) &&
+      (await connections.change({ action: "remove", id: source.id }))
+    )
+      finish();
+  }
   return (
     <form
       className="dash-connect-form"
       onChange={() => setDirty(true)}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (disconnect || (picking && !selection)) return;
+        if (picking && !selection) return;
         const form = new FormData(e.currentTarget);
         const address = String(form.get("address") ?? "").trim();
         if (
@@ -139,9 +179,11 @@ function Editor({
           finish();
       }}
     >
+      {feed && facts(feed) && <p className="dash-meta">{facts(feed)}</p>}
       {modes.length > 4 ? (
         <div className="dash-connect-fields">
           <Select
+            className="w-full"
             label="Connection method"
             options={modes}
             value={mode}
@@ -183,68 +225,64 @@ function Editor({
           onChoose={choose}
         />
       )}
-      {mode === "saved" && (
-        <p className="dash-meta">
-          {feed?.account} · {feed?.resource}
-        </p>
-      )}
       <div className="dash-connect-fields">
         {mode === "link" && (
-          <label>
-            {feed ? "Replace link" : "Source link"}
-            <input
-              className="ui-input"
-              type="password"
-              name="address"
-              autoComplete="off"
-              required={!feed}
-              maxLength={4096}
-              onChange={(e) => {
-                if (!feed)
-                  setGithub(
-                    /^https:\/\/github\.com\//i.test(e.target.value.trim()),
-                  );
-              }}
-              placeholder={
-                feed ? "Leave blank to keep the current link" : "https://…"
-              }
-            />
-          </label>
-        )}
-        <label>
-          Display name
-          <input
-            className="ui-input"
-            name="label"
-            maxLength={80}
+          <TextField
+            label={feed ? "Replace link" : "Source link"}
+            help="Use an .ics calendar link or a public GitHub repository URL."
+            type="password"
+            name="address"
             autoComplete="off"
-            defaultValue={feed?.label === feed?.resource ? "" : feed?.label}
-            placeholder={feed?.resource ?? "Optional"}
+            required={!feed}
+            maxLength={4096}
+            onChange={(e) => {
+              if (!feed)
+                setGithub(
+                  /^https:\/\/github\.com\//i.test(e.target.value.trim()),
+                );
+            }}
+            placeholder={
+              feed ? "Leave blank to keep the current link" : "https://…"
+            }
           />
-        </label>
-        <div>
-          Project
-          <Select
-            label="Link source to project"
-            value={projectId}
-            options={options}
-            onChange={select}
-          />
-        </div>
-        <div>
-          Refresh while Dashboard is open
-          <Select
-            label="Refresh interval"
-            value={minutes}
-            options={["15", "30", "60"].map((value) => ({
-              value,
-              label: "Every " + value + " minutes",
-            }))}
-            onChange={interval}
-          />
-        </div>
+        )}
+        <TextField
+          label="Display name"
+          name="label"
+          maxLength={80}
+          autoComplete="off"
+          defaultValue={feed?.label === feed?.resource ? "" : feed?.label}
+          placeholder={feed?.resource ?? "Optional"}
+        />
+        <Field label="Project">
+          {(field) => (
+            <Select
+              className="w-full"
+              id={field.id}
+              label="Link source to project"
+              value={projectId}
+              options={options}
+              onChange={select}
+            />
+          )}
+        </Field>
+        <Field label="Refresh while Dashboard is open">
+          {(field) => (
+            <Select
+              className="w-full"
+              id={field.id}
+              label="Refresh interval"
+              value={minutes}
+              options={["15", "30", "60"].map((value) => ({
+                value,
+                label: "Every " + value + " minutes",
+              }))}
+              onChange={interval}
+            />
+          )}
+        </Field>
       </div>
-      <div className="dash-tools">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Checkbox
           name="remember"
           defaultChecked={feed?.remember ?? true}
@@ -258,67 +296,35 @@ function Editor({
           />
         )}
       </div>
-      <p className="dash-meta">
-        {mode === "link"
-          ? "Use a Google Calendar or Trello .ics link, or a public GitHub repository URL. Keep private calendar links secret. "
-          : ""}
-        Pipeline encrypts saved links and credentials on this computer. Clear
-        the Remember checkbox to connect only until you quit.
-      </p>
       <div className="dash-tools">
-        {disconnect && feed ? (
-          <>
-            <span>Remove this connection and its project links?</span>
-            <button
-              type="button"
-              className={small}
-              disabled={connections.saving}
-              onClick={async () => {
-                if (await connections.change({ action: "remove", id: feed.id }))
-                  finish();
-              }}
-            >
-              Confirm disconnect
-            </button>
-            <button
-              type="button"
-              className={quiet}
-              onClick={() => setDisconnect(false)}
-            >
-              Keep connection
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              className={picking && !selection ? small : primary}
-              disabled={connections.saving || (picking && !selection)}
-            >
-              {feed ? "Save changes" : "Connect"}
-            </button>
-            {!!connections.feeds.length && (
-              <button type="button" className={quiet} onClick={finish}>
-                Cancel
-              </button>
-            )}
-            {feed && (
-              <button
-                type="button"
-                className={quiet + " dash-disconnect"}
-                onClick={() => setDisconnect(true)}
-              >
-                Disconnect
-              </button>
-            )}
-          </>
+        <Button
+          size="sm"
+          variant={picking && !selection ? "default" : "primary"}
+          type="submit"
+          disabled={connections.saving || (picking && !selection)}
+        >
+          {feed ? "Save changes" : "Connect"}
+        </Button>
+        {!!connections.feeds.length && (
+          <Button size="sm" variant="quiet" onClick={finish}>
+            Cancel
+          </Button>
+        )}
+        {feed && (
+          <Button
+            size="sm"
+            variant="quiet"
+            className="ml-auto text-danger"
+            disabled={connections.saving}
+            onClick={() => void disconnect(feed)}
+          >
+            Disconnect
+          </Button>
         )}
       </div>
     </form>
   );
 }
-
-const INTRO =
-  "Connect Google Calendar or a Trello calendar to Schedule, GitHub issues to Action items, Todoist and Trello to Tasks, and OpenAlex to Citations and New papers. Access is read-only across all Dashboard views in this research folder.";
 
 export default function Sources({
   connections,
@@ -333,17 +339,20 @@ export default function Sources({
     edit(null);
   };
   const add = !!feeds.length && !editing && (
-    <button className={small} onClick={() => edit("new")}>
+    <Button size="sm" onClick={() => edit("new")}>
       <Icon name="plus" />
       Add source
-    </button>
+    </Button>
   );
   const frame = (body: ReactNode) =>
     variant === "settings" ? (
       <SettingsCard id="dashboard-sources">
         <div className="settings-provider-header">
           <div className="min-w-0 flex-1">
-            <SectionHeader title="Calendars and issues" description={INTRO} />
+            <SectionHeader
+              title="Sources"
+              description="Read-only connections for Dashboard sections."
+            />
           </div>
           {add}
         </div>
@@ -355,48 +364,52 @@ export default function Sources({
         className="dash-card dash-sources"
       >
         <div className="dash-tools">
-          <h2>Calendars and issues</h2>
+          <SectionHeading level={2} className="mr-auto">
+            Sources
+          </SectionHeading>
           {add}
           {close && (
-            <button
-              className={quiet}
+            <Button
+              size="sm"
+              variant="quiet"
               onClick={() => {
                 finish();
                 close();
               }}
             >
               Done
-            </button>
+            </Button>
           )}
         </div>
-        <p className="dash-meta">{INTRO}</p>
         {body}
       </section>
     );
   return frame(
     <>
-      {!ready && !error && <span role="status">Loading sources…</span>}
+      {!ready && !error && <Spinner inline label="Loading sources…" />}
       {error && (
-        <div className="dash-tools">
-          <Notice tone="error" role="alert">
-            {error}
-          </Notice>
-          {!ready && (
-            <button
-              className={small}
-              disabled={saving}
-              onClick={() => void connections.change({ action: "list" })}
-            >
-              Retry
-            </button>
-          )}
-        </div>
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            !ready && (
+              <Button
+                size="sm"
+                disabled={saving}
+                onClick={() => void connections.change({ action: "list" })}
+              >
+                Retry
+              </Button>
+            )
+          }
+        >
+          {error}
+        </Notice>
       )}
       {ready && (!feeds.length || editing === "new") && (
         <Editor connections={connections} projects={projects} finish={finish} />
       )}
       {feeds.map((f) => {
-        const github = f.provider === "GitHub";
         const project =
           f.projectId === "all"
             ? "All projects"
@@ -408,32 +421,14 @@ export default function Sources({
               <div className="dash-connection-info">
                 <strong>{f.label}</strong>
                 <span className="dash-meta">
-                  {[
-                    f.provider !== f.label && f.provider,
-                    f.account,
-                    f.private && "Private",
-                    f.resource !== f.label && f.resource,
-                    project,
-                    f.busy && "Busy only",
-                    f.remember ? "Saved" : "This session",
-                    f.minutes + " min",
-                  ]
+                  {[f.provider !== f.label && f.provider, f.account, project]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
-                {f.updated && (
-                  <span className="dash-meta">
-                    Last refreshed {date(f.updated)} ·{" "}
-                    {github
-                      ? f.issues.length + " issues"
-                      : f.provider === "Todoist" ||
-                          f.provider === "Trello cards"
-                        ? f.tasks.length.toLocaleString() + " open items"
-                        : f.provider === "OpenAlex"
-                          ? f.works.length + " citing works"
-                          : f.events.length + " events in the next 60 days"}
-                    {f.more && ", incomplete list"}
-                  </span>
+                {f.updated && f.more && (
+                  <Tag tone="attention" className="justify-self-start">
+                    Incomplete list
+                  </Tag>
                 )}
               </div>
               <ConnectionPill
@@ -447,22 +442,23 @@ export default function Sources({
                         : "not-checked"
                 }
               />
-              <button
-                className={quiet}
+              <Button
+                size="sm"
+                variant="quiet"
                 disabled={f.refreshing || saving}
                 aria-label={"Refresh " + f.label}
                 onClick={() => connections.refresh(f)}
               >
                 Refresh
-              </button>
-              <button
-                className={small}
+              </Button>
+              <Button
+                size="sm"
                 disabled={saving || (editing !== null && editing !== f.id)}
                 aria-expanded={editing === f.id}
                 onClick={() => (editing === f.id ? finish() : edit(f.id))}
               >
                 {editing === f.id ? "Close" : "Manage"}
-              </button>
+              </Button>
             </div>
             {f.error && (
               <Notice tone="error" role="alert">

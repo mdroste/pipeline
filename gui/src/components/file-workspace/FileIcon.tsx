@@ -30,7 +30,7 @@ export default function FileIcon({ name }: { name: string }) {
   const type = fileType(name);
   return (
     <span className="file-icon" data-type={type}>
-      <Icon name={ICONS[type]} className="h-4 w-4" />
+      <Icon size="md" name={ICONS[type]} />
     </span>
   );
 }

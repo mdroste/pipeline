@@ -84,9 +84,9 @@ it("saves the chosen assistant access to the new project and warns about backups
       onCreated={onCreated}
     />,
   );
-  expect(screen.getByRole("radio", { name: /Read only/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /^No/ })).toBeChecked();
   expect(screen.queryByRole("note")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("radio", { name: /Allow edits/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /^Yes/ }));
   expect(screen.getByRole("note")).toHaveTextContent(
     "Back up this folder before allowing edits",
   );
@@ -119,9 +119,9 @@ it("starts from the global default access and saves it to the project", async ()
     />,
   );
   await waitFor(() =>
-    expect(screen.getByRole("radio", { name: /Allow edits/ })).toBeChecked(),
+    expect(screen.getByRole("radio", { name: /^Yes/ })).toBeChecked(),
   );
-  fireEvent.click(screen.getByRole("radio", { name: /Read only/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /^No/ }));
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   expect(mocks.saveWorkspaceConfig).toHaveBeenCalledWith(
@@ -222,7 +222,7 @@ it("does not create a second project when a later step fails and is retried", as
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   await screen.findByRole("alert");
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Couldn't finish setting up “Trade”.",
+    "Couldn’t finish setting up “Trade”.",
   );
   expect(screen.getByRole("alert")).toHaveTextContent(
     "The project was created and saved. No readable text",
@@ -259,7 +259,7 @@ it("reports a failure to open a partly set-up project and allows another try", a
   expect(anyway).toBeDisabled();
   await waitFor(() =>
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't open “Trade”.",
+      "Couldn’t open “Trade”.",
     ),
   );
   expect(screen.getByRole("alert")).toHaveTextContent(
@@ -353,16 +353,14 @@ it("keeps the busy dialog open and focusable when all controls are disabled", as
   );
   expect(onClose).not.toHaveBeenCalled();
 });
-it("shows the folder and supported document hints without truncation", () => {
+it("shows the supported document types without truncation", () => {
   render(<WorkspaceProjectDialog onClose={vi.fn()} onCreated={vi.fn()} />);
   fireEvent.click(screen.getByText("Add a document (optional)"));
-  for (const hint of [
-    screen.getByText(/Research folder or an existing local Git repository/),
-    screen.getByText(/LaTeX or Typst source, or text file/),
-  ]) {
-    expect(hint).toBeVisible();
-    expect(hint).not.toHaveClass("truncate");
-  }
+  const types = screen.getByText(
+    "PDF, Word, PowerPoint, LaTeX, Typst or text.",
+  );
+  expect(types).toBeVisible();
+  expect(types).not.toHaveClass("truncate");
 });
 it.each(["pdf", "pptx"])(
   "imports a %s slide deck with its document type",
@@ -377,9 +375,7 @@ it.each(["pdf", "pptx"])(
       />,
     );
     fireEvent.click(screen.getByText("Add a document (optional)"));
-    expect(
-      screen.getByText(/Choose a PDF, Word document, PowerPoint deck/),
-    ).toBeVisible();
+    expect(screen.getByText(/PDF, Word, PowerPoint/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
     await screen.findByText(`seminar.${extension}`);
     const type = screen.getByRole("combobox", { name: "Document type" });
@@ -452,7 +448,7 @@ it("retries only failed rows and preserves the other documents added in this rev
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   fireEvent.click(await screen.findByRole("button", { name: "Add 2 outputs" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Couldn't add some outputs",
+    "Couldn’t add some outputs",
   );
   expect(onCreated).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Add 1 output" }));

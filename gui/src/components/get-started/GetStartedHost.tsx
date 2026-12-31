@@ -1,6 +1,7 @@
 import { Icon } from "../../ui/icons";
 import { Button, IconButton } from "../../ui";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { appEvents } from "../../lib/appEvents";
 import {
   claudePlanAwaitsNotice,
   claudePlanConfirmed,
@@ -90,12 +91,22 @@ export default function GetStartedHost({
     saveGetStarted({ planNoticeOffered: true });
     setPlanNotice({ pending: false, error: null });
   }, [view, planWaits]);
+  // An answer given anywhere changes readiness. The check takes a moment, so a
+  // confirmation also counts as having seen the notice until it is back.
+  useEffect(
+    () =>
+      appEvents.on("claude-plan-notice-changed", (answer) => {
+        if (claudePlanConfirmed(answer))
+          saveGetStarted({ planNoticeOffered: true });
+        onCheckDependencies();
+      }),
+    [onCheckDependencies],
+  );
   const confirmPlan = async () => {
     setPlanNotice({ pending: true, error: null });
     try {
       await saveClaudePlanAnswer(true);
       setPlanNotice(null);
-      onCheckDependencies();
     } catch (error) {
       setPlanNotice({ pending: false, error: workbenchErrorMessage(error) });
     }
@@ -149,11 +160,7 @@ export default function GetStartedHost({
           }
           planPending={saving?.pending}
           planError={saving?.error}
-          onPlanChange={(confirmed) =>
-            void status.answerClaudePlan(confirmed).then((saved) => {
-              if (saved) onCheckDependencies();
-            })
-          }
+          onPlanChange={(confirmed) => void status.answerClaudePlan(confirmed)}
           onContinue={() => finish("setup")}
           onClose={() => finish(null)}
         />
@@ -194,7 +201,7 @@ export default function GetStartedHost({
     return pendingSettings ? (
       <aside
         aria-label="Continue setup"
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-3 rounded-ui-md border border-line bg-raised p-3 text-ui-label shadow-ui-2"
+        className="fixed bottom-5 right-5 z-ui-pane-overlay flex items-center gap-3 rounded-ui-md border border-line bg-raised p-3 text-ui-label shadow-ui-2"
       >
         <span>Continue setting up Pipeline.</span>
         <Button
@@ -210,7 +217,7 @@ export default function GetStartedHost({
           Return to setup
         </Button>
         <IconButton label="Dismiss setup reminder" onClick={close}>
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="close" />
         </IconButton>
       </aside>
     ) : null;

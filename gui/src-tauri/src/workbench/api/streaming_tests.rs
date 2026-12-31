@@ -102,7 +102,7 @@ fn an_openai_stream_without_its_last_event_or_reported_as_failed_is_refused() {
         json!({"type":"error","code":"server_error","message":"secret"}),
     ] {
         let error = feed(&[events[4].clone(), failed]).unwrap_err();
-        assert!(error.contains("streaming error"), "{error}");
+        assert!(error.contains("not retried"), "{error}");
         assert!(!error.contains("secret"), "{error}");
     }
 }

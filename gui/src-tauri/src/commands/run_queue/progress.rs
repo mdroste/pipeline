@@ -1,6 +1,6 @@
 //! What the queue keeps of a run's progress so a reloaded window can show it
-//! again: each stage it reported with every reviewer's status and timing, and
-//! the reviewers it chose. A reload does not replay the run's events, so this
+//! again: each stage it reported with every reviewer's status and timing, the
+//! reviewers it chose, and the tokens it used. A reload does not replay the run's events, so this
 //! record follows the window's own rules for those events (`runViews.ts`).
 
 use super::{lock_queue, now_ms, publish, Queue};
@@ -34,7 +34,7 @@ pub struct PassTiming {
     pub end: Option<u64>,
 }
 
-/// Records a stage, reviewer or routing event on the run's queue entry.
+/// Records a stage, reviewer, routing or usage event on the run's queue entry.
 pub(super) fn note(key: &str, event: &str, payload: &serde_json::Value) {
     let changed = record(&mut lock_queue(), key, event, payload, now_ms());
     if changed {
@@ -150,6 +150,12 @@ fn record(
             info.review_routing = Some(routing);
             false
         }
+        "pipeline:usage" => {
+            if let Ok(usage) = serde_json::from_value(payload.clone()) {
+                info.usage.add_usage(usage);
+            }
+            false
+        }
         _ => false,
     }
 }
@@ -188,6 +194,33 @@ mod tests {
         let stage = &queue.entries[0].info.stages[0];
         assert_eq!(stage.items["find/item_001"], "Pages 1–6");
         assert_eq!(stage.passes["find/item_001"], "running");
+    }
+
+    #[test]
+    fn adds_up_the_tokens_used_so_far() {
+        let mut queue = Queue::default();
+        queue.entries.push(finished("progress", 0, false));
+        for (input, output) in [(1_000, 40), (2_500, 60)] {
+            let usage = json!({
+                "session": 3, "label": "Claims", "input_tokens": input,
+                "output_tokens": output, "cached_input_tokens": 900,
+                "cache_write_input_tokens": 0, "provider_attempts": 1,
+                "model_round_trips": 2, "tool_calls": {"web": 1}, "runKey": "progress"
+            });
+            assert!(!record(
+                &mut queue,
+                "progress",
+                "pipeline:usage",
+                &usage,
+                10
+            ));
+        }
+        let run = serde_json::to_value(&snapshot(&queue, 1).runs[0]).unwrap();
+        assert_eq!(run["usage"]["input_tokens"], 3_500);
+        assert_eq!(run["usage"]["output_tokens"], 100);
+        assert_eq!(run["usage"]["cached_input_tokens"], 1_800);
+        assert_eq!(run["usage"]["model_round_trips"], 4);
+        assert_eq!(run["usage"]["tool_calls"]["web"], 2);
     }
 
     #[test]

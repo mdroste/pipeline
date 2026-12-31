@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("keeps a view's failure to itself, with the tabs and other drafts intact", () => {
+it("keeps a view’s failure to itself, with the tabs and other drafts intact", () => {
   const view = render(page("notes"));
   fireEvent.change(screen.getByLabelText("Note"), {
     target: { value: "Keep this" },

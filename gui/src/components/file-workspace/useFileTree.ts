@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { FileAdapter, FileListing } from "../../lib/fileWorkspaceClient";
 import { listingFromPaths, visibleRows, pathIndex } from "../../lib/fileTree";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import { pollFiles, pollPage } from "./filePolling";
 import { isFileMissing } from "./draftOfMissingFile";
 
@@ -83,7 +83,7 @@ export default function useFileTree(
               (!isFileMissing(cause) && observed?.get(directory) !== null)
             ) {
               if (!observed) {
-                const message = `Couldn't list this folder. ${workbenchErrorMessage(cause)}`;
+                const message = couldnt("list this folder", cause);
                 lastFailure.current = { directory, message };
                 setError(message);
               }

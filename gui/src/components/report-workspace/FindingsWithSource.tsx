@@ -15,8 +15,14 @@ import type { Issue, IssueEvidence } from "../../lib/issues";
 import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
+import PaneToolbar from "../../ui/PaneToolbar";
 import { useArtifactLabels } from "../report-viewer/artifactLabels";
 import { evidenceLabel } from "../report-viewer/evidenceLabel";
+import { SourceTitle } from "../artifact-explorer/SourceBars";
+import {
+  SourceReading,
+  SourceReadingButtons,
+} from "../artifact-explorer/SourceReading";
 
 /** The report width from which evidence opens beside the findings. */
 const SOURCE_PANE_MIN_WIDTH = 1100;
@@ -97,23 +103,25 @@ export default function FindingsWithSource({
             close();
           }}
         >
-          <div className="file-toolbar">
-            <span className="min-w-0 truncate font-medium text-ink">
-              {number ? `Finding ${number} · ${label}` : label}
-            </span>
-            <Button
-              size="sm"
-              variant="quiet"
-              className="ml-auto"
-              onClick={() => openInSources(pane.evidence, pane.issue)}
-            >
-              Open in Sources
-            </Button>
-            <IconButton label="Close source" size="sm" onClick={close}>
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
-          <div className="min-h-0 flex-1">{renderSource(pane.request)}</div>
+          <SourceReading>
+            <PaneToolbar>
+              <SourceTitle>
+                {number ? `Finding ${number} · ${label}` : label}
+              </SourceTitle>
+              <SourceReadingButtons />
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => openInSources(pane.evidence, pane.issue)}
+              >
+                Open in Sources
+              </Button>
+              <IconButton label="Close source" size="sm" onClick={close}>
+                <Icon name="close" />
+              </IconButton>
+            </PaneToolbar>
+            <div className="min-h-0 flex-1">{renderSource(pane.request)}</div>
+          </SourceReading>
         </aside>
       )}
     </div>

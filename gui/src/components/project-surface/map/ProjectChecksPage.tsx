@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import useProjectMap from "../../../hooks/useProjectMap";
 import useWatchedChecks from "../../../hooks/useWatchedChecks";
 import type { FileLocation } from "../../../lib/fileLinks";
-import {
-  ago,
-  attentionFirst,
-  CHECK_GROUPS,
-} from "../../../lib/project-map/derive";
+import { attentionFirst, CHECK_GROUPS } from "../../../lib/project-map/derive";
 import type { MapCheck, MapEvidence } from "../../../lib/project-map/types";
+import { relativeTime } from "../../../lib/time";
 import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
+import IconButton from "../../../ui/IconButton";
 import { Icon } from "../../../ui/icons";
-import ProjectChecks from "../ProjectChecks";
+import Notice from "../../../ui/Notice";
+import Skeleton from "../../../ui/Skeleton";
+import CitationCheckRow from "../CitationCheckRow";
+import ProjectPage from "../ProjectPage";
 import { CHECK_STATUS_LABEL, CheckMark } from "./OverviewChecks";
 import AssistantsMapDialog from "./AssistantsMapDialog";
 import {
@@ -22,7 +24,6 @@ import {
 } from "./ChecksExtras";
 import "./ProjectMap.css";
 import "./ChecksPage.css";
-import Tooltip from "../../../ui/Tooltip";
 
 interface Props {
   workspaceId: string;
@@ -79,47 +80,59 @@ export default function ProjectChecksPage({
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const citations = (
+    <CitationCheckRow workspaceId={workspaceId} active={active} />
+  );
   if (!root)
     return (
-      <>
-        <section className="project-section space-y-3">
-          <p>
-            Attach the project’s folder to check its references, its tables and
-            figures, and its replication package.
-          </p>
-          <button type="button" className="ui-button" onClick={onAttachFolder}>
-            Attach folder
-          </button>
-        </section>
-        <ProjectChecks workspaceId={workspaceId} layout="row" />
-      </>
+      <ProjectPage view="checks">
+        <EmptyState
+          title="No folder attached."
+          action={<Button onClick={onAttachFolder}>Attach folder</Button>}
+        />
+        {citations}
+      </ProjectPage>
     );
   const found = checks?.checks ?? [];
   return (
-    <>
-      <div className="project-page-head">
-        <p className="project-page-hint">
-          {checks?.meaning ?? error ?? (loading && "Reading the folder…")}
-        </p>
-        <div className="project-page-action checks-read">
-          {checks && (
-            <span>Read {ago(Date.parse(checks.checkedAt), Date.now())}</span>
-          )}
-          <Button size="sm" disabled={loading} onClick={reload}>
-            {loading && checks ? "Reading…" : "Read again"}
-          </Button>
-        </div>
-      </div>
+    <ProjectPage
+      view="checks"
+      action={
+        <Button
+          size="sm"
+          disabled={loading}
+          tooltip={checks && `Read ${relativeTime(checks.checkedAt)}`}
+          onClick={reload}
+        >
+          {loading && checks ? "Reading…" : "Refresh"}
+        </Button>
+      }
+    >
+      {error && (
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn’t read the project folder."
+          action={
+            <Button size="sm" onClick={reload}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
+      )}
+      {loading && !checks && <Skeleton label="Reading the folder…" lines={4} />}
       <WatchNotice
         fallen={watching.fallen}
         onShow={show}
         onAcknowledge={watching.acknowledge}
       />
       {checks && !found.length && (
-        <p>
-          No paper and no code were found in this folder, so there is nothing to
-          check yet.
-        </p>
+        <EmptyState
+          title="Nothing to check yet."
+          description="No paper and no code were found in this folder."
+        />
       )}
       {CHECK_GROUPS.map((group) => {
         const inGroup = attentionFirst(
@@ -181,7 +194,7 @@ export default function ProjectChecksPage({
           onWriteMap={() => setAgents(true)}
         />
       )}
-      <ProjectChecks workspaceId={workspaceId} layout="row" />
+      {citations}
       {map && (
         <AssistantsMapDialog
           workspaceId={workspaceId}
@@ -191,7 +204,7 @@ export default function ProjectChecksPage({
           onWritten={reload}
         />
       )}
-    </>
+    </ProjectPage>
   );
 }
 
@@ -230,23 +243,20 @@ function CheckRow({
         <span className="checks-detail">{check.detail}</span>
         {expandable && <Icon name="chevron-right" />}
       </button>
-      <Tooltip
-        label={
+      <IconButton
+        size="sm"
+        className="checks-watch"
+        label={`Watch ${check.title}`}
+        tooltip={
           watched
             ? "Stop watching this check"
             : "Watch this check: Pipeline tells you when it stops holding"
         }
+        pressed={watched}
+        onClick={onWatch}
       >
-        <button
-          type="button"
-          className="checks-watch"
-          aria-label={`Watch ${check.title}`}
-          aria-pressed={watched}
-          onClick={onWatch}
-        >
-          <Icon name="eye" />
-        </button>
-      </Tooltip>
+        <Icon name="eye" />
+      </IconButton>
       {expandable && open && (
         <ul className="checks-evidence">
           {check.evidence.map((item, index) => (
@@ -299,13 +309,14 @@ function Evidence({
       )}
       <span className={code ? "map-mono" : undefined}>{item.text}</span>
       {item.exhibit && (
-        <button
-          type="button"
-          className="checks-action"
+        <Button
+          size="sm"
+          variant="link"
+          className="checks-action -my-1"
           onClick={() => onOpenExhibit(item.exhibit!)}
         >
           Show
-        </button>
+        </Button>
       )}
     </li>
   );

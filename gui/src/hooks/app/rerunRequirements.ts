@@ -23,8 +23,8 @@ export async function confirmRerunRequirements(
   if (
     notice &&
     !(await confirmDialog(notice, {
-      title: "Workflow not saved",
-      confirmLabel: "Continue",
+      title: "Use the current workflow?",
+      confirmLabel: "Use current workflow",
     }))
   ) {
     return null;
@@ -32,8 +32,8 @@ export async function confirmRerunRequirements(
   if (
     repeats &&
     !(await confirmDialog(repeats, {
-      title: "Finished steps will run again",
-      confirmLabel: "Resume",
+      title: "Run finished steps again?",
+      confirmLabel: "Resume review",
     }))
   ) {
     return null;
@@ -41,8 +41,8 @@ export async function confirmRerunRequirements(
   if (
     agentNotice &&
     !(await confirmDialog(agentNotice, {
-      title: "Same agents as before",
-      confirmLabel: "Continue",
+      title: "Use the same models as before?",
+      confirmLabel: "Use same models",
     }))
   ) {
     return null;

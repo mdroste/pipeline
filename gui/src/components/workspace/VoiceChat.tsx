@@ -15,6 +15,7 @@ import { startVoice } from "../../lib/workbench/voiceClient";
 import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import Notice from "../../ui/Notice";
 
 type Phase =
   | { kind: "closed" | "intro" | "paused" | "listen" }
@@ -167,7 +168,7 @@ export default function VoiceChat({
     if (reply === null) {
       // The terminal event precedes the refreshed transcript.
       const timer = window.setTimeout(
-        () => fail("Couldn't load the reply. Check the conversation."),
+        () => fail("Couldn’t load the answer. Check the conversation."),
         15000,
       );
       return () => window.clearTimeout(timer);
@@ -184,7 +185,7 @@ export default function VoiceChat({
         else close();
       },
       () => {
-        if (!cancelled) fail("Couldn't read this reply aloud.");
+        if (!cancelled) fail("Couldn’t read this answer aloud.");
       },
     );
     return () => {
@@ -212,7 +213,7 @@ export default function VoiceChat({
     intro: "Voice chat",
     listen: live ? "Listening…" : "Starting microphone…",
     waiting: "Waiting for " + assistant + "…",
-    speaking: "Reading reply aloud",
+    speaking: "Reading the answer aloud",
     paused: "Microphone muted",
     error: "Voice chat stopped",
   }[phase.kind];
@@ -249,30 +250,33 @@ export default function VoiceChat({
         )}
         {phase.kind === "speaking" && (
           <Button size="sm" onClick={listen}>
-            Skip reply
+            Skip answer
           </Button>
         )}
-        <IconButton label="End voice chat" size="sm" onClick={close}>
+        <IconButton
+          label="End voice chat"
+          tooltip={
+            phase.kind === "waiting"
+              ? "End voice chat. The answer keeps running."
+              : undefined
+          }
+          size="sm"
+          onClick={close}
+        >
           <Icon name="close" />
         </IconButton>
       </div>
       {phase.kind === "intro" && (
         <p>
-          This Mac transcribes your speech. After a short silence, Pipeline
-          sends the text to {assistant}, reads the reply aloud, then listens
-          again.
+          This Mac transcribes your speech and sends the text when you pause.
         </p>
       )}
-      {phase.kind === "listen" && (
-        <p ref={caption}>
-          {partial ||
-            "Pause briefly to send. Mute the microphone to discard this question."}
-        </p>
+      {phase.kind === "listen" && partial && <p ref={caption}>{partial}</p>}
+      {phase.kind === "error" && (
+        <Notice tone="error" variant="inline" role="alert">
+          {phase.message}
+        </Notice>
       )}
-      {phase.kind === "waiting" && (
-        <p>Ending voice chat leaves the response running.</p>
-      )}
-      {phase.kind === "error" && <p role="alert">{phase.message}</p>}
     </div>
   );
 }

@@ -173,7 +173,7 @@ it("opens a conversation at a message for one visit only", () => {
   expect(restoreRoute(localStorage)).toEqual(conversation);
 });
 
-it("reopens a finished review's saved run after a restart", () => {
+it("reopens a finished review’s saved run after a restart", () => {
   router.apply({ page: "main", runKey: "run-1730000000000-3" });
   router.rememberForRestart({ page: "history", runId: "saved-run" });
   expect(router.route).toMatchObject({ page: "main" });
@@ -183,7 +183,7 @@ it("reopens a finished review's saved run after a restart", () => {
   });
 });
 
-it("remembers a page's own moves without navigating", () => {
+it("remembers a page’s own moves without navigating", () => {
   router.apply({ page: "workspace", projectId: "first" });
   const heard = vi.fn();
   const stop = router.subscribe(heard);

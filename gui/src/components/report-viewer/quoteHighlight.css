@@ -33,7 +33,7 @@
 }
 .source-quote-bar strong {
   flex: none;
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-muted);
 }
 .source-quote-bar span {

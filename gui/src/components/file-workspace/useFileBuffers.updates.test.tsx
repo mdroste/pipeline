@@ -20,7 +20,7 @@ const preview = (path: string, text: string): FilePreview => ({
   externalPath: null,
 });
 
-it("keeps a reload and a removal made in the same task as another file's update", async () => {
+it("keeps a reload and a removal made in the same task as another file’s update", async () => {
   const disk: Record<string, string> = {
     "results.csv": "a,b\n1,2",
     "tmp.log": "started",
@@ -52,4 +52,52 @@ it("keeps a reload and a removal made in the same task as another file's update"
   expect(buffers["tmp.log"]).toBeUndefined();
   expect(buffers["notes.md"].status).toBe("The file changed on disk.");
   expect(result.current.latest.current).toBe(buffers);
+});
+
+it("saves a second file once the first file's save is done, and only once", async () => {
+  const finish: Array<() => void> = [];
+  const save = vi.fn(
+    (file: FilePreview, text: string) =>
+      new Promise<string>((done) =>
+        finish.push(() => done(`${file.path}:${text}`)),
+      ),
+  );
+  const adapter = {
+    id: "save-turns",
+    read: async (path: string) => preview(path, "Saved"),
+    save,
+  } as unknown as FileAdapter;
+  const options = { adapter, onConflict: vi.fn(), setError: vi.fn() };
+  const { result } = renderHook(() => useFileBuffers(options));
+  await act(async () => {
+    for (const path of ["a.tex", "b.tex", "c.tex"]) {
+      await result.current.load(path);
+      result.current.update(path, (old) => ({ ...old, draft: "Typed" }));
+    }
+  });
+  await act(async () => {
+    void result.current.save("a.tex");
+    void result.current.save("b.tex");
+    void result.current.save("b.tex");
+    void result.current.save("c.tex");
+  });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(result.current.saving).toBe("a.tex");
+  // What the file holds when its turn comes is what is saved.
+  act(() =>
+    result.current.update("b.tex", (old) => ({ ...old, draft: "Typed on" })),
+  );
+  await act(async () => finish[0]());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(result.current.saving).toBe("b.tex");
+  await act(async () => finish[1]());
+  await act(async () => finish[2]());
+  expect(save.mock.calls.map(([file, text]) => [file.path, text])).toEqual([
+    ["a.tex", "Typed"],
+    ["b.tex", "Typed on"],
+    ["c.tex", "Typed"],
+  ]);
+  expect(result.current.saving).toBeNull();
+  for (const path of ["a.tex", "b.tex", "c.tex"])
+    expect(result.current.buffers[path].status).toBe("Saved");
 });

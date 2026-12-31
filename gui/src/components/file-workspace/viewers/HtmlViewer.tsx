@@ -11,11 +11,11 @@ export default function HtmlViewer({
 }) {
   return (
     <div className="file-html">
-      <p role="note" className="file-status">
-        {stale ? "Showing the saved file, not your draft. " : ""}
-        Scripts and online content are off here. Open externally for interactive
-        pages.
-      </p>
+      {stale && (
+        <p role="note" className="file-status">
+          Showing the saved file, not your draft.
+        </p>
+      )}
       <iframe sandbox="" src={src} title={`Rendered ${title}`} />
     </div>
   );

@@ -121,10 +121,7 @@ pub(super) fn codebook(safe: &SafeRoot, path: &str) -> WorkbenchResult<Codebook>
 }
 pub fn docx_text(folder: &Path, path: &str) -> WorkbenchResult<DocumentText> {
     let bytes = SafeRoot::open(folder)?.read(path)?;
-    let mut copy = tempfile::Builder::new()
-        .suffix(".docx")
-        .tempfile()
-        .map_err(err)?;
+    let mut copy = crate::private_temp::file(".docx").map_err(err)?;
     copy.write_all(&bytes).map_err(err)?;
     copy.flush().map_err(err)?;
     let mut text =

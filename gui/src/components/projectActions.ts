@@ -6,7 +6,7 @@ import type { Schedule } from "../lib/taskTypes";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 import { confirmDialog, notify, promptDialog } from "./DialogService";
 
 /** Job states that still hold the project's folder. */
@@ -42,12 +42,12 @@ export async function renameProject(projectId: string) {
     const name = answer.trim();
     if (name === project.name) return;
     if (!name) {
-      notify("Enter a project name.");
+      notify("Enter a project name.", "info");
       return;
     }
     await updateProject(project, { name });
   } catch (cause) {
-    notify(`Couldn’t rename the project. ${workbenchErrorMessage(cause)}`);
+    notify(couldnt("rename the project", cause), "error");
   }
 }
 
@@ -75,7 +75,7 @@ async function runningWork(projectId: string) {
   };
 }
 
-/** Pause a deleted project's schedules. Returns how many could not be paused. */
+/** Pause the schedules of a project moved to Trash. Returns how many could not be paused. */
 async function pauseSchedules(schedules: Schedule[]) {
   const results = await Promise.allSettled(
     schedules.map((schedule) => taskClient.updateSchedule(schedule, false)),
@@ -84,10 +84,10 @@ async function pauseSchedules(schedules: Schedule[]) {
 }
 
 /**
- * Deleted projects stay recoverable, including those with no accessible
- * folder. Responses and local jobs must be stopped first; the project's
- * scheduled automations are paused, because each run needs a new
- * conversation, which a deleted project cannot start.
+ * Moves a project to Trash, where it stays recoverable even with no
+ * accessible folder. Responses and local jobs must be stopped first; the
+ * project's scheduled automations are paused, because each run needs a new
+ * conversation, which a project in Trash cannot start.
  */
 export async function deleteProject(projectId: string): Promise<boolean> {
   try {
@@ -95,15 +95,15 @@ export async function deleteProject(projectId: string): Promise<boolean> {
     if (project.archivedAt) return false;
     const work = await runningWork(project.id);
     const running = [
-      work.responses && counted(work.responses, "response", "responses"),
+      work.responses && counted(work.responses, "answer", "answers"),
       work.jobs && counted(work.jobs, "local job", "local jobs"),
     ].filter((item): item is string => Boolean(item));
     if (running.length) {
       await confirmDialog(
-        `Stop ${running.join(" and ")} running in this project before deleting it.`,
+        `Stop ${running.join(" and ")} running in this project before moving it to Trash.`,
         {
           title: `“${project.name}” is in use`,
-          confirmLabel: "OK",
+          confirmLabel: "Close",
           acknowledgeOnly: true,
         },
       );
@@ -116,14 +116,14 @@ export async function deleteProject(projectId: string): Promise<boolean> {
       : "";
     const unchecked =
       work.responses === null || work.jobs === null || work.schedules === null
-        ? "\n\nPipeline couldn’t check for running responses, local jobs or scheduled automations in this project."
+        ? "\n\nPipeline couldn’t check for running answers, local jobs or scheduled automations in this project."
         : "";
     const folder = project.root ? `\n\n${displayPath(project.root)}` : "";
     const confirmed = await confirmDialog(
-      `This moves the project and its conversations to Deleted projects. You can restore them from All projects. Files on disk stay where they are.${paused}${unchecked}${folder}`,
+      `The project and its conversations move to Trash. You can restore them from All projects. Files on disk stay where they are.${paused}${unchecked}${folder}`,
       {
-        title: `Delete “${project.name}”?`,
-        confirmLabel: "Delete project",
+        title: `Move “${project.name}” to Trash?`,
+        confirmLabel: "Move to Trash",
         destructive: true,
       },
     );
@@ -132,11 +132,12 @@ export async function deleteProject(projectId: string): Promise<boolean> {
     const failed = await pauseSchedules(schedules);
     if (failed)
       notify(
-        `The project was deleted, but ${failed === 1 ? "one scheduled automation" : `${failed} scheduled automations`} could not be paused. Pause ${failed === 1 ? "it" : "them"} on the Automations page.`,
+        `The project was moved to Trash, but ${failed === 1 ? "one scheduled automation" : `${failed} scheduled automations`} could not be paused. Pause ${failed === 1 ? "it" : "them"} on the Automations page.`,
+        "error",
       );
     return true;
   } catch (cause) {
-    notify(`Couldn’t delete the project. ${workbenchErrorMessage(cause)}`);
+    notify(couldnt("move the project to Trash", cause), "error");
     return false;
   }
 }

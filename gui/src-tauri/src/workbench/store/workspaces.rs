@@ -3,12 +3,12 @@
 use super::{
     canonical_workspace_root, current_sequence, ensure_operation_unused, folders, insert_change,
     load_workspace, map_constraint, new_id, now, read_workspace_row, require_revision,
-    resolve_optional_root, root_identity, validate_id, validate_workspace_name,
+    resolve_optional_root, root_identity, roots, validate_id, validate_workspace_name,
     CreateWorkspaceRequest, Mutation, RegisterWorkspaceRootRequest, Store, UpdateWorkspaceRequest,
     WorkbenchError, WorkbenchResult, Workspace, WorkspaceList, MAX_WORKSPACES_PER_LIST,
     WORKSPACE_COLUMNS,
 };
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, TransactionBehavior};
 use serde_json::json;
 use std::path::Path;
 
@@ -53,15 +53,37 @@ impl PendingWorkspace {
 
 impl Store {
     pub fn workspace_for_folder(&self, folder: &str) -> WorkbenchResult<Option<Workspace>> {
-        let (root, identity) = resolve_optional_root(Some(folder), &self.root)?;
+        let (Some(root), Some(identity)) = resolve_optional_root(Some(folder), &self.root)? else {
+            return Ok(None);
+        };
         let connection = self.pooled_connection()?;
-        let id: Option<String> = connection.query_row(
-            "SELECT id FROM workspaces WHERE root = ?1 OR root_identity = ?2 ORDER BY (root = ?1) DESC LIMIT 1",
-            params![root, identity], |row| row.get(0),
-        ).optional().map_err(|error| WorkbenchError::storage("Failed to find the project for this folder", error))?;
-        let Some(id) = id else { return Ok(None) };
+        let failed =
+            |error| WorkbenchError::storage("Failed to find the project for this folder", error);
+        let mut statement = connection
+            .prepare("SELECT id, root = ?1 FROM workspaces WHERE root = ?1 OR root_identity = ?2 ORDER BY (root = ?1) DESC")
+            .map_err(failed)?;
+        let saved = statement
+            .query_map([&root, &identity], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+            })
+            .map_err(failed)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(failed)?;
+        let mut found = None;
+        for (id, here) in saved {
+            // A folder on another drive can have been handed the same numbers.
+            if here || roots::is_folder(&connection, &id, &identity, Path::new(&root))? {
+                found = Some(id);
+                break;
+            }
+        }
+        let Some(id) = found else { return Ok(None) };
         let workspace = load_workspace(&connection, &id)?;
-        self.registered_root(&workspace)?;
+        let registered = self.registered_root(&workspace)?;
+        // An identity saved on an earlier mount can now name a folder elsewhere.
+        if root_identity(&registered)? != identity {
+            return Ok(None);
+        }
         // A further folder opens the project it belongs to.
         match &workspace.parent_id {
             Some(project) => load_workspace(&connection, project).map(Some),
@@ -140,7 +162,6 @@ impl Store {
         validate_id("operation id", &request.operation_id)?;
         let canonical = canonical_workspace_root(Path::new(&request.root), &self.root)?;
         let root = canonical.to_string_lossy().into_owned();
-        let identity = root_identity(&canonical)?;
         let timestamp = now();
         let mut connection = self.pooled_connection()?;
         let transaction = connection
@@ -152,6 +173,7 @@ impl Store {
         let project = current.parent_id.as_deref().unwrap_or(&current.id);
         folders::ensure_apart(&transaction, project, Some(&current.id), &canonical)?;
         folders::free_location(&transaction, &root)?;
+        let identity = roots::choose(&transaction, &current, &canonical)?;
         let next_revision = current.revision + 1;
         transaction
             .execute(

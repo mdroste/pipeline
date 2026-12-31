@@ -164,15 +164,22 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
 thread_local! {
     static SIMULATED_SYNC: std::cell::Cell<Option<(i32, bool)>> = const { std::cell::Cell::new(None) };
 }
-// Whether a test pretends this volume invents its permission bits.
+// Whether a test pretends this volume invents its permission bits, or only
+// passes on what its driver says.
 #[cfg(all(test, unix))]
 thread_local! {
     static SIMULATED_INVENTED_PERMISSIONS: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+    static SIMULATED_RELAYED_PERMISSIONS: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
 }
 #[cfg(all(test, unix))]
 pub fn simulate_invented_permissions(invented: bool) {
     SIMULATED_INVENTED_PERMISSIONS.with(|simulated| simulated.set(invented));
+}
+#[cfg(all(test, unix))]
+pub fn simulate_relayed_permissions(relayed: bool) {
+    SIMULATED_RELAYED_PERMISSIONS.with(|simulated| simulated.set(relayed));
 }
 #[cfg(all(test, unix))]
 pub fn simulate_sync_failure(failure: Option<(i32, bool)>) {
@@ -242,19 +249,53 @@ pub fn sync_landed(landed: &fs::File) {
 /// open is the safe way to be wrong.
 #[cfg(unix)]
 pub fn volume_keeps_permissions(file: &fs::File) -> bool {
-    use std::os::fd::AsRawFd as _;
     #[cfg(test)]
     if SIMULATED_INVENTED_PERMISSIONS.with(std::cell::Cell::get) {
         return false;
     }
+    !volume(file).is_some_and(|volume| invented_permissions(&volume))
+}
+
+/// Whether an execute bit on this file's volume may be the driver's doing. Some
+/// Linux drivers pass on whatever permissions their server gives: real ones over
+/// SSH, invented ones for a Windows drive, where every file is a program. The
+/// volume's type doesn't say which, so `volume_keeps_permissions` still counts
+/// it as keeping them, and an accepted edit keeps a script's execute bit.
+#[cfg(unix)]
+pub fn volume_relays_permissions(file: &fs::File) -> bool {
+    #[cfg(test)]
+    if SIMULATED_RELAYED_PERMISSIONS.with(std::cell::Cell::get) {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    #[allow(clippy::unnecessary_cast)] // The field's width differs by platform.
+    {
+        volume(file).is_some_and(|volume| relayed_permissions(volume.f_type as u32))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        false
+    }
+}
+
+/// FUSE (ntfs-3g, exfat-fuse, sshfs), 9p (Windows drives inside WSL), and
+/// VirtualBox shared folders.
+#[cfg(any(target_os = "linux", test))]
+fn relayed_permissions(volume_type: u32) -> bool {
+    matches!(volume_type, 0x6573_5546 | 0x0102_1997 | 0x786f_4256)
+}
+
+#[cfg(unix)]
+fn volume(file: &fs::File) -> Option<libc::statfs> {
+    use std::os::fd::AsRawFd as _;
     let mut volume = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // SAFETY: the descriptor stays open and the buffer stays valid for this call.
     if unsafe { libc::fstatfs(file.as_raw_fd(), volume.as_mut_ptr()) } != 0 {
-        return true;
+        return None;
     }
     // SAFETY: fstatfs succeeded, so the buffer is initialized.
-    let volume = unsafe { volume.assume_init() };
-    !invented_permissions(&volume)
+    Some(unsafe { volume.assume_init() })
 }
 
 /// macOS names the volume type. `lifs` is its user-space driver for FAT and exFAT.
@@ -501,6 +542,38 @@ mod tests {
             assert_eq!(mode, 0o400);
         }
         assert!(restrict_permissions(&temp.path().join("gone"), 0o400).is_err());
+    }
+
+    #[test]
+    fn only_drivers_that_pass_permissions_on_are_doubted() {
+        // ntfs-3g and sshfs, a Windows drive in WSL, a VirtualBox folder.
+        for relayed in [0x6573_5546, 0x0102_1997, 0x786f_4256] {
+            assert!(relayed_permissions(relayed), "{relayed:#x}");
+        }
+        // ext4, btrfs, XFS, tmpfs, and NFS keep a file's own bits.
+        for kept in [0xef53, 0x9123_683e, 0x5846_5342, 0x0102_1994, 0x6969] {
+            assert!(!relayed_permissions(kept), "{kept:#x}");
+        }
+    }
+
+    // An accepted edit asks only `volume_keeps_permissions`, and a script on
+    // an SSH drive has to keep its execute bit.
+    #[cfg(unix)]
+    #[test]
+    fn a_volume_that_passes_permissions_on_still_counts_as_keeping_them() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("run.sh");
+        fs::write(&path, "text").unwrap();
+        let file = fs::File::open(&path).unwrap();
+        let keeps = volume_keeps_permissions(&file);
+        simulate_relayed_permissions(true);
+        let (relays, still_keeps) = (
+            volume_relays_permissions(&file),
+            volume_keeps_permissions(&file),
+        );
+        simulate_relayed_permissions(false);
+        assert!(relays);
+        assert_eq!(still_keeps, keeps);
     }
 
     #[test]

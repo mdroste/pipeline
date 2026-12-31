@@ -134,6 +134,8 @@ export interface DepStatus {
   sign_in_ends?: string;
   /** The Claude plan is selected and its notice is not confirmed yet. */
   plan_notice_needed?: boolean;
+  /** A signed-in Claude plan waits for its notice, whatever reviews use. */
+  plan_waits_for_notice?: boolean;
 }
 
 export interface DepsReport {

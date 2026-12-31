@@ -4,6 +4,9 @@ import type { ArtifactContent } from "../../lib/artifactTypes";
 import { renderStructuredMarkdown, specialistCitation } from "../../lib/issues";
 import {
   Button,
+  EmptyState,
+  Fact,
+  Facts,
   Notice,
   PaneToolbar,
   SegmentedControl,
@@ -14,6 +17,8 @@ import type { QuoteRequest } from "../report-viewer/quoteHighlight";
 import ReportViewer from "../ReportViewer";
 import { CodeView } from "./ArtifactPreviews";
 import { formatBytes } from "../../lib/format";
+import { SourceTitle } from "./SourceBars";
+import { SourceReader, SourceReadingButtons } from "./SourceReading";
 import { reviewerVersions, type Reviewer } from "./sources";
 
 const FIELDS = [
@@ -68,21 +73,24 @@ function FindingText({
   finding: Finding;
   onPage: (page: number) => void;
 }) {
-  const markdown = FIELDS.flatMap(([key, label]) => {
-    const value = finding[key];
-    return typeof value === "string" && value.trim()
-      ? [`**${label}:** ${value.trim()}`]
-      : [];
-  }).join("\n\n");
   const evidence = Array.isArray(finding.evidence) ? finding.evidence : [];
   return (
     <article className="border-b border-line py-5 last:border-b-0">
       <h3 className="mb-2 text-ui-title font-semibold text-ink [&_p]:m-0">
         <CompactMarkdown markdown={finding.title} />
       </h3>
-      <div className="report-content !max-w-none !p-0 text-ui-body">
-        <CompactMarkdown markdown={markdown} />
-      </div>
+      <Facts className="text-ui-body leading-relaxed">
+        {FIELDS.map(([key, label]) => {
+          const value = finding[key];
+          return typeof value === "string" && value.trim() ? (
+            <Fact key={key} label={label}>
+              <div className="report-content !max-w-none !p-0 [&>:last-child]:mb-0">
+                <CompactMarkdown markdown={value.trim()} />
+              </div>
+            </Fact>
+          ) : null;
+        })}
+      </Facts>
       {evidence.map((item: Evidence, index) => {
         const page = Number.isInteger(item?.page) ? item.page : undefined;
         const citation = page ? item.quote : specialistCitation(item);
@@ -135,10 +143,8 @@ export default function ReviewerView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PaneToolbar>
-        <h2 className="min-w-0 truncate text-ui-body font-semibold text-ink">
-          {reviewer.label}
-        </h2>
-        <span className="flex-1" />
+        <SourceTitle>{reviewer.label}</SourceTitle>
+        <SourceReadingButtons />
         {versions.length > 1 && (
           <Select
             label="Saved response"
@@ -178,17 +184,18 @@ export default function ReviewerView({
                 <FindingText key={index} finding={finding} onPage={onPage} />
               ))
             ) : (
-              <p className="py-6 text-ui-body text-ink-muted">
-                No material issues identified.
-              </p>
+              <EmptyState title="No material issues identified." />
             )}
           </div>
         ) : (
-          <ReportViewer
-            markdown={(value && renderStructuredMarkdown(body)) ?? body}
-            highlightQuote={highlightQuote}
-            onQuoteResult={onQuoteResult}
-          />
+          <SourceReader>
+            <ReportViewer
+              markdown={(value && renderStructuredMarkdown(body)) ?? body}
+              initialContentsOpen={false}
+              highlightQuote={highlightQuote}
+              onQuoteResult={onQuoteResult}
+            />
+          </SourceReader>
         )}
       </div>
     </div>

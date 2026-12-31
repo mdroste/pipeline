@@ -3,20 +3,66 @@ import { expect, it } from "vitest";
 import PreparedModelTable from "./PreparedModelTable";
 import type { RosterEntry } from "../lib/reviewModelTypes";
 
+const entry = (patch: Partial<RosterEntry>): RosterEntry => ({
+  stage: "parallel",
+  label: "Review",
+  step_ids: [],
+  step_labels: [],
+  provider: "codex",
+  transport: "api",
+  model: { mode: "automatic" },
+  effort: "",
+  source: "default",
+  note: null,
+  ...patch,
+});
+
+it("names one model on the closed table and opens it when steps differ", () => {
+  const model = { mode: "pinned", model: "one-model" } as const;
+  const same = [
+    entry({ model }),
+    entry({ stage: "sequential", model }),
+    entry({ stage: "fallback", provider: "claude" }),
+  ];
+  const { rerender } = render(<PreparedModelTable entries={same} />);
+  const fold = screen.getByText("Models by step").closest("details")!;
+  expect(fold).not.toHaveAttribute("open");
+  expect(
+    screen.getByText("ChatGPT · one-model · API connection"),
+  ).toBeVisible();
+  rerender(
+    <PreparedModelTable entries={[...same, entry({ stage: "adaptive" })]} />,
+  );
+  expect(fold).toHaveAttribute("open");
+  expect(screen.queryByText(/^ChatGPT · one-model/)).toBeNull();
+});
+
+it("names an API connection only where calls are billed", () => {
+  const model = { mode: "pinned", model: "one-model" } as const;
+  const { rerender } = render(
+    <PreparedModelTable
+      entries={[entry({ provider: "claude", transport: "cli", model })]}
+    />,
+  );
+  expect(screen.getByText("Claude · one-model")).toBeVisible();
+  rerender(
+    <PreparedModelTable entries={[entry({ provider: "local", model })]} />,
+  );
+  expect(
+    screen.getByText("Models by step").closest("summary"),
+  ).not.toHaveTextContent("API connection");
+});
+
+it("says when a plan has no model list or no model calls", () => {
+  const { rerender } = render(<PreparedModelTable />);
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Model details are unavailable for this plan.",
+  );
+  rerender(<PreparedModelTable entries={[]} />);
+  expect(screen.getByText("This plan has no model calls.")).toBeVisible();
+});
+
 it("shows the prepared model, thinking, source, extraction, and backup choices", () => {
-  const entry = (patch: Partial<RosterEntry>): RosterEntry => ({
-    stage: "parallel",
-    label: "Review",
-    step_ids: [],
-    step_labels: [],
-    provider: "codex",
-    transport: "api",
-    model: { mode: "automatic" },
-    effort: "",
-    source: "default",
-    note: null,
-    ...patch,
-  });
   render(
     <PreparedModelTable
       entries={[
@@ -53,10 +99,8 @@ it("shows the prepared model, thinking, source, extraction, and backup choices",
   expect(
     within(proof).getByText("saved-model-v2", { exact: false }),
   ).toBeVisible();
-  expect(within(proof).getByText("high")).toBeVisible();
-  expect(
-    screen.getAllByText("Automatic — chosen at launch", { exact: false }),
-  ).toHaveLength(2);
+  expect(within(proof).getByText("High")).toBeVisible();
+  expect(screen.getAllByText("Automatic", { exact: false })).toHaveLength(2);
   expect(screen.getByRole("rowheader", { name: "Read PDF" })).toBeVisible();
   const adaptive = screen.getByRole("row", {
     name: /^Subject and method specialists/,

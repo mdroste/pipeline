@@ -444,6 +444,9 @@ export function isCancellationMessage(message: string | undefined): boolean {
     message === "Pipeline cancelled" ||
     message === "Pipeline cancelled by interrupt" ||
     message.startsWith("Pipeline cancelled during ") ||
+    message === "Review stopped." ||
+    message === "Stopped before it started." ||
+    // Written by earlier versions.
     message === "Review cancelled." ||
     message === "Cancelled before it started."
   );
@@ -472,17 +475,35 @@ function failRun(
   };
 }
 
+/** The run's usage as the queue counted it. A window that was open throughout
+ *  has counted at least as much. */
+function restoreUsage(view: RunView, run: QueuedRun): UsageState {
+  const { usage } = view;
+  if (!run.usage) return usage;
+  const total = addTotals(emptyTotals(), { session: null, ...run.usage });
+  const counted = ({ input, output }: TokenTotals) => input + output;
+  return counted(total) > counted(usage.total) ? { ...usage, total } : usage;
+}
+
 /** What the queue kept of a run whose earlier events this window missed:
- *  every stage it reported with each reviewer's status and timing, and the
- *  reviewers it chose. The queue records them by the rules above. */
+ *  every stage it reported with each reviewer's status and timing, the
+ *  reviewers it chose, and the tokens it used. The queue records them by the
+ *  rules above. */
 function restoreFromQueue(view: RunView, run: QueuedRun): RunView {
+  const usage = restoreUsage(view, run);
   const stages = view.stageHistory.length === 0 ? (run.stages ?? []) : [];
   const reviewRouting = view.reviewRouting ?? run.reviewRouting ?? null;
-  if (stages.length === 0 && reviewRouting === view.reviewRouting) return view;
-  if (stages.length === 0) return { ...view, reviewRouting };
+  if (
+    stages.length === 0 &&
+    reviewRouting === view.reviewRouting &&
+    usage === view.usage
+  )
+    return view;
+  if (stages.length === 0) return { ...view, reviewRouting, usage };
   return {
     ...view,
     reviewRouting,
+    usage,
     stageHistory: stages,
     stageSequence: stages.length,
     passTimes: { ...run.passTimes, ...view.passTimes },
@@ -531,8 +552,8 @@ export function syncWithQueue(
       return failRun(
         restoreFromQueue(current, run),
         run.startedAt === null
-          ? "Cancelled before it started."
-          : "Review cancelled.",
+          ? "Stopped before it started."
+          : "Review stopped.",
         run.stage,
         true,
       );

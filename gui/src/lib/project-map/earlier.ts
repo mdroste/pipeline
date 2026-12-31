@@ -3,6 +3,7 @@
 // the cells whose values moved.
 
 import { lineDiff, type DiffOp } from "../diff";
+import { dateLabel } from "../time";
 import type { EarlierCopy, TableGrid } from "./types";
 
 export type LineRow =
@@ -188,11 +189,7 @@ export function earlierSource(copy: EarlierCopy): string {
     return "This folder is not in Git, so there is no earlier copy to compare with.";
   if (!copy.commit)
     return "Git has no earlier copy of this file: it has not changed since it was first committed.";
-  const date = new Date(copy.commit.date).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const date = dateLabel(copy.commit.date);
   return copy.uncommitted
     ? `The folder’s copy, which is not committed, against the last commit: “${copy.commit.subject}” by ${copy.commit.author}, ${date}.`
     : `The folder’s copy against the one before its last commit: “${copy.commit.subject}” by ${copy.commit.author}, ${date}.`;

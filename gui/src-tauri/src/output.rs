@@ -17,9 +17,12 @@ pub(crate) use markdown::{fence_marker, report_body};
 #[cfg(test)]
 pub(crate) use quality::is_informational_extraction_note;
 pub use quality::{build_report_quality, review_is_complete, status_label, status_notes};
-pub(crate) use quality::{describe_orientation, BLANK_PAGES_NOTE, WITHHELD_IMAGE_TEXT_NOTE};
+pub(crate) use quality::{
+    describe_orientation, BLANK_PAGES_NOTE, MAIN_TEX_FILE_NOTE, WITHHELD_IMAGE_TEXT_NOTE,
+};
 pub(crate) use render::capitalize;
 pub use render::render_markdown;
+pub(crate) use render::render_recovered_markdown;
 pub(crate) use structured::render_structured;
 #[cfg(test)]
 pub(crate) use summary::estimate_cost;

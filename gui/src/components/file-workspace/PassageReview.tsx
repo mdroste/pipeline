@@ -6,10 +6,11 @@ import {
   Button,
   EmptyState,
   Notice,
+  SectionHeading,
   Select,
   Sheet,
   Skeleton,
-  Tooltip,
+  TextField,
 } from "../../ui";
 import {
   locatePassage,
@@ -22,7 +23,7 @@ import {
 } from "../../lib/passageReview";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
 import { studioClient } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import "./passageReview.css";
 
 export type ReviewIntent = "comment" | "revise" | "source";
@@ -31,6 +32,8 @@ export interface PassageRequest<A extends PassageAnchor = PassageAnchor> {
   intent: ReviewIntent;
 }
 interface Props {
+  /** Of the bar that holds the button. */
+  size?: "xs" | "sm";
   host?: HTMLElement | null;
   initialIntent?: ReviewIntent;
   requested?: PassageRequest | null;
@@ -53,17 +56,16 @@ export default function PassageReview(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Tooltip label="Comment on or revise source text">
-        <Button
-          ref={trigger}
-          size="sm"
-          variant="quiet"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(true)}
-        >
-          {props.selection ? "Review passage" : "Comments"}
-        </Button>
-      </Tooltip>
+      <Button
+        ref={trigger}
+        size={props.size ?? "sm"}
+        variant="quiet"
+        tooltip="Comment on or revise source text"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        Comments
+      </Button>
       {(open || props.requested) && (
         <ReviewSheet
           {...props}
@@ -115,8 +117,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
         }
       })
       .catch((e) => {
-        if (live)
-          setFailure(`Couldn't load comments. ${workbenchErrorMessage(e)}`);
+        if (live) setFailure(couldnt("load comments", e));
       });
     return () => {
       live = false;
@@ -130,7 +131,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
     try {
       await fn();
     } catch (e) {
-      setFailure(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
+      setFailure(couldnt(`${what}`, e));
     } finally {
       setBusy(false);
     }
@@ -228,7 +229,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
       <p>{c.body}</p>
       {c.replacement != null && (
         <div>
-          <strong>Proposed wording</strong>
+          <strong>Suggested wording</strong>
           <pre>{c.replacement || "(Delete passage)"}</pre>
         </div>
       )}
@@ -254,27 +255,26 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
             onClose();
           }}
         >
-          Show passage
+          Show in document
         </Button>
       </div>
     </article>
   );
   return createPortal(
     <div className={host ? "passage-host" : "fixed inset-0 z-ui-pane-overlay"}>
-      <Sheet open onClose={onClose} title="Comments" width={480}>
+      <Sheet
+        open
+        onClose={onClose}
+        title={`Comments · ${doc.title}`}
+        width={480}
+      >
         <div className="passage-review">
-          <button type="button" className="back-to-passage" onClick={onClose}>
-            ← Back to passage
-          </button>
-          <p className="review-path" title={doc.title}>
-            {doc.title}
-          </p>
           {props.readOnly ? null : target ? (
             <section ref={top} aria-label="Selected passage">
-              <h3>
+              <SectionHeading level={3}>
                 {location(target)}
                 {chosen && " · " + chosen.source.path}
-              </h3>
+              </SectionHeading>
               {target.quote && (!revising || chosen) && (
                 <blockquote>{target.quote}</blockquote>
               )}
@@ -286,17 +286,16 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
               )}
               {!revising && (
                 <>
-                  <label>
-                    Comment or revision guidance
-                    <textarea
-                      ref={noteField}
-                      disabled={busy}
-                      value={note}
-                      maxLength={8000}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder="What would you change or remember?"
-                    />
-                  </label>
+                  <TextField
+                    multiline
+                    ref={noteField}
+                    label="Note or revision guidance"
+                    disabled={busy}
+                    value={note}
+                    maxLength={8000}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="What would you change or remember?"
+                  />
                   <div className="review-actions">
                     <Button
                       size="sm"
@@ -306,12 +305,12 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                         void act(async () => {
                           await reviewClient.add(doc, target, note);
                           setNote("");
-                          setMessage("Comment saved.");
+                          setMessage("Note added.");
                           setReload((n) => n + 1);
-                        }, "save the comment")
+                        }, "add the note")
                       }
                     >
-                      Save comment
+                      Add note
                     </Button>
                     {canRevise && (
                       <Button
@@ -324,7 +323,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                           setRevising(true);
                         }}
                       >
-                        {pdfOnly ? "Propose wording" : "Revise passage"}
+                        Suggest a revision
                       </Button>
                     )}
                     {"page" in target && props.findSource && (
@@ -387,9 +386,9 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                 )}
               {chosen && !revising && (
                 <div className="review-match">
-                  <h3>
+                  <SectionHeading level={3}>
                     {chosen.source.path} · line {chosen.anchor.line}
-                  </h3>
+                  </SectionHeading>
                   <small>{chosen.method}</small>
                   <pre>{chosen.anchor.quote}</pre>
                   {props.openSource &&
@@ -413,7 +412,6 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                   original={target.quote}
                   initialReplacement={savedReplacement}
                   initialGuidance={note}
-                  title="Propose PDF wording"
                   applyLabel="Save suggestion"
                   onCancel={() => setRevising(false)}
                   onApply={async (replacement, guidance) => {
@@ -444,7 +442,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                   applyLabel={
                     chosen && !applyInBuffer
                       ? chosen.source.checkpointId
-                        ? "Apply to task draft"
+                        ? "Apply to the edit’s copy"
                         : "Stage in Edits"
                       : "Apply to editor"
                   }
@@ -502,7 +500,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                         f.content.slice(src.start, src.end) !== src.quote
                       )
                         throw new Error(
-                          "The working source changed. Find the source again.",
+                          "The source file changed. Find the source again.",
                         );
                       const content =
                         f.content.slice(0, src.start) +
@@ -517,7 +515,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                           content,
                         });
                         setMessage(
-                          `Revision saved to the task draft · ${f.path} · ${f.checkpointId}`,
+                          `Revision saved to the edit’s copy · ${f.path}`,
                         );
                       } else {
                         const id = await stageOutputEdits(
@@ -559,7 +557,9 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
               )}
             </section>
           ) : (
-            <p>Select text in the editor to comment on or revise a passage.</p>
+            <p>
+              Select text in the editor to add a note or suggest a revision.
+            </p>
           )}
           {message && (
             <p role="status">
@@ -600,7 +600,9 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
             </Notice>
           )}
           <section aria-label="Saved comments">
-            <h3>All comments{loaded && " (" + current.length + ")"}</h3>
+            <SectionHeading level={3}>
+              All comments{loaded && " (" + current.length + ")"}
+            </SectionHeading>
             {!loaded && !failure && (
               <Skeleton label="Loading comments…" lines={2} />
             )}
@@ -611,7 +613,9 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
           </section>
           {earlier.length > 0 && (
             <section aria-label="Comments from earlier versions">
-              <h3>From earlier versions ({earlier.length})</h3>
+              <SectionHeading level={3}>
+                From earlier versions ({earlier.length})
+              </SectionHeading>
               {earlier.map(card)}
             </section>
           )}

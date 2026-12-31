@@ -29,7 +29,7 @@
 .schedule-name {
   color: var(--ui-text);
   font-size: var(--ui-text-body);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .schedule-name svg {
   flex: none;
@@ -39,7 +39,7 @@
 .schedule-last {
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
 }
 .schedule-meta {
   display: block;
@@ -70,9 +70,6 @@
   display: flex;
   align-items: center;
   gap: var(--ui-space-1-5);
-}
-.schedule-actions > .ui-button {
-  font-size: var(--ui-text-label);
 }
 @container schedule-card (max-width: 44rem) {
   .schedule-summary {

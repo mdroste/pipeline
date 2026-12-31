@@ -9,6 +9,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import ProjectActionItems from "./ProjectActionItems";
 import { chooseOption } from "../../test/selectHelpers";
+import { unsavedText } from "../../lib/unsavedText";
 import { requestComposer } from "./composerRequest";
 import type { SurfaceApi } from "./shared";
 import type { ProjectRecord, ResearchTask } from "../../lib/projectClient";
@@ -79,7 +80,7 @@ it("preserves a new item draft and persists the completed filter", async () => {
   await chooseOption(
     userEvent.setup(),
     screen.getByRole("combobox", { name: "Action items filter" }),
-    "Completed",
+    "Done",
   );
   await waitFor(() =>
     expect(mocks.taskPage).toHaveBeenLastCalledWith("A", null, "", "completed"),
@@ -125,7 +126,7 @@ it("keeps the filtered list available to Dashboard from the keyboard", async () 
   expect(options).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(
-    screen.getByRole("menuitem", { name: "Add to Dashboard" }),
+    screen.getByRole("menuitem", { name: "Add this list to Dashboard" }),
   ).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(mocks.addToDashboard).toHaveBeenCalledWith({
@@ -137,7 +138,7 @@ it("keeps the filtered list available to Dashboard from the keyboard", async () 
   await chooseOption(
     user,
     screen.getByRole("combobox", { name: "Action items filter" }),
-    "Completed",
+    "Done",
   );
   expect(
     screen.queryByRole("button", { name: "Action item list options" }),
@@ -153,14 +154,16 @@ it("resets both filters without clearing a draft, then cancels all three fields"
   await user.click(add);
   const objective = screen.getByRole("textbox", { name: "New action item" });
   expect(objective).toHaveFocus();
+  expect(unsavedText()).toEqual([]);
   await user.type(objective, "Check Table 4");
+  expect(unsavedText()).toEqual(["new action item"]);
   await user.click(screen.getByText("Intended outputs and checks (optional)"));
   await user.type(screen.getByLabelText("Intended outputs"), "Table 4");
   await user.type(screen.getByLabelText("Checks to run"), "Rebuild");
   await chooseOption(
     user,
     screen.getByRole("combobox", { name: "Action items filter" }),
-    "Completed",
+    "Done",
   );
   await user.type(screen.getByRole("searchbox"), "narrow");
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -170,6 +173,7 @@ it("resets both filters without clearing a draft, then cancels all three fields"
   expect(screen.getByLabelText("Intended outputs")).toHaveValue("Table 4");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(add).toHaveFocus();
+  expect(unsavedText()).toEqual([]);
   expect(api.run).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox", { name: "New action item" })).toBeNull();
   await user.click(add);
@@ -178,7 +182,7 @@ it("resets both filters without clearing a draft, then cancels all three fields"
   expect(screen.getByLabelText("Checks to run")).toHaveValue("");
 });
 
-it("opens the new action item form when Overview's Add asks for it", async () => {
+it("opens the new action item form when Overview’s Add asks for it", async () => {
   mocks.taskPage.mockResolvedValue({ records: [], nextCursor: null });
   requestComposer("A", "action-item");
   render(<ProjectActionItems {...props()} />);

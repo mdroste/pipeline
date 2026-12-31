@@ -3,6 +3,7 @@ import { artifactClient } from "../../lib/artifactClient";
 import type { ArtifactEntry, ArtifactContent } from "../../lib/artifactTypes";
 import ResponseBody from "./ResponseBody";
 import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
@@ -124,10 +125,12 @@ export default function SavedResponses({
       ) : !files ? (
         <Spinner label="Loading saved outputs…" />
       ) : files.length === 0 ? (
-        <p className="console-output-empty">
-          This review has no saved model responses. Older reviews may only
-          contain their report and activity log in Review history.
-        </p>
+        <div className="p-3">
+          <EmptyState
+            compact
+            title="This review has no saved model responses."
+          />
+        </div>
       ) : !data ? (
         <Spinner label="Loading the response…" />
       ) : (

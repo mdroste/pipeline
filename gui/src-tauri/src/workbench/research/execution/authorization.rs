@@ -78,7 +78,7 @@ fn input_problems(inputs: &Value) -> String {
         })
         .collect::<Vec<_>>();
     format!(
-        "Fix these declared inputs before authorizing this command: {}.",
+        "Fix these listed input files before approving this command: {}.",
         problems.join("; ")
     )
 }
@@ -152,12 +152,10 @@ fn preview_with_inputs(
     written_first: &[String],
 ) -> WorkbenchResult<HostExecutionPreview> {
     let profile = profile.clone();
-    let root = store
-        .workspace(&profile.workspace_id)?
-        .root
-        .ok_or_else(|| {
-            WorkbenchError::invalid("Attach a folder to this project before approving this command")
-        })?;
+    let workspace = store.workspace(&profile.workspace_id)?;
+    let root = workspace.root.as_ref().ok_or_else(|| {
+        WorkbenchError::invalid("Attach a folder to this project before approving this command")
+    })?;
     let root = fs::canonicalize(root)
         .map_err(|e| WorkbenchError::storage("Failed to resolve execution root", e))?;
     let cwd = fs::canonicalize(&profile.cwd)
@@ -186,7 +184,7 @@ fn preview_with_inputs(
         return Err(WorkbenchError::invalid(input_problems(&inputs)));
     }
     let launch = launch_manifest(&profile)?;
-    let root_identity = crate::workbench::store::root_identity(&root)?;
+    let root_identity = store.folder_identity(&workspace, &root)?;
     let fingerprint_of = |launch: &Value| -> WorkbenchResult<String> {
         Ok(crate::sha256::hex(&serde_json::to_vec(&json!({"profileId":profile.id,"revision":profile.revision,"argv":profile.argv,"cwd":cwd,"rootIdentity":root_identity,"environment":profile.environment,"launch":launch,"inputs":inputs,"outputs":profile.outputs,"timeout":profile.timeout_seconds})).map_err(|e|WorkbenchError::storage("Failed to fingerprint host execution",e))?))
     };
@@ -209,7 +207,7 @@ fn preview_with_inputs(
         }
     }
     drop(connection);
-    Ok(HostExecutionPreview{profile_id:profile.id,fingerprint,command:profile.argv,cwd:profile.cwd,inputs,launch,outputs:profile.outputs,authorized,boundary:"Host execution: this command runs with your operating-system access, outside the conversation sandbox. It may read/write other files or use the network. Authorization covers this exact profile, resolved executable, known shell startup files, and current declared input bytes. Changes require a new review. Other sourced scripts and transitive dependencies remain unverified. Dependency coverage remains declared-only.".into()})
+    Ok(HostExecutionPreview{profile_id:profile.id,fingerprint,command:profile.argv,cwd:profile.cwd,inputs,launch,outputs:profile.outputs,authorized,boundary:"This command runs with your computer’s permissions, outside the conversation’s sandbox. It can read and change other files and use the network. Your approval also covers later runs, including runs by assistants and automations, until the command, its program, a shell startup file, or a listed input file changes. Pipeline can’t check other scripts or data it uses.".into()})
 }
 
 // UI-only capability grant. This operation is deliberately not a dynamic tool.

@@ -50,6 +50,17 @@ fn scripts_a_platform_would_run_are_recognized() {
         "disk.img",
         "disk.vhd",
         "disk.vhdx",
+        "portal.website",
+        "setup.appinstaller",
+        "launch.jnlp",
+        "server.rdp",
+        "addin.xll",
+        "addin.wll",
+        "hotkeys.ahk",
+        "share.afploc",
+        "share.ftploc",
+        "screen.vncloc",
+        "app.flatpakref",
     ] {
         assert!(runnable_by_system(path), "{path}");
     }
@@ -66,6 +77,9 @@ fn scripts_a_platform_would_run_are_recognized() {
             cfg!(any(windows, target_os = "macos")),
             "{path}"
         );
+    }
+    for path in ["page.js", "page.php", "clean.pl", "clean.rb", "plot.tcl"] {
+        assert_eq!(runnable_by_system(path), cfg!(windows), "{path}");
     }
 }
 
@@ -95,6 +109,7 @@ fn an_explicit_app_receives_a_writable_copy_with_the_original_name() {
     let (folder, copy) = super::stage_editable_copy(&original, &bytes).unwrap();
     assert_eq!(copy, folder.path().join("estimate model.do"));
     assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+    assert!(copy.starts_with(crate::private_temp::kept().unwrap()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -179,6 +194,19 @@ fn the_start_of_a_file_shows_each_kind_of_program() {
 #[cfg(unix)]
 #[test]
 fn this_volume_refuses_real_programs_and_opens_ordinary_files() {
+    refuses_real_programs_and_opens_ordinary_files(false);
+}
+
+/// A Windows drive that Linux mounts through FUSE: its files all carry the bit,
+/// and nothing but the names and contents tells the programs apart.
+#[cfg(unix)]
+#[test]
+fn a_volume_that_passes_on_invented_bits_still_refuses_real_programs() {
+    refuses_real_programs_and_opens_ordinary_files(true);
+}
+
+#[cfg(unix)]
+fn refuses_real_programs_and_opens_ordinary_files(relayed: bool) {
     use super::marked_as_program;
     use std::os::unix::fs::PermissionsExt as _;
     let temp = tempfile::tempdir().unwrap();
@@ -188,10 +216,17 @@ fn this_volume_refuses_real_programs_and_opens_ordinary_files() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
         std::fs::File::open(path).unwrap()
     };
-    let marked = |name: &str, file: &std::fs::File| marked_as_program(name, file).unwrap();
+    let marked = |name: &str, file: &std::fs::File| {
+        crate::safety::simulate_relayed_permissions(relayed);
+        let marked = marked_as_program(name, file);
+        crate::safety::simulate_relayed_permissions(false);
+        marked.unwrap()
+    };
 
     let plain = write("paper.pdf", b"%PDF-1.7", 0o644);
-    let keeps = crate::safety::volume_keeps_permissions(&plain);
+    let keeps = !relayed
+        && crate::safety::volume_keeps_permissions(&plain)
+        && !crate::safety::volume_relays_permissions(&plain);
     assert!(!marked("paper.pdf", &plain));
     let notes = write("notes.txt", b"a note", 0o755);
     assert_eq!(marked("notes.txt", &notes), keeps);

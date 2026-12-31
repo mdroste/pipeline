@@ -9,81 +9,93 @@ import {
 } from "../../lib/appNotifications";
 import Button from "../../ui/Button";
 
+/** Settings → Notifications: what to notify about, then how. */
 export default function NotificationSettings() {
   const { preferences: p, update, feedback } = usePreferenceEditor();
   const [permissionError, setPermissionError] = useState("");
   const [busy, setBusy] = useState(false);
+  const preferenceToggle = (
+    key:
+      | "notifyCompletion"
+      | "notifyFailure"
+      | "notifyAttention"
+      | "suppressFocused",
+    label: string,
+    description?: string,
+  ) => (
+    <Toggle
+      id={key}
+      label={label}
+      description={description}
+      checked={p[key]}
+      onChange={(value) => update(key, value)}
+    >
+      {feedback.key === key && <SaveFeedback {...feedback} />}
+    </Toggle>
+  );
   return (
     <>
       <SectionHeader
         title="Notify me about"
         description="Applies to conversations, reviews, and automations while Pipeline is running."
       />
-      {(
-        [
-          ["notifyCompletion", "Work completed"],
-          ["notifyFailure", "Failures"],
-          [
-            "notifyAttention",
-            "Attention required",
-            "An approval, your input, or a research check is waiting for you.",
-          ],
-          [
-            "suppressFocused",
-            "Quiet while I’m using Pipeline",
-            "No notifications or sounds while Pipeline is the active window.",
-          ],
-        ] as const
-      ).map(([key, label, description]) => (
-        <div key={key} id={key} className="settings-anchor">
-          <Toggle
-            label={label}
-            description={description}
-            checked={p[key]}
-            onChange={(value) => update(key, value)}
-          />
-          {feedback.key === key && <SaveFeedback {...feedback} />}
-        </div>
-      ))}
-      <div id="notification-sound" className="settings-anchor">
-        <Toggle
-          label="Play a sound"
-          checked={p.notificationSound}
-          onChange={(value) => {
-            update("notificationSound", value);
-            if (value) void playNotificationSound().catch(() => {});
-          }}
-        />
-        {feedback.key === "notificationSound" && <SaveFeedback {...feedback} />}
+      {preferenceToggle("notifyCompletion", "Work completed")}
+      {preferenceToggle("notifyFailure", "Failures")}
+      {preferenceToggle(
+        "notifyAttention",
+        "Needs you",
+        "An approval, your input, or a research check is waiting for you.",
+      )}
+      <div className="mt-5">
+        <SectionHeader title="How" />
       </div>
-      <div id="desktop-notifications" className="settings-anchor">
-        <Toggle
-          label="Desktop notifications"
-          description="Show system notifications."
-          checked={p.desktopNotifications}
-          onChange={async (value) => {
-            if (busy) return;
-            setPermissionError("");
-            if (!value) {
-              update("desktopNotifications", false);
-              return;
-            }
-            setBusy(true);
-            try {
-              if (await requestDesktopNotifications())
-                update("desktopNotifications", true);
-              else
-                setPermissionError(
-                  "Notifications are blocked by your system. Allow Pipeline notifications in system settings, then try again.",
-                );
-            } catch {
-              setPermissionError("Couldn’t turn on desktop notifications.");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
-        {busy && <p role="status">Waiting for notification permission…</p>}
+      {preferenceToggle(
+        "suppressFocused",
+        "Quiet while I’m using Pipeline",
+        "No notifications or sounds while Pipeline is the active window.",
+      )}
+      <Toggle
+        id="notification-sound"
+        label="Play a sound"
+        checked={p.notificationSound}
+        onChange={(value) => {
+          update("notificationSound", value);
+          if (value) void playNotificationSound().catch(() => {});
+        }}
+      >
+        {feedback.key === "notificationSound" && <SaveFeedback {...feedback} />}
+      </Toggle>
+      <Toggle
+        id="desktop-notifications"
+        label="Desktop notifications"
+        checked={p.desktopNotifications}
+        onChange={async (value) => {
+          if (busy) return;
+          setPermissionError("");
+          if (!value) {
+            update("desktopNotifications", false);
+            return;
+          }
+          setBusy(true);
+          try {
+            if (await requestDesktopNotifications())
+              update("desktopNotifications", true);
+            else
+              setPermissionError(
+                "Notifications are blocked by your system. Allow Pipeline notifications in system settings, then try again.",
+              );
+          } catch {
+            setPermissionError("Couldn’t turn on desktop notifications.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy && (
+          <p role="status" className="ui-muted">
+            Waiting for notification permission…
+          </p>
+        )}
         <SaveFeedback
           error={
             permissionError ||
@@ -93,7 +105,7 @@ export default function NotificationSettings() {
           }
           saved={feedback.key === "desktopNotifications" && feedback.saved}
         />
-      </div>
+      </Toggle>
       <Button
         className="mt-4"
         onClick={() =>
@@ -107,10 +119,6 @@ export default function NotificationSettings() {
       >
         Test completion notification
       </Button>
-      <p className="settings-row-description mt-2">
-        The test follows the settings above. If Quiet while I’m using Pipeline
-        is on, nothing appears.
-      </p>
     </>
   );
 }

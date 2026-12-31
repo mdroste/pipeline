@@ -206,17 +206,11 @@ fn resolve_tex_graphic(
     {
         return None;
     }
-    let candidates: Vec<PathBuf> = if raw_path.extension().is_some() {
-        vec![root.join(raw_path)]
-    } else {
-        ["pdf", "png", "jpg", "jpeg", "webp"]
-            .iter()
-            .map(|extension| root.join(raw_path).with_extension(extension))
-            .collect()
-    };
+    let names =
+        crate::latex_text::graphic_file_names(raw_path, &["pdf", "png", "jpg", "jpeg", "webp"]);
     let canonical_root = root.canonicalize().ok()?;
-    candidates.into_iter().find_map(|candidate| {
-        let resolved = candidate.canonicalize().ok()?;
+    names.into_iter().find_map(|name| {
+        let resolved = root.join(name).canonicalize().ok()?;
         (resolved.starts_with(&canonical_root) && resolved.is_file()).then_some(resolved)
     })
 }

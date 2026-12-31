@@ -48,7 +48,7 @@ export default function useAgentFileLocks(workspaceId: string | undefined) {
     (write: typeof projectClient.setOutputLocks) =>
     async (root: string, paths: string[], locked: boolean) => {
       if (!workspaceId)
-        throw new Error("Choose a project to change file locks.");
+        throw new Error("Choose a project to change assistant locks.");
       const next = await write(workspaceId, root, paths, locked);
       appEvents.emit("agent-locks-changed", { workspaceId, paths: next });
     };

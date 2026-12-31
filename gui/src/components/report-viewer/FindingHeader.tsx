@@ -16,7 +16,7 @@ export default function FindingHeader({
   className = "",
   ...props
 }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
-  /** "Finding 3 of 14", or "Finding 3" when the total is unknown. */
+  /** "Finding 3" or "Edit 3". The tab gives the total. */
   position: string;
   severity?: string;
   topic?: ReactNode;

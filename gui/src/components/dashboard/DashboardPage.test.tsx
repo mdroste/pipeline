@@ -10,8 +10,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DashboardPage from "./DashboardPage";
-import AddToDashboard from "./AddToDashboard";
-import { defaults, readLayout } from "./layout";
+import { addToDashboard } from "./AddToDashboard";
+import DialogService from "../DialogService";
+import { standInForDialogs } from "../../test/dialogElement";
+import { defaults, readLayout, tile } from "./layout";
 import { router } from "../../lib/router";
 import { runRoute } from "./data";
 import { appEvents } from "../../lib/appEvents";
@@ -21,6 +23,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
+standInForDialogs();
 const key = "pipeline.dashboard.v1./demo";
 const updatedAt = "2026-10-10T12:00:00Z";
 const projects = ["Prices", "Credit"].map((name, i) => ({
@@ -237,7 +240,7 @@ it("connects an issue list for the session without persisting the source link", 
   expect(JSON.stringify(localStorage)).not.toContain(address);
   await user.click(button("Manage"));
   await user.click(button("Disconnect"));
-  await user.click(button("Confirm disconnect"));
+  await user.click(button("Disconnect source"));
   expect(screen.queryByText("Link replication script")).toBeNull();
 });
 it("leaves an unreadable plan intact while loading the rest of the view", async () => {
@@ -247,6 +250,23 @@ it("leaves an unreadable plan intact while loading the rest of the view", async 
     /Couldn.t read the local schedule/,
   );
   expect(localStorage.getItem(key + ".plan")).toBe("broken");
+});
+it("opens Customize on New papers, and Sources, from sections still to set up", async () => {
+  const layout = defaults();
+  layout.views[0].tiles.push(tile("papers"), tile("tasks"));
+  localStorage.setItem(key, JSON.stringify(layout));
+  const { user } = await mount();
+  await user.click(button("Connect a source"));
+  expect(
+    screen.getByRole("region", { name: "Dashboard sources" }),
+  ).toBeVisible();
+  await user.click(button("Choose search terms"));
+  expect(
+    within(screen.getByRole("complementary", { name: "Customize" })).getByRole(
+      "textbox",
+      { name: "Search terms" },
+    ),
+  ).toBeVisible();
 });
 it("creates an action item in a chosen project via the native operation", async () => {
   const { user } = await mount();
@@ -273,12 +293,16 @@ const fromMenu = async (
   user: ReturnType<typeof userEvent.setup>,
   name: string,
 ) => {
-  await user.click(button("Dashboard options"));
+  await user.click(button("More actions"));
   await user.click(screen.getByRole("menuitem", { name }));
 };
 const mount = async () => {
   const onConversation = vi.fn();
-  const view = render(<DashboardPage onConversation={onConversation} />);
+  const view = render(
+    <DialogService>
+      <DashboardPage onConversation={onConversation} />
+    </DialogService>,
+  );
   await screen.findByText("Update weights");
   return { view, onConversation, user: userEvent.setup() };
 };
@@ -294,7 +318,7 @@ it("reads lightweight sources and opens the owning conversation and discovery ru
   );
   await user.click(button(/^Design an instrument/));
   expect(onConversation).toHaveBeenCalledWith("chat");
-  await user.click(button(/Choose projects to develop/));
+  await user.click(button(/Choose ideas to develop/));
   expect(router.route).toMatchObject({ page: "tasks", discoveryId: "r1" });
   expect(runRoute({ ...discovery, kind: "research" }, true)).toEqual({
     page: "tasks",
@@ -310,8 +334,11 @@ it("shares commit entries across projects and distinguishes account allowance fr
     expect(screen.getByText(/Prices, Credit · Lisa/)).toBeVisible(),
   );
   expect(screen.getByText("See usage in ChatGPT")).toBeVisible();
-  expect(screen.getByText((1000).toLocaleString() + " tokens")).toBeVisible();
-  await user.click(button(/Update Table 3/));
+  expect(screen.getByText("1k tokens")).toBeVisible();
+  const commit = button(/Update Table 3/);
+  expect(commit).toHaveAttribute("aria-expanded", "false");
+  await user.click(commit);
+  expect(commit).toHaveAttribute("aria-expanded", "true");
   await user.click(button(/main.tex/));
   expect(router.route).toMatchObject({ projectId: "p0", file: "main.tex" });
 });
@@ -354,7 +381,7 @@ it("resizes a section from the size grid and the corner handle", async () => {
   await user.click(button("Customize"));
   await user.click(button("Full width, 2 rows"));
   expect(button("Full width, 2 rows")).toHaveAttribute("aria-pressed", "true");
-  button(/^Resize Needs attention/).focus();
+  button(/^Resize Needs you/).focus();
   await user.keyboard("{ArrowLeft}{ArrowDown}");
   expect(button("Half width, 3 rows")).toHaveAttribute("aria-pressed", "true");
   await user.click(button("Save layout"));
@@ -374,7 +401,7 @@ it("moves a section as it is dragged over another", async () => {
     value: find,
   });
   try {
-    fireEvent.pointerDown(button("Select Needs attention"), {
+    fireEvent.pointerDown(button("Select Needs you"), {
       button: 0,
       clientX: 10,
       clientY: 10,
@@ -394,14 +421,8 @@ it("moves a section as it is dragged over another", async () => {
   ]);
 });
 it("saves the No project list and query and keeps it pinned through project switches", async () => {
-  const add = render(
-    <AddToDashboard
-      item={{ kind: "chats", scope: "unfiled", query: "Design" }}
-    />,
-  );
-  fireEvent.click(button("Add to Dashboard"));
-  await waitFor(() => expect(localStorage.getItem(key)).toBeTruthy());
-  add.unmount();
+  await addToDashboard({ kind: "chats", scope: "unfiled", query: "Design" });
+  expect(localStorage.getItem(key)).toBeTruthy();
   const { user } = await mount();
   await user.click(
     screen.getByRole("combobox", { name: "Dashboard projects" }),
@@ -602,7 +623,7 @@ it("refreshes once for a burst of conversation events", async () => {
   expect(reads()).toHaveLength(before + 1);
   expect(claude()).toBe(allowances);
 });
-it("keeps saved views as tabs however many there are and shows the date under the title", async () => {
+it("keeps saved views as tabs however many there are", async () => {
   const data = defaults();
   expect(data.views.map((v) => v.name)).toEqual([
     "Today",
@@ -615,15 +636,6 @@ it("keeps saved views as tabs however many there are and shows the date under th
   const { user } = await mount();
   expect(screen.getAllByRole("tab")).toHaveLength(6);
   expect(screen.queryByRole("combobox", { name: "Saved views" })).toBeNull();
-  expect(
-    screen.getByText(
-      new Date().toLocaleDateString(undefined, {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-      }),
-    ),
-  ).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Teaching" }));
   expect(readLayout(key).active).toBe("Teaching");
   expect(screen.getByRole("tabpanel", { name: "Teaching" })).toBeVisible();

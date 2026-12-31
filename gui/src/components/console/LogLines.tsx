@@ -65,7 +65,7 @@ const LogLine = memo(function LogLine({
         onClick={() => copy(name ? `${name} · ${entry.line}` : entry.line)}
         className="opacity-0 focus:opacity-100 group-hover:opacity-100"
       >
-        <Icon name="copy" className="h-3.5 w-3.5" />
+        <Icon name="copy" />
       </IconButton>
     </span>
   );
@@ -115,7 +115,7 @@ export default function LogLines({
   }, []);
   return (
     <>
-      <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap">
+      <pre className="font-mono text-ui-meta leading-relaxed whitespace-pre-wrap">
         {lines.map((entry, i) => (
           <LogLine
             key={firstKey + i}

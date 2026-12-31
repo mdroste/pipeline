@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import type { HostExecutionPreview } from "../../lib/projectClient";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import { harnessClient } from "../../lib/workbench/harnessClient";
@@ -49,12 +48,6 @@ export function useResearchPanelController({
   onSnapshot: (snapshot: SessionSnapshot) => void;
   onError: (message: string) => void;
 }) {
-  const [width, setWidth] = usePersistentPanelWidth(
-    "pipeline.workspace.researchWidth",
-    432,
-    320,
-    560,
-  );
   const workspace = projectWorkspace ?? snapshot?.workspace;
   const workspaceId = workspace?.id ?? snapshot?.session.workspaceId ?? null;
   const [hostPreview, setHostPreview] = useState<{
@@ -201,15 +194,13 @@ export function useResearchPanelController({
     snapshot.activeBinding.harnessFingerprint !== effective.fingerprint,
   );
   const tabs: Array<[ResearchTab, string]> = [
-    ["setup", "Assistant settings"],
+    ["setup", "Profile"],
     ["recipes", "Guided tasks"],
     ["results", "Results"],
-    ["release", "Sharing & backup"],
+    ["release", "Sharing and backup"],
   ];
 
   return {
-    width,
-    setWidth,
     workspace,
     workspaceId,
     hostPreview,

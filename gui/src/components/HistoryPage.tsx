@@ -24,10 +24,17 @@ import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import { Button, EmptyState, IconButton, Notice, Skeleton } from "../ui";
 import PageHeader from "../ui/PageHeader";
 import { Icon } from "../ui/icons";
-import { lazy, Suspense, useState, useEffect, useMemo } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useState,
+  useEffect,
+  useMemo,
+} from "react";
 import { router } from "../lib/router";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
-import { confirmDialog, notify } from "./DialogService";
+import { notify } from "./DialogService";
 import ErrorBoundary from "./ErrorBoundary";
 import ReportWorkspace from "./ReportWorkspace";
 import useListScrollMemory from "./history-page/useListScrollMemory";
@@ -39,8 +46,9 @@ import HistoryTable, { type RowResume } from "./history-page/HistoryTable";
 import CompareBar from "./history-page/CompareBar";
 import type { RunSummary } from "../lib/reviewTypes";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
-import ReportIssueLink from "./ReportIssueLink";
+import { appEvents } from "../lib/appEvents";
 import { formatBytes } from "../lib/format";
+import { couldnt } from "../lib/workbenchError";
 
 const ComparePage = lazy(() => import("./ComparePage"));
 const USAGE_PREFERENCE = "pipeline.history.usage";
@@ -201,7 +209,18 @@ export default function HistoryPage({
     if (trashOpen) void refreshTrash();
   }, [trashOpen, refreshTrash]);
 
+  /** Rereads the list, and Trash while it is open. */
+  const refreshAll = useCallback(async () => {
+    await refresh();
+    if (trashOpen) await refreshTrash();
+  }, [refresh, refreshTrash, trashOpen]);
+
   useRefreshWhenRunsFinish(refresh);
+  // Undo can be pressed after the page it came from was closed.
+  useEffect(
+    () => appEvents.on("reviews-changed", () => void refreshAll()),
+    [refreshAll],
+  );
 
   const providers = useMemo(
     () =>
@@ -288,7 +307,7 @@ export default function HistoryPage({
       inputPath: r.input_path || undefined,
       runId: r.run_id,
       rename: () => setEditing(r.run_id),
-      trash: () => void deleteRun(r),
+      trash: () => void trashRun(r),
     };
   };
 
@@ -302,29 +321,29 @@ export default function HistoryPage({
     }
   };
 
-  const deleteRun = async (r: RunSummary) => {
-    const label = runName(r);
-    if (
-      !(await confirmDialog(
-        `“${label}” and all its files move to Trash. You can restore it for 30 days.`,
-        {
-          title: `Move “${label}” to Trash?`,
-          confirmLabel: "Move to Trash",
-          destructive: true,
-        },
-      ))
-    )
-      return;
+  const undoTrash = async (runId: string) => {
+    try {
+      await reviewHistoryClient.restore({ runId });
+      appEvents.emit("reviews-changed", {});
+    } catch (e) {
+      notify(couldnt("restore the review", e), "error");
+    }
+  };
+  /** One review goes to Trash at once, and its toast can bring it back. */
+  const trashRun = async (r: RunSummary) => {
     try {
       await reviewHistoryClient.trash({ runId: r.run_id });
-      notify("Report moved to Trash.", "success");
-      setCompareIds((prev) => prev.filter((id) => id !== r.run_id));
-      if (openRunId === r.run_id) closeRun();
-      if (trashOpen) void refreshTrash();
-      void refresh();
     } catch (e) {
-      setError(historyError("move the report to Trash", e));
+      setError(historyError("move the review to Trash", e));
+      return;
     }
+    notify(`Moved “${runName(r)}” to Trash.`, "info", {
+      label: "Undo",
+      run: () => void undoTrash(r.run_id),
+    });
+    setCompareIds((prev) => prev.filter((id) => id !== r.run_id));
+    if (openRunId === r.run_id) closeRun();
+    void refreshAll();
   };
 
   // ── Compare view: diff two runs ──
@@ -371,7 +390,7 @@ export default function HistoryPage({
   return (
     <div
       ref={scroll.listRef}
-      className="ui-page ui-page--index review-history-page h-full overflow-auto"
+      className="ui-page review-history-page h-full overflow-auto"
     >
       <PageHeader
         title="Review history"
@@ -380,11 +399,13 @@ export default function HistoryPage({
           <>
             <Button
               variant="primary"
+              size="sm"
               onClick={() => void router.navigate({ page: "main" })}
             >
+              <Icon name="plus" />
               New review
             </Button>
-            <WorkspaceMenu label="More history actions">
+            <WorkspaceMenu label="More actions">
               {usage && (
                 <MenuLabel>{formatBytes(usage.bytes)} on disk</MenuLabel>
               )}
@@ -399,10 +420,10 @@ export default function HistoryPage({
               <MenuItem onSelect={() => setTrashOpen((open) => !open)}>
                 {trashOpen ? "Hide Trash" : "Show Trash"}
               </MenuItem>
-              <MenuItem onSelect={() => void refresh()}>Refresh</MenuItem>
+              <MenuItem onSelect={() => void refreshAll()}>Refresh</MenuItem>
             </WorkspaceMenu>
             {showClose && (
-              <IconButton label="Close report history" onClick={onClose}>
+              <IconButton label="Close Review history" onClick={onClose}>
                 <Icon name="close" />
               </IconButton>
             )}
@@ -436,7 +457,6 @@ export default function HistoryPage({
         <ReviewHistoryTrash
           runs={trashedRuns}
           loading={trashLoading}
-          refresh={refreshTrash}
           restore={restoreRun}
           remove={permanentlyDeleteRun}
         />
@@ -470,7 +490,6 @@ export default function HistoryPage({
           }
         >
           <p>{error.text}</p>
-          <ReportIssueLink />
         </Notice>
       )}
       {showLoading ? (
@@ -478,11 +497,6 @@ export default function HistoryPage({
       ) : !runs.length && (error || trashOpen) ? null : visible.length === 0 ? (
         <EmptyState
           title={runs.length === 0 ? "No reviews yet." : "No matches."}
-          description={
-            runs.length === 0
-              ? "Start a review to save its report here."
-              : undefined
-          }
           action={
             runs.length > 0 && (
               <Button onClick={clearFilters}>Clear filters</Button>
@@ -511,7 +525,7 @@ export default function HistoryPage({
         label={
           runMenu.target
             ? `Actions for ${runName(runMenu.target)}`
-            : "Report actions"
+            : "Review actions"
         }
       >
         {runMenu.target && (

@@ -46,7 +46,7 @@ export function parseResearchTable(
         rows: [],
         truncated: false,
         error:
-          "Couldn't read a quoted field in this table. Check the source text.",
+          "Couldn’t read a quoted field in this table. Check the source text.",
       };
     else field += char;
     if (row.length >= 60 || field.length > 64 * 1024)
@@ -54,7 +54,7 @@ export function parseResearchTable(
         rows: [],
         truncated: true,
         error:
-          "This table has more than 60 columns or a cell over 64 KB, so it can't be previewed. Check the source text.",
+          "This table has more than 60 columns or a cell over 64 KB, so it can’t be previewed. Check the source text.",
       };
   }
   if (quoted)
@@ -100,7 +100,7 @@ export default function ResearchTablePreview({
       {table.error ? (
         <>
           <Notice tone="warning">{table.error}</Notice>
-          <pre className="mt-2 whitespace-pre-wrap break-words text-xs">
+          <pre className="mt-2 whitespace-pre-wrap break-words text-ui-meta">
             {text}
           </pre>
         </>
@@ -113,7 +113,7 @@ export default function ResearchTablePreview({
         >
           <table
             aria-label="Research data preview"
-            className="w-full border-separate border-spacing-0 text-ui-label"
+            className="ui-table border-separate border-spacing-0"
           >
             <thead>
               <tr>
@@ -123,7 +123,7 @@ export default function ResearchTablePreview({
                     <th
                       key={i}
                       scope="col"
-                      className="sticky top-0 border-b border-line bg-surface px-3 py-2 text-left whitespace-nowrap text-ui-meta text-ink-muted"
+                      className="sticky top-0 bg-surface pt-2"
                     >
                       Column {i + 1}
                     </th>
@@ -137,7 +137,13 @@ export default function ResearchTablePreview({
                   {row.map((value, j) => (
                     <td
                       key={j}
-                      className={`whitespace-pre-wrap border-b border-line px-3 py-2 ${/^[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(value.trim()) ? "text-right tabular-nums" : ""}`}
+                      className={
+                        /^[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(
+                          value.trim(),
+                        )
+                          ? "num"
+                          : "whitespace-pre-wrap"
+                      }
                     >
                       {value}
                     </td>

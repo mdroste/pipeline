@@ -72,7 +72,7 @@ it("keeps attention and navigation actions reachable from the focused project", 
   expect(screen.getByRole("status")).toHaveTextContent(
     "2 requests need attention",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop answer" }));
   expect(stop).toHaveBeenCalledOnce();
   rerender(
     <WorkspaceDesk project={<p>Paper</p>} assistantRequest={1}>
@@ -116,7 +116,7 @@ it("keeps the chat beside artifacts and restores the project split on collapse",
   expect(message).toBeVisible();
 });
 
-it("clamps the split to actual space and restores each project's saved width and view", () => {
+it("clamps the split to actual space and restores each project’s saved width and view", () => {
   localStorage.setItem("pipeline.workspace.assistantWidth.alpha", "560");
   localStorage.setItem("pipeline.workspace.view.beta", "assistant");
   const view = render(
@@ -205,7 +205,7 @@ it("names the assistant pane a conversation in its controls", () => {
   ).toBeVisible();
 });
 
-it("shows the conversation's messages at the top only while its pane is hidden", () => {
+it("shows the conversation’s messages at the top only while its pane is hidden", () => {
   render(
     <WorkspaceDesk
       project={<div>Project</div>}
@@ -338,7 +338,7 @@ it("finds the nearest side within reach of an edge", () => {
   expect(dockZone(box, 50, 300)).toBeNull();
 });
 
-it("keeps the conversation and the desk's controls when the project pane fails", () => {
+it("keeps the conversation and the desk’s controls when the project pane fails", () => {
   const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
   let broken = true;
   const Project = () => {
@@ -404,9 +404,10 @@ it("docks Files pane controls in the title strip and keeps the draft and project
     fireEvent.click(
       screen.getByRole("menuitemradio", { name: "Conversation only" }),
     );
-    const back = within(title).getByRole("button", { name: "Back to project" });
-    back.focus();
-    fireEvent.click(back);
+    draft.focus();
+    fireEvent.click(
+      within(title).getByRole("button", { name: "Hide conversation" }),
+    );
     const show = within(title).getByRole("button", {
       name: "Show conversation",
     });

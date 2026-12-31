@@ -1,6 +1,6 @@
 // Pangram Check's part of New review: which text to check, the price in the
 // summary bar, and the text itself in Details.
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useOpenHistoryRun } from "../../hooks/app/historyRunOpener";
 import {
   creditAmount,
@@ -9,14 +9,17 @@ import {
 } from "../../lib/pangramClient";
 import { dateLabel } from "../../lib/time";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Fold from "../../ui/Fold";
+import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
+import SettingRow from "../../ui/SettingRow";
 import Spinner from "../../ui/Spinner";
 import type { PangramCheckSetup, PangramText } from "./usePangramCheck";
 
 const words = (amount: PangramAmount, upTo: boolean) =>
   `${upTo ? "up to " : ""}${amount.words.toLocaleString()} words`;
 
-/** The row under Workflow. */
+/** The row under the chosen document. */
 export function PangramTextRow({
   check,
   disabled,
@@ -24,7 +27,6 @@ export function PangramTextRow({
   check: PangramCheckSetup;
   disabled: boolean;
 }) {
-  const id = useId();
   const { quote } = check;
   const option = (
     value: PangramText,
@@ -35,25 +37,26 @@ export function PangramTextRow({
     label: amount ? `${name} · ${words(amount, !!quote?.upTo)}` : name,
   });
   return (
-    <div className="review-design-row review-pangram-row">
-      <div className="review-design-copy">
-        <label id={id}>Text to check</label>
-      </div>
-      <Select
-        labelledBy={id}
-        value={check.text}
-        disabled={disabled || (!!quote && !quote.main)}
-        className="review-design-select"
-        options={
-          quote && !quote.main
-            ? [option("whole", "Whole document", quote.whole)]
-            : [
-                option("main", "Main text", quote?.main ?? undefined),
-                option("whole", "Main text and appendices", quote?.whole),
-              ]
-        }
-        onChange={(value) => check.setText(value as PangramText)}
-      />
+    <div className="mt-3 border-t border-line pt-1">
+      <SettingRow label="Text to check">
+        <div className="review-row-control">
+          <Select
+            label="Text to check"
+            value={check.text}
+            disabled={disabled || (!!quote && !quote.main)}
+            className="min-w-0 flex-1"
+            options={
+              quote && !quote.main
+                ? [option("whole", "Whole document", quote.whole)]
+                : [
+                    option("main", "Main text", quote?.main ?? undefined),
+                    option("whole", "Main text and appendices", quote?.whole),
+                  ]
+            }
+            onChange={(value) => check.setText(value as PangramText)}
+          />
+        </div>
+      </SettingRow>
     </div>
   );
 }
@@ -82,7 +85,7 @@ export function PangramEarlier({ check }: { check: PangramCheckSetup }) {
   const { earlier } = check;
   if (!earlier) return null;
   return (
-    <p className="review-summary-meta" role="status">
+    <p className="text-ui-meta text-ink-muted" role="status">
       {earlier.unfinished
         ? "A check of this document is waiting for its result."
         : `You checked this document on ${dateLabel(earlier.checkedAt)}.`}{" "}
@@ -108,21 +111,22 @@ export function PangramSentText({
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
-    <details
-      className="review-pangram-sent"
-      onToggle={(event) => {
-        if (!event.currentTarget.open || text !== null) return;
+    <Fold
+      variant="quiet"
+      title="Text to send"
+      className="mt-2"
+      onToggle={(open) => {
+        if (!open || text !== null) return;
         setError(null);
         pangramClient
           .text(path, appendices)
           .then(setText, (caught) => setError(workbenchErrorMessage(caught)));
       }}
     >
-      <summary>Text to send</summary>
       {error ? (
-        <p role="alert" className="text-danger">
+        <Notice variant="inline" tone="error" role="alert">
           {error}
-        </p>
+        </Notice>
       ) : text === null ? (
         <Spinner inline label="Reading the document…" />
       ) : (
@@ -133,9 +137,11 @@ export function PangramSentText({
               can differ slightly.
             </p>
           )}
-          <pre tabIndex={0}>{text}</pre>
+          <pre tabIndex={0} className="review-sent-text">
+            {text}
+          </pre>
         </>
       )}
-    </details>
+    </Fold>
   );
 }

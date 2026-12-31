@@ -97,9 +97,8 @@ export function NoFileOpen({
   return (
     <div className="file-empty">
       <EmptyState
-        icon={<Icon name="file" className="h-8 w-8" />}
+        icon={<Icon name="file" size="lg" />}
         title="No file open."
-        description={listShown ? "Choose a file from the list." : undefined}
         action={
           listShown === false && (
             <Button onClick={onShowList}>Show file list</Button>

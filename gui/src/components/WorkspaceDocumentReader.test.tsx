@@ -27,6 +27,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ReactMarkdown from "react-markdown";
@@ -86,6 +87,21 @@ beforeEach(() => {
   attach.mockReset();
 });
 afterEach(cleanup);
+/** Resolves once the document's text is on the page. */
+const textShown = () =>
+  waitFor(() => expect(document.querySelector("pre")).toHaveTextContent(/./));
+const chooseForSelection = (name: string) => {
+  fireEvent.click(
+    screen.getByRole("button", { name: "More for this selection" }),
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+/** The find row. Its own button is "Find" too, like the one that opens it. */
+const findBar = () => within(screen.getByRole("search"));
+const findField = () =>
+  findBar().getByRole("textbox", { name: "Find in document" });
+const submitFind = () =>
+  fireEvent.click(findBar().getByRole("button", { name: "Find" }));
 it("reading source and math needs no conversation action", async () => {
   read.mockResolvedValue(view("Exact original passage"));
   const action = vi.fn();
@@ -93,14 +109,23 @@ it("reading source and math needs no conversation action", async () => {
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={action}
       onError={vi.fn()}
     />,
   );
   await screen.findByText("Exact original passage");
-  fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
-  await screen.findByText("Use Text / source to attach an exact selection.");
+  fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
+  const passage = await screen.findByText("Exact original passage");
+  const hint = "Use Source to attach an exact selection.";
+  expect(screen.queryByText(hint)).toBeNull();
+  // The way to an exact selection matters once some preview text is selected.
+  window.getSelection()!.selectAllChildren(passage);
+  fireEvent(document, new Event("selectionchange"));
+  expect(await screen.findByText(hint)).toBeVisible();
+  window.getSelection()!.removeAllRanges();
+  fireEvent(document, new Event("selectionchange"));
+  await waitFor(() => expect(screen.queryByText(hint)).toBeNull());
   expect(action).not.toHaveBeenCalled();
 });
 it("releases captured PDFs probed as images and links, even after closing the reader", async () => {
@@ -110,8 +135,8 @@ it("releases captured PDFs probed as images and links, even after closing the re
     streamToken: "image",
   });
   const { unmount } = render(reader(position));
-  await screen.findByText("Paper");
-  fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
+  await textShown();
+  fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
   await screen.findByText(/Image unavailable: plot.pdf/);
   expect(capture.release).toHaveBeenCalledWith("image");
 
@@ -152,13 +177,13 @@ it("attaches the immutable selection when opening an annotation", async () => {
       workspaceId="workspace"
       revisionId="revision"
       initialSelection={selection}
-      annotations={[]}
+      tools={null}
       onSelection={action}
       onError={vi.fn()}
     />,
   );
   await screen.findByText("Original passage");
-  fireEvent.click(screen.getByRole("button", { name: "Create action item" }));
+  chooseForSelection("Add action item");
   expect(action).toHaveBeenCalledWith(selection, "task");
 });
 it("opens an annotation at its passage instead of the saved scroll position", async () => {
@@ -180,7 +205,7 @@ it("opens an annotation at its passage instead of the saved scroll position", as
         page: null,
         region: null,
       }}
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={vi.fn()}
     />,
@@ -206,7 +231,7 @@ it("ignores a stale reader request after switching to a PDF page", async () => {
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={error}
     />,
@@ -218,7 +243,7 @@ it("ignores a stale reader request after switching to a PDF page", async () => {
         resolveOld = resolve;
       }),
   );
-  fireEvent.click(screen.getByRole("radio", { name: "PDF page" }));
+  fireEvent.click(screen.getByRole("radio", { name: "PDF" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Open rendered page images" }),
   );
@@ -244,12 +269,12 @@ it("reads Markdown with highlighting without crashing its parent", async () => {
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={error}
     />,
   );
-  await screen.findByRole("heading", { name: "Paper" });
+  await textShown();
   await waitFor(() =>
     expect(document.querySelector("pre")?.textContent).toContain(
       "Research note",
@@ -268,19 +293,19 @@ const pdfView = (page: number | null = null): DocumentView => ({
 const layout = () =>
   JSON.parse(localStorage.getItem("pipeline.reader.workspace.revision")!);
 
-it("follows the interactive PDF's own page and leaves page controls to it", async () => {
+it("follows the interactive PDF’s own page and leaves page controls to it", async () => {
   read.mockResolvedValue(pdfView());
   render(
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={vi.fn()}
     />,
   );
   await screen.findByText("PDF text");
-  fireEvent.click(screen.getByRole("radio", { name: "PDF page" }));
+  fireEvent.click(screen.getByRole("radio", { name: "PDF" }));
   await screen.findByRole("button", { name: "Open rendered page images" });
   expect(screen.queryByLabelText("PDF page")).toBeNull();
   expect(pdfProps.current?.initialPage).toBeUndefined();
@@ -303,7 +328,7 @@ it("sanitizes saved and typed page numbers instead of crashing", async () => {
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={error}
     />,
@@ -347,7 +372,7 @@ it("restores the saved scroll only for its own segment and opens a new segment a
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={vi.fn()}
     />,
@@ -370,7 +395,7 @@ const reader = (initialSelection: DocumentSelection) => (
     workspaceId="workspace"
     revisionId="revision"
     initialSelection={initialSelection}
-    annotations={[]}
+    tools={null}
     onSelection={vi.fn()}
     onError={vi.fn()}
   />
@@ -392,10 +417,10 @@ it("treats an opened position as a place to read, not a selection", async () => 
   expect(screen.queryByText("Page null region")).toBeNull();
   expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
   expect(
-    screen.queryByRole("button", { name: "Create action item" }),
+    screen.queryByRole("button", { name: "More for this selection" }),
   ).toBeNull();
 });
-it("starts from the saved position when the selection is another document's", async () => {
+it("starts from the saved position when the selection is another document’s", async () => {
   localStorage.setItem(
     "pipeline.reader.workspace.revision",
     JSON.stringify({ start: 90 }),
@@ -423,7 +448,7 @@ it("shows an opened passage in the text, whichever view was last used", async ()
   read.mockResolvedValue(view("Opened passage"));
   render(reader(position));
   await screen.findByText("Opened passage");
-  expect(screen.getByRole("radio", { name: "Text / source" })).toHaveAttribute(
+  expect(screen.getByRole("radio", { name: "Source" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
@@ -436,16 +461,14 @@ it("stops saying it is opening after a failed read, and can retry", async () => 
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={onError}
     />,
   );
-  expect(
-    await screen.findByRole("heading", {
-      name: "Couldn't open this document.",
-    }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t open this document.",
+  );
   expect(onError).toHaveBeenCalledWith("Revision is unavailable");
 
   read.mockResolvedValue(view("Recovered passage"));
@@ -470,12 +493,12 @@ it("saves the passage on screen from a highlighted file with Windows line ending
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={onSelection}
       onError={vi.fn()}
     />,
   );
-  await screen.findByText("Paper");
+  await textShown();
   const code = await waitFor(() => {
     const element = document.querySelector("pre code");
     expect(element).not.toBeNull();
@@ -497,16 +520,15 @@ it("saves the passage on screen from a highlighted file with Windows line ending
   selected.addRange(range);
   fireEvent.mouseUp(code.parentElement!);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+  await screen.findByRole("button", { name: "Ask" });
+  chooseForSelection("Add note");
   const selection = onSelection.mock.calls[0][0] as DocumentSelection;
   expect(selection.quote).toBe(wanted);
   const before = text.slice(0, text.indexOf(`café ${wanted}`) + 5);
   const start = new TextEncoder().encode(before).length;
   expect(selection.start).toBe(start);
   expect(selection.end).toBe(start + wanted.length);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Add selection to conversation" }),
-  );
+  chooseForSelection("Add to conversation");
   expect(attach).toHaveBeenCalledWith("workspace", {
     kind: "paper",
     id: "revision",
@@ -522,21 +544,19 @@ it("says when a search finds nothing and when its list is cut", async () => {
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={vi.fn()}
     />,
   );
-  await screen.findByText("Paper");
-  expect(screen.queryByRole("searchbox")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
-  const box = screen.getByRole("searchbox", { name: "Search document" });
-  const find = () =>
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  await textShown();
+  expect(screen.queryByRole("search")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  const box = findField();
   expect(screen.queryByText("No matches.")).toBeNull();
   paperSearch.mockResolvedValueOnce([]);
   fireEvent.change(box, { target: { value: "absent" } });
-  find();
+  submitFind();
   expect(await screen.findByText("No matches.")).toBeVisible();
   paperSearch.mockResolvedValueOnce(
     Array.from({ length: 20 }, (_, start) => ({
@@ -546,8 +566,8 @@ it("says when a search finds nothing and when its list is cut", async () => {
   );
   fireEvent.change(box, { target: { value: "text" } });
   expect(screen.queryByText("No matches.")).toBeNull();
-  find();
-  expect(await screen.findByText("First 20 matches")).toBeVisible();
+  submitFind();
+  expect(await screen.findByText("1 of 20+")).toBeVisible();
 });
 
 it("finds a literal in just this segment and opens its byte offset in the source", async () => {
@@ -565,33 +585,33 @@ it("finds a literal in just this segment and opens its byte offset in the source
         tools={tools}
         workspaceId="workspace"
         revisionId="revision"
-        annotations={[]}
         onSelection={vi.fn()}
         onError={vi.fn()}
       />,
     );
     await screen.findByText("Continues");
     expect(screen.queryByText("Paper")).toBeNull();
-    const find = screen.getByRole("button", { name: "Find in document" });
+    const find = screen.getByRole("button", { name: "Find" });
     expect(tools).toContainElement(find);
-    fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
     fireEvent.click(find);
     fireEvent.click(screen.getByRole("combobox", { name: "Search scope" }));
     fireEvent.click(screen.getByRole("option", { name: "This segment" }));
-    fireEvent.change(screen.getByRole("searchbox"), {
+    fireEvent.change(findField(), {
       target: { value: "[x]" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    expect(screen.getByText("1 match")).toBeVisible();
+    submitFind();
+    expect(screen.getByText("1 of 1")).toBeVisible();
     expect(screen.queryByRole("menu", { name: "Matches" })).toBeNull();
-    expect(screen.getByRole("searchbox")).toHaveValue("[x]");
+    expect(findField()).toHaveValue("[x]");
     expect(read).toHaveBeenLastCalledWith("workspace", "revision", 89, null);
     expect(paperSearch).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("radio", { name: "Text / source" }),
-    ).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Source" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Close find" }));
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
   } finally {
     tools.remove();
   }
@@ -605,21 +625,21 @@ it("opens a whole-document hit beyond the current segment and returns focus afte
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={vi.fn()}
     />,
   );
   await screen.findByText("First segment");
-  const find = screen.getByRole("button", { name: "Find in document" });
+  const find = screen.getByRole("button", { name: "Find" });
   fireEvent.click(find);
-  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+  fireEvent.keyDown(findField(), { key: "Escape" });
   expect(find).toHaveFocus();
   fireEvent.click(find);
-  fireEvent.change(screen.getByRole("searchbox"), {
+  fireEvent.change(findField(), {
     target: { value: "passage" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  submitFind();
   const count = await screen.findByRole("button", {
     name: "Show matches, 1 of 1",
   });
@@ -646,16 +666,16 @@ it("cycles through the matches without repeating a search or expanding the excer
     <WorkspaceDocumentReader
       workspaceId="workspace"
       revisionId="revision"
-      annotations={[]}
+      tools={null}
       onSelection={vi.fn()}
       onError={vi.fn()}
     />,
   );
-  await screen.findByText("Paper");
-  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
-  const field = screen.getByRole("searchbox");
-  fireEvent.change(field, { target: { value: "example" } });
+  await textShown();
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  const field = findField();
+  fireEvent.change(field, { target: { value: "example" } });
+  submitFind();
   await screen.findByRole("button", { name: "Show matches, 1 of 2" });
   expect(read).toHaveBeenLastCalledWith("workspace", "revision", 45, null);
   expect(screen.queryByRole("menu")).toBeNull();
@@ -676,8 +696,8 @@ it("cycles through the matches without repeating a search or expanding the excer
   expect(field).toHaveProperty("selectionStart", 0);
   expect(field).toHaveProperty("selectionEnd", "example".length);
   fireEvent.change(field, { target: { value: "new search" } });
-  expect(screen.queryByRole("button", { name: "Next match" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Find" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Next match" })).toBeDisabled();
+  expect(findBar().getByRole("button", { name: "Find" })).toBeEnabled();
 });
 
 it("marks each occurrence on a repeated line and returns from a linked preview on a search hit", async () => {
@@ -689,15 +709,15 @@ it("marks each occurrence on a repeated line and returns from a linked preview o
     { start: 117, line: 2, excerpt },
   ]);
   render(reader(position));
-  await screen.findByText("Paper");
-  fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
+  await textShown();
+  fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
   fireEvent.click(await screen.findByRole("link", { name: "Appendix" }));
   await screen.findByText("appendix.pdf");
-  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
-  fireEvent.change(screen.getByRole("searchbox"), {
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.change(findField(), {
     target: { value: "labor" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  submitFind();
   fireEvent.click(
     await screen.findByRole("button", { name: "Show matches, 1 of 2" }),
   );
@@ -709,4 +729,37 @@ it("marks each occurrence on a repeated line and returns from a linked preview o
   );
   fireEvent.click(second);
   expect(read).toHaveBeenLastCalledWith("workspace", "revision", 117, null);
+});
+
+it("offers a folder capture's files until one is open", async () => {
+  const captured = view("Main text");
+  read.mockResolvedValue({
+    ...captured,
+    revision: {
+      ...captured.revision,
+      inputKind: "source_tree",
+      dependencyManifest: { files: [{ path: "main.tex" }, { path: "a.bib" }] },
+    },
+  });
+  const onCapturedFiles = vi.fn();
+  render(
+    <WorkspaceDocumentReader
+      workspaceId="workspace"
+      revisionId="revision"
+      tools={null}
+      onCapturedFiles={onCapturedFiles}
+      onSelection={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  await waitFor(() =>
+    expect(onCapturedFiles).toHaveBeenLastCalledWith(
+      expect.objectContaining({ paths: ["main.tex", "a.bib"] }),
+    ),
+  );
+  act(() => onCapturedFiles.mock.lastCall![0].open("a.bib"));
+  await screen.findByText("a.bib");
+  expect(onCapturedFiles).toHaveBeenLastCalledWith(null);
+  fireEvent.click(screen.getByRole("button", { name: "Return to document" }));
+  expect(onCapturedFiles.mock.lastCall![0]).not.toBeNull();
 });

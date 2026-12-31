@@ -13,7 +13,7 @@ import type {
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
 import ConversationArtifacts from "./ConversationArtifacts";
-import { selectValue } from "../test/selectHelpers";
+import WorkspaceArtifactsPane from "./WorkspaceArtifactsPane";
 import { appEvents } from "../lib/appEvents";
 
 const mocks = vi.hoisted(() => ({
@@ -111,16 +111,16 @@ it("opens a script from the private folder even when the assistant never linked 
     />,
   );
   fireEvent.click(await screen.findByRole("treeitem", { name: "estimate.do" }));
+  await screen.findByLabelText("Source editor: estimate.do");
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Language" }));
   expect(
-    selectValue(
-      await screen.findByRole("combobox", { name: "Source language" }),
-    ),
-  ).toBe("stata");
+    screen.getByRole("menuitemradio", { name: "Stata", checked: true }),
+  ).toBeVisible();
   expect(mocks.previewConversationFile).toHaveBeenCalledWith(
     "conversation",
     "estimate.do",
   );
-  fireEvent.click(screen.getByRole("button", { name: "More file actions" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Open a copy with…" }));
   expect(mocks.openConversationFileWith).toHaveBeenCalledWith(
     "conversation",
@@ -232,9 +232,10 @@ it("finds assistant-linked files in the working copy and pages through earlier m
     await within(tree).findByRole("treeitem", { name: "oldest.py" }),
   ).toBeVisible();
   expect(mocks.transcriptPage).toHaveBeenCalledTimes(2);
+  // Nothing is left to search.
   expect(
-    screen.getByText("Linked in this conversation · All messages searched"),
-  ).toBeVisible();
+    screen.queryByRole("button", { name: "Find files in earlier messages" }),
+  ).toBeNull();
 });
 
 it("stops an earlier-file search and ignores the in-flight page", async () => {
@@ -292,23 +293,26 @@ it("preserves the opened file when moving from conversation files to project fil
     editable: false,
   });
   render(
-    <ConversationArtifacts
-      snapshot={{
-        ...snapshot,
-        session: { ...snapshot.session, workspaceId: "project" },
-        workspace: {
-          id: "project",
-          root: "/project",
-        } as ConversationSnapshot["workspace"],
-        items: [message("link", "[Results](results.md)")],
-      }}
-      active={false}
-      initial={null}
-      onClose={onClose}
-    />,
+    <WorkspaceArtifactsPane id="files" deskWidth={null} onCollapse={vi.fn()}>
+      <ConversationArtifacts
+        snapshot={{
+          ...snapshot,
+          session: { ...snapshot.session, workspaceId: "project" },
+          workspace: {
+            id: "project",
+            root: "/project",
+          } as ConversationSnapshot["workspace"],
+          items: [message("link", "[Results](results.md)")],
+        }}
+        active={false}
+        initial={null}
+        onClose={onClose}
+      />
+    </WorkspaceArtifactsPane>,
   );
   fireEvent.click(await screen.findByRole("treeitem", { name: "results.md" }));
   await screen.findByRole("heading", { name: "Results" });
+  expect(screen.queryByText("Working folder")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open project files" }));
   await waitFor(() =>
     expect(emit).toHaveBeenCalledWith("open-file", {

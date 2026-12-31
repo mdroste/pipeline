@@ -264,7 +264,7 @@ fn lease(store: &Store, ws: &str, exclusive: bool) -> WorkbenchResult<fs::File> 
     };
     acquired.map_err(|_| {
         WorkbenchError::conflict(
-            "An assistant write or file lock change is in progress. Try again when it finishes.",
+            "An assistant write or assistant lock change is in progress. Try again when it finishes.",
         )
     })?;
     Ok(file)

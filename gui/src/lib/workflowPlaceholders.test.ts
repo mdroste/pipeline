@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { inputSlotExtensions, placeholdersFor } from "./workflowPlaceholders";
 
 describe("inputSlotExtensions", () => {
-  it("uses the slot's own types, or every document type a run accepts", () => {
+  it("uses the slot’s own types, or every document type a run accepts", () => {
     expect(inputSlotExtensions({ key: "rubric", extensions: ["md"] })).toEqual([
       "md",
     ]);

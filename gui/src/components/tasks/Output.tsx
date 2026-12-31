@@ -5,8 +5,10 @@ import useAction from "../../hooks/useAction";
 import { useState } from "react";
 import type { Json, Receipt } from "../../lib/taskTypes";
 import { taskClient } from "../../lib/taskClient";
+import { plural } from "../../lib/format";
 import { router } from "../../lib/router";
 import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 import Spinner from "../../ui/Spinner";
 import { RecordView } from "./TechnicalDetails";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -83,7 +85,7 @@ export default function Output({
           <strong>{filename}</strong>
         </p>
       )}
-      <div className="task-actions">
+      <div className="ui-actions">
         {saved && (
           <Button
             size="sm"
@@ -109,19 +111,18 @@ export default function Output({
       </div>
       {result?.highPriorityCount !== undefined && (
         <p>
-          {String(result.highPriorityCount)} high-priority findings ·{" "}
+          {plural(Number(result.highPriorityCount), "high-priority finding")} ·{" "}
           {result.complete === true
             ? "Complete review"
             : "Review has limitations"}
         </p>
       )}
-      <details
-        className="task-disclosure"
-        onToggle={(e) => {
-          if (e.currentTarget.open) void load();
+      <Fold
+        title="Full output"
+        onToggle={(open) => {
+          if (open) void load();
         }}
       >
-        <summary>Full output</summary>
         {loading && <Spinner inline label="Loading output…" />}
         {full &&
           (whole?.text ? (
@@ -129,7 +130,7 @@ export default function Output({
           ) : (
             <RecordView value={full.value} />
           ))}
-      </details>
+      </Fold>
     </>
   );
 }

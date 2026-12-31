@@ -23,7 +23,7 @@ impl Inbox {
     pub(crate) fn add(&self, text: &str) -> Result<(), String> {
         let mut state = self.state();
         if state.closed {
-            return Err("The response has already finished.".into());
+            return Err("The response is finishing, so your message stays queued.".into());
         }
         if state.waiting.len() >= MOST {
             return Err("Too many messages are waiting for this response.".into());

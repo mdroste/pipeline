@@ -373,9 +373,7 @@ pub fn prepare_codex_schema_file(
     let Some(strict) = codex_schema(schema)? else {
         return Ok(None);
     };
-    let temp_dir = tempfile::Builder::new()
-        .prefix("pipeline_schema_")
-        .tempdir()
+    let temp_dir = crate::private_temp::dir("pipeline_schema_")
         .map_err(|error| format!("Failed to create output-schema directory: {error}"))?;
     let path = temp_dir.path().join("output-schema.json");
     let file = std::fs::File::create(&path)

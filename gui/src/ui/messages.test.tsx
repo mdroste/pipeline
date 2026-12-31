@@ -32,7 +32,7 @@ describe("Notice", () => {
         action={<button onClick={retry}>Retry</button>}
         onDismiss={dismiss}
       >
-        Couldn't load the notes.
+        Couldn’t load the notes.
       </Notice>,
     );
     const alert = screen.getByRole("alert");
@@ -48,10 +48,28 @@ describe("Notice", () => {
     const { container } = render(<Notice>Saved copies stay local.</Notice>);
     expect(container.firstElementChild).toHaveClass("ui-notice--info");
   });
+
+  it("can sit in a form as a line of text without a box", () => {
+    render(
+      <Notice
+        variant="inline"
+        tone="error"
+        role="alert"
+        action={<button>Retry</button>}
+      >
+        Couldn’t read the folder.
+      </Notice>,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveClass("ui-notice--error", "ui-notice--inline");
+    expect(alert).toContainElement(
+      screen.getByRole("button", { name: "Retry" }),
+    );
+  });
 });
 
 describe("Banner", () => {
-  it("is a status bar with the tone's icon, title, actions and dismiss", () => {
+  it("is a status bar with the tone’s icon, title, actions and dismiss", () => {
     const dismiss = vi.fn();
     render(
       <Banner
@@ -81,7 +99,7 @@ describe("Banner", () => {
   it("can be an alert without an icon or dismiss", () => {
     render(
       <Banner tone="danger" role="alert" icon={null}>
-        Couldn't save your work.
+        Couldn’t save your work.
       </Banner>,
     );
     const banner = screen.getByRole("alert");
@@ -103,5 +121,29 @@ describe("Tag", () => {
     expect(screen.getByText("Draft")).toHaveClass("ui-tag", "ui-tone-idle");
     expect(screen.getByText("Done")).toHaveClass("ui-tone-success");
     expect(screen.getByText("Needs you")).toHaveClass("ui-tone-attention");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("is a toggle button with pressed", () => {
+    const toggle = vi.fn();
+    render(
+      <>
+        <Tag pressed onClick={toggle}>
+          Claude
+        </Tag>
+        <Tag pressed={false} disabled onClick={toggle}>
+          ChatGPT
+        </Tag>
+      </>,
+    );
+    const claude = screen.getByRole("button", { name: "Claude" });
+    expect(claude).toHaveAttribute("aria-pressed", "true");
+    expect(claude).toHaveAttribute("type", "button");
+    expect(claude).toHaveClass("ui-tag", "ui-tag--toggle");
+    fireEvent.click(claude);
+    const chatgpt = screen.getByRole("button", { name: "ChatGPT" });
+    expect(chatgpt).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(chatgpt);
+    expect(toggle).toHaveBeenCalledOnce();
   });
 });

@@ -10,7 +10,9 @@ import { ABOVE_DIALOGS } from "../lib/isolate";
 import { isWindows } from "../lib/platform";
 import WindowControls from "./WindowControls";
 import ReportIssueLink from "./ReportIssueLink";
+import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
+import TextField from "../ui/TextField";
 import { Icon } from "../ui/icons";
 import { dialogCopy, warnGenericDialog } from "./dialogCopy";
 
@@ -104,9 +106,14 @@ export function promptDialog(
   );
 }
 
+/**
+ * One message at the edge of the window. Every caller says what kind it is: an
+ * error stays until it is dismissed and offers a way to report it, so a hint or
+ * a confirmation must never be one by accident.
+ */
 export function notify(
   message: string,
-  kind: Toast["kind"] = "error",
+  kind: Toast["kind"],
   action?: Toast["action"],
 ): void {
   toastHandler?.({ id: nextToastId++, message, kind, action });
@@ -233,37 +240,34 @@ export default function DialogService({
                 {copy.message && (
                   <p
                     id="pipeline-confirm-description"
-                    className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink-muted"
+                    className="mt-3 whitespace-pre-line break-words text-ui-body leading-6 text-ink-muted"
                   >
                     {copy.message}
                   </p>
                 )}
                 {request.kind === "prompt" && (
-                  <label className="mt-4 block text-sm font-medium">
-                    {request.label && <span>{request.label}</span>}
-                    <input
-                      ref={inputRef}
-                      type={request.concealed ? "password" : "text"}
-                      autoComplete={request.concealed ? "off" : undefined}
-                      aria-label={request.label ? undefined : request.message}
-                      defaultValue={request.defaultValue ?? ""}
-                      placeholder={request.placeholder}
-                      className="ui-input mt-1 w-full font-normal"
-                    />
-                  </label>
+                  <TextField
+                    ref={inputRef}
+                    label={request.label || request.message}
+                    hideLabel={!request.label}
+                    type={request.concealed ? "password" : "text"}
+                    autoComplete={request.concealed ? "off" : undefined}
+                    defaultValue={request.defaultValue ?? ""}
+                    placeholder={request.placeholder}
+                    className="mt-4"
+                  />
                 )}
                 <div className="ui-overlay-footer">
                   {!request.acknowledgeOnly && (
-                    <button
+                    <Button
                       autoFocus={request.kind === "confirm"}
-                      type="button"
                       onClick={() => finish(false)}
-                      className="ui-button"
                     >
                       {request.cancelLabel || "Cancel"}
-                    </button>
+                    </Button>
                   )}
-                  <button
+                  <Button
+                    variant={request.destructive ? "danger" : "primary"}
                     autoFocus={request.acknowledgeOnly}
                     type={request.kind === "prompt" ? "submit" : "button"}
                     onClick={
@@ -271,10 +275,9 @@ export default function DialogService({
                         ? () => finish(true)
                         : undefined
                     }
-                    className={`ui-button ${request.destructive ? "ui-button--danger" : "ui-button--primary"}`}
                   >
                     {copy.confirmLabel}
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}
@@ -378,7 +381,7 @@ function ToastCard({
           size="sm"
           onClick={() => onDismiss(toast.id)}
         >
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="close" />
         </IconButton>
       </div>
     </div>

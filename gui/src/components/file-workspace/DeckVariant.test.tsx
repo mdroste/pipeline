@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import DeckVariant from "./DeckVariant";
 
-it("sends the chosen frame's exact saved UTF-8 byte range to Ask", () => {
+it("sends the chosen frame’s exact saved UTF-8 byte range to Ask", () => {
   const content =
     "\\documentclass{beamer}\r\n% Résultats\r\n\\begin{document}\r\n\\begin{frame}{Résultat}\r\nβ = 1\r\n\\end{frame}\r\n\\end{document}\r\n";
   const ask = vi.fn();

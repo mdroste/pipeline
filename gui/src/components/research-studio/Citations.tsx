@@ -1,19 +1,26 @@
+// The Editor's Citations tab: the project's bibliography, searched and checked
+// against the open source, and references brought in from Zotero.
 import { useState } from "react";
-import { open } from "@tauri-apps/plugin-shell";
 import { appEvents } from "../../lib/appEvents";
 import {
   projectIntegrations,
   type CitationIndex,
   type ZoteroPreview,
 } from "../../lib/projectIntegrations";
+import { plural } from "../../lib/format";
 import { doiUrl } from "../../lib/issues";
-import ReportIssueLink from "../ReportIssueLink";
-import { Button, Checkbox, Notice, TextField } from "../../ui";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  ExternalLink,
+  Fold,
+  Notice,
+  TextField,
+} from "../../ui";
 import Select from "../../ui/Select";
 import { useRevealOnError } from "./shared";
 import { useStudioAction } from "./useStudioAction";
-
-const count = (n: number) => `${n} ${n === 1 ? "reference" : "references"}`;
 
 function ZoteroImport({
   workspaceId,
@@ -50,9 +57,8 @@ function ZoteroImport({
       setNotice("");
     });
   return (
-    <details>
-      <summary>Import references from Zotero</summary>
-      <p className="text-xs">
+    <Fold title="Import references from Zotero">
+      <p className="text-ui-meta">
         Open Zotero and turn on “Allow other applications on this computer to
         communicate with Zotero” in its Advanced settings. References go at the
         end of the bibliography file, without their attachments.
@@ -63,12 +69,11 @@ function ZoteroImport({
       {error && (
         <Notice ref={errorRef} tone="error" role="alert">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {preview && (
         <>
-          <p className="text-xs">
+          <p className="text-ui-meta">
             {preview.collection
               ? "Choose the references to import."
               : "Choose a collection."}
@@ -139,7 +144,7 @@ function ZoteroImport({
                     setNotice(
                       [
                         added.length
-                          ? `Added ${count(added.length)} to ${target}.`
+                          ? `Added ${plural(added.length, "reference")} to ${target}.`
                           : "",
                         present.length
                           ? `Already there: ${present.join(", ")}.`
@@ -160,7 +165,7 @@ function ZoteroImport({
         </>
       )}
       {notice && <p role="status">{notice}</p>}
-    </details>
+    </Fold>
   );
 }
 
@@ -227,71 +232,69 @@ export default function Citations({
         .includes(query.toLowerCase()),
     ) ?? [];
   return (
-    <details className="border-b px-3 py-2 text-sm">
-      <summary>Citations</summary>
-      <div className="space-y-3 max-h-80 overflow-auto py-2">
-        <TextField
-          multiline
-          label="Bibliography files (one project path per line)"
-          rows={2}
-          value={bibliographies}
-          onChange={(event) => setBibliographies(event.target.value)}
-          placeholder="references.bib"
-        />
-        <Button
-          disabled={busy || !bibliographies.trim()}
-          onClick={() => void run(() => check(files, signature))}
-        >
-          Index and check citations
-        </Button>
-        {error && (
-          <Notice ref={errorRef} tone="error" role="alert">
-            {error}
-            <ReportIssueLink />
-          </Notice>
-        )}
-        {index && (
-          <>
-            <p className="text-xs">
-              {checkedThisText
-                ? "Checked this editor text"
-                : "Text or selection changed; check again"}
-              . {index.coverage}
+    <div className="manuscript-side-content">
+      <TextField
+        multiline
+        label="Bibliography files (one project path per line)"
+        rows={2}
+        value={bibliographies}
+        onChange={(event) => setBibliographies(event.target.value)}
+        placeholder="references.bib"
+      />
+      <Button
+        disabled={busy || !bibliographies.trim()}
+        onClick={() => void run(() => check(files, signature))}
+      >
+        Index and check citations
+      </Button>
+      {error && (
+        <Notice ref={errorRef} tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
+      {index && (
+        <>
+          <p className="text-ui-meta">
+            {checkedThisText
+              ? "Checked this editor text"
+              : "The text or selection changed. Check again"}
+            . {index.coverage}
+          </p>
+          {index.missing.length > 0 ? (
+            <p role="status">Missing keys: {index.missing.join(", ")}</p>
+          ) : index.checked === "all" ? (
+            <p>
+              {index.citations.length
+                ? "No missing keys in the checked text."
+                : "No citations in the checked text."}
             </p>
-            {index.missing.length > 0 ? (
-              <p role="status">Missing keys: {index.missing.join(", ")}</p>
-            ) : index.checked === "all" ? (
+          ) : (
+            // The warnings say what was not read.
+            index.checked === "some" && (
+              <p>No missing keys among the citations that could be read.</p>
+            )
+          )}
+          {index.warnings.map((warning) => (
+            <p key={warning}>{warning}</p>
+          ))}
+          <TextField
+            label="Search citations"
+            hideLabel
+            type="search"
+            placeholder="Author, title, or key"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {rows.slice(0, 100).map((entry, i) => (
+            <article
+              key={`${entry.path}/${entry.key}/${i}`}
+              className="space-y-2 border-b border-line pb-3"
+            >
               <p>
-                {index.citations.length
-                  ? "No missing keys in the checked text."
-                  : "No citations in the checked text."}
+                <strong>{entry.key}</strong> · {entry.title} · {entry.author}{" "}
+                {entry.year}
               </p>
-            ) : (
-              // The warnings say what was not read.
-              index.checked === "some" && (
-                <p>No missing keys among the citations that could be read.</p>
-              )
-            )}
-            {index.warnings.map((warning) => (
-              <p key={warning}>{warning}</p>
-            ))}
-            <TextField
-              label="Search citations"
-              hideLabel
-              type="search"
-              placeholder="Author, title, or key"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            {rows.slice(0, 100).map((entry, i) => (
-              <article
-                key={`${entry.path}/${entry.key}/${i}`}
-                className="border-b py-2"
-              >
-                <p>
-                  <strong>{entry.key}</strong> · {entry.title} · {entry.author}{" "}
-                  {entry.year}
-                </p>
+              <div className="flex flex-wrap items-start gap-2">
                 <Button
                   size="sm"
                   disabled={disabled || !/^[\w.:/+\-]+$/.test(entry.key)}
@@ -304,7 +307,7 @@ export default function Citations({
                   }
                 >
                   Insert citation
-                </Button>{" "}
+                </Button>
                 <Button
                   size="sm"
                   onClick={() =>
@@ -315,45 +318,40 @@ export default function Citations({
                   }
                 >
                   Open bibliography
-                </Button>{" "}
+                </Button>
                 {entry.doi && (
-                  <Button
-                    size="sm"
-                    onClick={() => void open(doiUrl(entry.doi!))}
-                  >
+                  <ExternalLink look="button" size="sm" url={doiUrl(entry.doi)}>
                     Open DOI
-                  </Button>
+                  </ExternalLink>
                 )}
                 {entry.url?.startsWith("https://") && (
-                  <Button size="sm" onClick={() => void open(entry.url!)}>
+                  <ExternalLink look="button" size="sm" url={entry.url}>
                     Open source
-                  </Button>
+                  </ExternalLink>
                 )}
-                {entry.warnings.map((warning) => (
-                  <p className="text-xs" key={warning}>
-                    {warning}
-                  </p>
-                ))}
-              </article>
-            ))}
-            {query && rows.length === 0 && (
-              <p className="text-xs text-ink-muted">No matches.</p>
-            )}
-            {rows.length > 100 && (
-              <p>
-                Showing 100 of {rows.length}. Narrow the search to see more.
-              </p>
-            )}
-          </>
-        )}
-        <ZoteroImport
-          workspaceId={workspaceId}
-          checkpointId={checkpointId}
-          bibliographies={files.filter((path) => /\.bib$/i.test(path))}
-          disabled={disabled}
-          onImported={imported}
-        />
-      </div>
-    </details>
+              </div>
+              {entry.warnings.map((warning) => (
+                <p className="text-ui-meta" key={warning}>
+                  {warning}
+                </p>
+              ))}
+            </article>
+          ))}
+          {query && rows.length === 0 && (
+            <EmptyState compact title="No matches." />
+          )}
+          {rows.length > 100 && (
+            <p>Showing 100 of {rows.length}. Narrow the search to see more.</p>
+          )}
+        </>
+      )}
+      <ZoteroImport
+        workspaceId={workspaceId}
+        checkpointId={checkpointId}
+        bibliographies={files.filter((path) => /\.bib$/i.test(path))}
+        disabled={disabled}
+        onImported={imported}
+      />
+    </div>
   );
 }

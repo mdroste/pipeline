@@ -1,11 +1,12 @@
 // The Documents page's own list: every document with a saved copy, as a quiet
 // table. It shows when no document is open and after All documents; choosing
-// a row opens it in the reader. The filters here also seed Lock multiple
-// outputs. While reading, the title button above the reader is only a quick
+// a row opens it in the reader. The filters here also seed Lock several
+// documents. While reading, the title button above the reader is only a quick
 // switcher.
 import { useId, type ReactNode } from "react";
 import { documentTypeLabel, documentTypes } from "../../lib/documentTypes";
-import { relativeTime } from "../../lib/time";
+import { plural } from "../../lib/format";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
 import Button from "../../ui/Button";
 import type { ContextMenuController } from "../../ui/ContextMenu";
@@ -62,6 +63,7 @@ export default function DocumentList({
         {total > 0 && (
           <>
             <SegmentedControl
+              size="xs"
               label="Document status"
               value={filters.archived ? "archived" : "current"}
               options={[
@@ -79,6 +81,7 @@ export default function DocumentList({
                 hideLabel
                 placeholder="Find a document…"
                 className="document-list-search"
+                inputClassName="ui-input--xs"
                 value={filters.search}
                 onChange={(event) =>
                   onFilters({ ...filters, search: event.target.value })
@@ -86,7 +89,7 @@ export default function DocumentList({
               />
               <Select
                 label="Filter document type"
-                size="sm"
+                size="xs"
                 value={filters.type}
                 onChange={(type) => onFilters({ ...filters, type })}
                 options={[
@@ -107,7 +110,6 @@ export default function DocumentList({
       {total === 0 ? (
         <EmptyState
           title="No documents yet."
-          description="Add a paper, slide deck, or other document to read it here."
           action={
             <Button variant="primary" onClick={onAdd}>
               Add document
@@ -140,7 +142,10 @@ export default function DocumentList({
           }
         />
       ) : (
-        <table className="document-list" aria-labelledby={caption}>
+        <table
+          className="ui-table ui-table--rows document-list"
+          aria-labelledby={caption}
+        >
           <caption id={caption} className="sr-only">
             {filters.archived ? "Archived documents" : "Documents"}
           </caption>
@@ -191,9 +196,7 @@ export default function DocumentList({
                     >
                       {versions != null && (
                         <span className="document-list-compact">
-                          {versions === 1
-                            ? "1 version"
-                            : versions + " versions"}
+                          {plural(versions, "version")}
                           {revision?.entrypoint && " · "}
                         </span>
                       )}
@@ -204,18 +207,20 @@ export default function DocumentList({
                   <td className="document-list-optional">
                     {facts.versions[paper.id] ?? ""}
                   </td>
-                  <td>{relativeTime(revision?.capturedAt)}</td>
-                  <td className="document-list-optional">
-                    {review ? (
-                      relativeTime(review)
-                    ) : facts.reviews ? (
-                      <span className="text-ink-muted">Not reviewed</span>
-                    ) : null}
+                  <td title={dateTimeLabel(revision?.capturedAt) || undefined}>
+                    {relativeTime(revision?.capturedAt)}
+                  </td>
+                  <td
+                    className="document-list-optional"
+                    title={dateTimeLabel(review) || undefined}
+                  >
+                    {review && relativeTime(review)}
                   </td>
                   <td>
                     <IconButton
                       size="sm"
                       label={"Actions for " + paper.title}
+                      tooltip="More actions"
                       aria-haspopup="menu"
                       aria-expanded={menu.target?.paper.id === paper.id}
                       onClick={(event) => {

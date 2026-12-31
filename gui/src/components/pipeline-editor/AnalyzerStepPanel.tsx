@@ -1,6 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
+import Checkbox from "../../ui/Checkbox";
+import Field from "../../ui/Field";
+import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
 import Select from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
+import TextField from "../../ui/TextField";
 import type {
   Phase,
   PipelineConfig,
@@ -14,7 +19,6 @@ import {
 } from "../../lib/analyzers";
 import { NetworkDisclosure } from "./AnalyzerChoice";
 import { MAX_STEP_LABEL_CHARS } from "./editorState";
-import Checkbox from "../../ui/Checkbox";
 
 /** Editor for a Pipeline check step: no prompt, providers, or model. */
 export default function AnalyzerStepPanel({
@@ -35,7 +39,6 @@ export default function AnalyzerStepPanel({
   ) => void;
 }) {
   const [info, setInfo] = useState<AnalyzerInfo | null | undefined>(undefined);
-  const phaseLabel = useId();
   const spec = step.analyzer;
   useEffect(() => {
     let stale = false;
@@ -59,37 +62,27 @@ export default function AnalyzerStepPanel({
   const publishesFindings = config.outputs?.findings_step === step.id;
   return (
     <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-      <div>
-        <label className="block text-ui-label font-medium text-ink-muted mb-1">
-          Step name
-        </label>
-        <input
-          type="text"
-          aria-label="Step label"
-          maxLength={MAX_STEP_LABEL_CHARS}
-          value={step.label}
-          onChange={(event) => onUpdate(step.id, { label: event.target.value })}
-          className="w-full py-1.5 px-3 border border-line-control rounded-lg text-sm font-medium text-ink bg-raised"
-        />
-      </div>
-      <section className="rounded-lg border border-line p-3">
-        <h3 className="text-xs font-semibold text-ink">
+      <TextField
+        label="Step name"
+        maxLength={MAX_STEP_LABEL_CHARS}
+        value={step.label}
+        onChange={(event) => onUpdate(step.id, { label: event.target.value })}
+      />
+      <section className="space-y-1">
+        <SectionHeading level={3} look="label">
           Pipeline check
-          {spec ? ` · ${spec.id} v${spec.version}` : ""}
-        </h3>
+        </SectionHeading>
         {info === undefined ? (
           <Spinner inline label="Loading the check…" />
         ) : info === null ? (
-          <p role="alert" className="mt-1 text-xs text-danger">
+          <Notice variant="inline" tone="error" role="alert">
             This version of Pipeline does not provide this check. The review
             cannot run until the step is removed.
-          </p>
+          </Notice>
         ) : (
           <>
-            <p className="mt-1 text-xs leading-5 text-ink-muted">
-              {info.description}
-            </p>
-            <p className="mt-1 text-ui-meta text-ink-muted">
+            <p className="text-ui-label">{info.description}</p>
+            <p className="text-ui-meta text-ink-muted">
               Reads: {info.reads.join("; ")}.{" "}
               {standsAlone(info.id)
                 ? "Makes no model call."
@@ -113,22 +106,24 @@ export default function AnalyzerStepPanel({
         />
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1 text-ui-label text-ink-muted">
-          <span id={phaseLabel}>When it runs</span>
-          <Select<Phase>
-            labelledBy={phaseLabel}
-            className="w-full"
-            value={step.phase}
-            onChange={(phase) => onPhaseChange(step.id, phase)}
-            options={[
-              { value: "parallel", label: "With the parallel reviewers" },
-              {
-                value: "sequential",
-                label: "After earlier steps, on its own",
-              },
-            ]}
-          />
-        </div>
+        <Field label="Runs">
+          {(field) => (
+            <Select<Phase>
+              id={field.id}
+              labelledBy={field.labelId}
+              className="w-full"
+              value={step.phase}
+              onChange={(phase) => onPhaseChange(step.id, phase)}
+              options={[
+                { value: "parallel", label: "With the parallel reviewers" },
+                {
+                  value: "sequential",
+                  label: "After earlier steps, on its own",
+                },
+              ]}
+            />
+          )}
+        </Field>
         <Checkbox
           className="self-end"
           label="Use this check’s results as the Review’s findings"
@@ -144,10 +139,6 @@ export default function AnalyzerStepPanel({
           }
         />
       </div>
-      <p className="text-ui-meta leading-5 text-ink-muted">
-        Later model steps can read this check&apos;s results by selecting this
-        step&apos;s output under Inputs.
-      </p>
     </div>
   );
 }

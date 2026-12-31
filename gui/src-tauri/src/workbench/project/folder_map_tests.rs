@@ -578,3 +578,27 @@ fn discovery_distinguishes_skipped_manuscripts_from_empty_and_code_only_folders(
     write(root, "main.tex", PAPER);
     assert!(!found().iter().any(|check| check.id == "manuscript_unread"));
 }
+
+#[cfg(unix)]
+#[test]
+fn other_programs_still_find_the_project_after_the_drive_is_connected_again() {
+    let drive = crate::workbench::store::test_drive::TestDrive::new("uuid:a");
+    let f = fixture();
+    super::super::root(&f.store, &f.ws).unwrap();
+    // The map is read from the database file as it lies.
+    f.store
+        .connection()
+        .unwrap()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let attached = || attached(f.store.root_path(), &f.root);
+    assert_eq!(attached().as_deref(), Some(f.ws.as_str()));
+    // Another drive that was handed the same number.
+    drive.swap(Some("uuid:b"));
+    assert!(attached().is_none());
+    drive.swap(Some("uuid:a"));
+    drive.connect_again();
+    assert_eq!(attached().as_deref(), Some(f.ws.as_str()));
+    drive.swap(Some("uuid:b"));
+    assert!(attached().is_none());
+}

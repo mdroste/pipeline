@@ -227,8 +227,12 @@ const FILE_NAMES: Record<string, string> = {
   "context/paddle_structure.json": "Page layout",
   "context/run_overrides.json": "Agent and model choices",
   "context/source-snapshot.json": "Source checksum",
-  "products/evidence_verification.json": "Quotation checks",
+  "products/evidence_verification.json": "Quote checks",
 };
+
+/** What a saved file is called wherever it is listed or open. */
+export const fileLabel = (entry: ArtifactEntry) =>
+  FILE_NAMES[entry.rel_path] ?? entry.label;
 
 const FILE_SECTIONS: { label: string; groups: string[] }[] = [
   { label: "Paper", groups: ["source", "document", "tables", "equations"] },
@@ -260,7 +264,7 @@ export function fileSections(
     const reviewer = reviewerOf.get(entry.rel_path);
     if (reviewer)
       return `${reviewer.label}, ${responseLabel(entry, reviewer).replace(/^./, (c) => c.toLowerCase())}`;
-    return FILE_NAMES[entry.rel_path] ?? entry.label;
+    return fileLabel(entry);
   };
   const named = new Set(FILE_SECTIONS.flatMap(({ groups }) => groups));
   const section = (label: string, entries: ArtifactEntry[]) => ({

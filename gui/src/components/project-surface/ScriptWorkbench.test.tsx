@@ -106,7 +106,7 @@ it("keeps Run options and Tools beside the correct split editor", async () => {
   expect(bar.getByRole("button", { name: "Tools" })).toBeVisible();
   expect(bar.getByRole("button", { name: "0 issues" })).toBeVisible();
   expect(bar.queryByText("b.py")).toBeNull();
-  expect(pane.querySelector(".file-toolbar")).toBeNull();
+  expect(pane.querySelector(".ui-pane-toolbar--plain")).toBeNull();
   const view = EditorView.findFromDOM(second)!;
   act(() => view.dispatch({ selection: { anchor: 4, head: 12 } }));
   fireEvent.click(bar.getByRole("button", { name: "Run options" }));
@@ -120,7 +120,7 @@ it("keeps Run options and Tools beside the correct split editor", async () => {
   fireEvent.keyDown(second, { key: "Enter", ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(setup).toHaveBeenCalledWith("b.py"));
   expect(request).toHaveBeenCalledTimes(1);
-  fireEvent.click(bar.getByRole("button", { name: "Changes" }));
+  fireEvent.click(bar.getByRole("radio", { name: "Unsaved changes" }));
   expect(bar.queryByRole("button", { name: "Tools" })).toBeNull();
   fireEvent.click(bar.getByRole("button", { name: "Run options" }));
   expect(screen.queryByRole("menuitem", { name: "Run cell" })).toBeNull();
@@ -168,7 +168,7 @@ it("reviews the first cell, continues only in the returned session, and resets i
     await screen.findByText("Automatic Python 3 (/conda/bin/python3)"),
   ).toBeInTheDocument();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Start session and run" }),
+    await screen.findByRole("button", { name: "Start Python and run" }),
   );
   await screen.findByText("ready");
   expect(scriptClient.submit).toHaveBeenCalledWith(
@@ -344,7 +344,7 @@ it("shows the results bar only after a command runs, and Start fresh ends the se
   });
   fireEvent.click(
     await screen.findByRole("button", {
-      name: /session and run|Resume and run/,
+      name: /^(Start|Resume).* and run$/,
     }),
   );
   const bar = await screen.findByRole("region", {
@@ -353,18 +353,21 @@ it("shows the results bar only after a command runs, and Start fresh ends the se
   expect(
     await within(bar).findByText("Python · Variables kept from the last run"),
   ).toBeVisible();
-  fireEvent.click(within(bar).getByRole("button", { name: "Start fresh" }));
+  fireEvent.click(
+    within(bar).getByRole("button", { name: "More for these results" }),
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Start fresh/ }));
   await waitFor(() =>
     expect(scriptClient.stop).toHaveBeenCalledWith("ws", "python-b"),
   );
 });
 
 it.each([
-  ["python", "a.py", "x = 1", "Stop"],
-  ["stata", "a.do", "sysuse auto", "Stop session"],
+  ["python", "a.py", "x = 1", "Python"],
+  ["stata", "a.do", "sysuse auto", "Stata"],
 ])(
-  "stops a %s command and shows what is left of its session",
-  async (language, path, code, label) => {
+  "stops a %s command and shows what is left",
+  async (language, path, code, name) => {
     const session = {
       language,
       id: "live",
@@ -410,14 +413,14 @@ it.each([
     );
     runScope(/^Run cell/);
     fireEvent.click(
-      await screen.findByRole("button", { name: "Start session and run" }),
+      await screen.findByRole("button", { name: `Start ${name} and run` }),
     );
-    const stop = await screen.findByRole("button", { name: label });
+    const stop = await screen.findByRole("button", { name: "Stop" });
     await waitFor(() => expect(stop).toBeEnabled());
     expect(canPlay?.()).toBe(false);
     fireEvent.click(stop);
     await screen.findByText(
-      kept ? "Python · Variables kept from the last run" : "Session ended",
+      kept ? "Python · Variables kept from the last run" : "Stata has stopped",
     );
     // A session that waits holds nothing back, so Play goes ahead beside it.
     expect(canPlay?.()).toBe(true);

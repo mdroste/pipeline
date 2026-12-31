@@ -16,11 +16,11 @@ export const workspaceDestinations = {
   exchange: { label: "Share project", section: "overview" },
   documents: { label: "Documents", section: "paper" },
   writing: { label: "Editor", section: "paper" },
-  exhibits: { label: "Tables & figures", section: "paper" },
+  exhibits: { label: "Tables and figures", section: "paper" },
   files: { label: "Files", section: "files" },
-  reviews: { label: "Reviews & findings", section: "reviews" },
+  reviews: { label: "Reviews and findings", section: "reviews" },
   responses: { label: "Responses", section: "reviews" },
-  review: { label: "Send for review", section: "reviews" },
+  review: { label: "New review", section: "reviews" },
   edits: { label: "Assistant edits", section: "changes" },
   "version-control": { label: "Your changes", section: "changes" },
   memory: { label: "Notes", section: "notes" },
@@ -28,6 +28,11 @@ export const workspaceDestinations = {
   conversations: { label: "Conversations", section: "conversations" },
 } as const;
 export type WorkspaceDestination = keyof typeof workspaceDestinations;
+
+/** Other words search finds a view by. */
+export const destinationKeywords: Partial<
+  Record<WorkspaceDestination, string>
+> = { review: "send for review start a review" };
 
 /** Every view a researcher can open, in section order. */
 export const openDestinations = Object.keys(
@@ -86,7 +91,7 @@ export const workspaceSections = [
   {
     id: "conversations",
     label: "Conversations",
-    description: "This project's conversations with the assistant",
+    description: "This project’s conversations with the assistant",
     destination: "conversations",
     icon: "assistant",
   },
@@ -118,7 +123,7 @@ const destinationsInSection = (destination: WorkspaceDestination) =>
  * view whose name doesn't say it; a line that repeats the tab is noise. */
 export const destinationHints: Partial<Record<WorkspaceDestination, string>> = {
   journal:
-    "What happened in this project, day by day, read from Git and Pipeline's records.",
+    "What happened in this project, day by day, read from Git and Pipeline’s records.",
 };
 
 /**

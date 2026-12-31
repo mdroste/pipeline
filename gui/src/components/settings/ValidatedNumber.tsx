@@ -1,5 +1,12 @@
 import { useEffect, useId, useState } from "react";
 import { useSettingsOperation } from "./SaveState";
+import Notice from "../../ui/Notice";
+
+/** What the error adds about decimals, for each step in use. */
+const STEP_NOTE: Record<number, string> = {
+  1: " without decimals",
+  0.1: " with at most one decimal place",
+};
 
 /** Keep incomplete input local. Only a committed, valid number reaches autosave. */
 export default function ValidatedNumber({
@@ -34,9 +41,7 @@ export default function ValidatedNumber({
       number > max ||
       Math.abs((number - min) / step - Math.round((number - min) / step)) > 1e-7
     ) {
-      setError(
-        `Enter a number from ${min} to ${max}${step === 1 ? " without decimals" : ""}.`,
-      );
+      setError(`Enter a number from ${min} to ${max}${STEP_NOTE[step] ?? ""}.`);
       return;
     }
     setError("");
@@ -66,12 +71,18 @@ export default function ValidatedNumber({
             setError("");
           }
         }}
-        className="ui-input settings-number"
+        className="ui-input w-28 max-w-full"
       />
       {error && (
-        <p id={errorId} role="alert" className="settings-error">
+        <Notice
+          id={errorId}
+          variant="inline"
+          tone="error"
+          role="alert"
+          className="mt-2"
+        >
           {error}
-        </p>
+        </Notice>
       )}
     </div>
   );

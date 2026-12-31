@@ -3,6 +3,7 @@
 use super::{
     bibliography_targets, ext_eq, latex_without_comments, tex_file_name, LatexReference, Lookup,
 };
+use crate::latex_text::with_appended_extension;
 use std::path::{Path, PathBuf};
 
 /// `\input name`, which TeX reads up to the next space.
@@ -11,6 +12,14 @@ pub(super) const BARE_INPUT_PATTERN: &str = r"\\input\s+([^\s{}%\\]+)";
 /// Literal dependencies other than graphics. Source ranking and size
 /// estimation never expand graphics search paths.
 pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<LatexReference> {
+    let mut references = all_references(content);
+    references.retain(|reference| !reference.named_by_macro());
+    references
+}
+
+/// Every dependency other than graphics, including the ones whose name holds
+/// a macro. Only staging reads those: it knows the project's definitions.
+pub(super) fn all_references(content: &str) -> Vec<LatexReference> {
     fn collect(
         output: &mut Vec<LatexReference>,
         content: &str,
@@ -38,11 +47,7 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
             output.extend(values.into_iter().filter_map(|value| {
                 let target = tex_file_name(value);
                 let target = target.as_str();
-                if target.is_empty()
-                    || target.contains('#')
-                    || target.contains('\\')
-                    || target.contains("://")
-                {
+                if target.is_empty() || target.contains('#') || target.contains("://") {
                     return None;
                 }
                 Some(LatexReference {
@@ -85,11 +90,7 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
         let Some(file) = capture.get(3).map(|value| tex_file_name(value.as_str())) else {
             continue;
         };
-        if directory.contains('#')
-            || directory.contains('\\')
-            || file.contains('#')
-            || file.contains('\\')
-        {
+        if directory.contains('#') || file.contains('#') {
             continue;
         }
         references.push(LatexReference {
@@ -108,7 +109,7 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
         });
     }
     for target in bibliography_targets(&visible) {
-        if !target.contains('\\') && !target.contains("://") {
+        if !target.contains("://") {
             references.push(LatexReference {
                 target,
                 default_extensions: &["bib"],
@@ -260,18 +261,26 @@ fn resolve_from(
     bases: &[&Path],
     project_root: &Path,
 ) -> Option<ResolvedLatexReference> {
+    // A backslash is a macro, never a folder: on Windows it would otherwise
+    // name a path from the root of the drive.
+    if reference.named_by_macro() {
+        return None;
+    }
     let raw = Path::new(&reference.target);
     if raw.is_absolute() {
         return None;
     }
+    // The name as written comes first, so `numbers.txt` is still that file.
+    // The default extension then goes after the whole name, as TeX adds it:
+    // `results_v1.2` is `results_v1.2.tex`.
     let mut relative_candidates = vec![raw.to_path_buf()];
-    if raw.extension().is_none() {
-        relative_candidates.extend(reference.default_extensions.iter().map(|extension| {
-            let mut candidate = raw.to_path_buf();
-            candidate.set_extension(extension);
-            candidate
-        }));
-    }
+    relative_candidates.extend(
+        reference
+            .default_extensions
+            .iter()
+            .filter(|extension| !ext_eq(raw, extension))
+            .map(|extension| with_appended_extension(raw, extension)),
+    );
     // A match inside the selected directory always wins over an equally
     // valid resolution outside it.
     for base in bases {

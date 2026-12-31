@@ -10,6 +10,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import Builder from "./Builder";
 import Detail from "./Detail";
+import NewAutomation from "./NewAutomation";
 import OutlineEditor from "./OutlineEditor";
 import PaperInput from "./PaperInput";
 import { Timing } from "./Timing";
@@ -88,14 +89,22 @@ beforeEach(() => {
     throw new Error(`Unexpected ${command}`);
   });
 });
-it("restores edited structures, names, quick fields, and timing per template", async () => {
+it("restores edited structures, names, quick fields, and timing per type", async () => {
   render(
-    <Builder
+    <NewAutomation
       initialSessionId="chat-id"
+      skipChooser
       onStarted={vi.fn()}
+      onMissionStarted={vi.fn()}
+      onDiscoveryStarted={vi.fn()}
+      onDirtyChange={vi.fn()}
       onClose={vi.fn()}
     />,
   );
+  const type = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Change type" }));
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
   await screen.findByText("Automatic Paper Review");
   fireEvent.change(screen.getByLabelText("Idea or instructions"), {
     target: { value: "My idea" },
@@ -105,58 +114,66 @@ it("restores edited structures, names, quick fields, and timing per template", a
   });
   fireEvent.click(screen.getByRole("radio", { name: "Repeat" }));
   fireEvent.click(screen.getByRole("radio", { name: "Weekly" }));
-  const limit = screen.getByLabelText("Maximum assistant steps");
+  const limit = screen.getByLabelText("Maximum actions");
   fireEvent.change(limit, { target: { value: "80" } });
   fireEvent.blur(limit);
-  fireEvent.click(screen.getByText("Change type", { selector: "summary" }));
-  fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
+  type("Follow up");
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "My follow-up" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Review and revise" }));
+  type("Review and revise");
   expect(screen.getByLabelText("Automation name")).toHaveValue(
     "My revised paper",
   );
-  expect(screen.getByLabelText("Maximum assistant steps")).toHaveValue(80);
+  expect(screen.getByLabelText("Maximum actions")).toHaveValue(80);
   expect(screen.getByRole("radio", { name: "Repeat" })).toBeChecked();
   expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
   expect(screen.getByLabelText("Automation definition").textContent).toContain(
     "My idea",
   );
+  // A changed limit made the steps the researcher's own.
   expect(screen.queryByLabelText("Idea or instructions")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
+  expect(screen.getByText(/^Steps \(/).closest("details")).toHaveProperty(
+    "open",
+    true,
+  );
+  type("Follow up");
   expect(screen.getByLabelText("What should happen next?")).toHaveValue(
     "My follow-up",
   );
 });
-it("keeps My templates under Advanced and preserves saved-template edits", async () => {
+it("saves an edited copy of a saved template as a template", async () => {
   render(
-    <Builder
+    <NewAutomation
       initialSessionId="chat-id"
       onStarted={vi.fn()}
+      onMissionStarted={vi.fn()}
+      onDiscoveryStarted={vi.fn()}
+      onDirtyChange={vi.fn()}
       onClose={vi.fn()}
     />,
   );
-  const picker = screen.getByRole("combobox", { name: "My templates" });
-  await waitFor(() => expect(picker).toBeEnabled());
-  expect(picker.closest("details")).toHaveTextContent(
-    "Advanced: templates and definition",
+  await choose(
+    await screen.findByRole("combobox", { name: "Use a saved template" }),
+    savedChain.name,
   );
-  await choose(picker, savedChain.name);
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "My saved version" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Custom steps" }));
-  await choose(picker, savedChain.name);
-  expect(screen.getByLabelText("Automation name")).toHaveValue(
-    "My saved version",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Save as template" }));
+  const save = screen.getByRole("button", {
+    name: "Save as template",
+    hidden: true,
+  });
+  expect(save.closest("details")).toHaveTextContent("Template and definition");
+  fireEvent.click(save);
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_save_chain", {
       chain: expect.objectContaining({ name: "My saved version" }),
     }),
   );
+  expect(
+    await screen.findByText("Saved “My saved version” as a template."),
+  ).toBeVisible();
 });
 it("shows scope and local readiness without silently enabling background mode", async () => {
   const setup = vi.fn();
@@ -171,15 +188,13 @@ it("shows scope and local readiness without silently enabling background mode", 
   );
   expect(screen.getByText("My paper")).toBeVisible();
   expect(screen.getByText("Economics")).toBeVisible();
-  const readiness = screen.getByRole("region", {
-    name: "Where and when this runs",
-  });
-  expect(readiness).toHaveTextContent("Runs on this computer");
-  expect(readiness).toHaveTextContent("Background mode: Off");
-  expect(readiness).toHaveTextContent("America / New York");
-  fireEvent.click(
-    screen.getByRole("button", { name: "Set up background running" }),
-  );
+  expect(
+    screen.getByText("Pipeline must stay running and this computer awake."),
+  ).toBeVisible();
+  expect(
+    screen.getByText(/Keep running when the window closes: Off/),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
   expect(setup).toHaveBeenCalledOnce();
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "task_background"),
@@ -209,8 +224,12 @@ it("previews the exact unfinished actions before retry and preserves the revisio
       onClose={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByText("More recovery options"));
-  fireEvent.click(screen.getByRole("button", { name: "Review retry" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "More recovery options" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Retry unfinished steps…" }),
+  );
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "task_control"),
   ).toBe(false);
@@ -218,7 +237,7 @@ it("previews the exact unfinished actions before retry and preserves the revisio
     "Revise paper",
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Retry unfinished actions" }),
+    screen.getByRole("button", { name: "Retry unfinished steps" }),
   );
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_control", {
@@ -370,6 +389,7 @@ it("saves a project-file selection in the draft without reporting it unsaved", a
     <Builder
       initialSessionId="chat-id"
       onDirtyChange={dirty}
+      onChooseType={vi.fn()}
       onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -381,15 +401,59 @@ it("saves a project-file selection in the draft without reporting it unsaved", a
   );
   fireEvent.click(await screen.findByRole("button", { name: "draft.pdf" }));
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Review automation →" }),
-    ).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Check setup" })).toBeEnabled(),
   );
   expect(
     JSON.parse(localStorage.getItem("pipeline.automation.review.draft.v1")!)
       .path,
   ).toBe("papers/draft.pdf");
   expect(dirty).not.toHaveBeenCalledWith(true);
+});
+
+it("says at set-up when a paper is too long for a revision to include", async () => {
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command === "list_profiles")
+      return [{ id: "auto", name: "Automatic Paper Review" }];
+    if (command === "task_sessions")
+      return [{ id: "chat-id", title: "My paper", workspaceName: "Economics" }];
+    if (command === "task_saved_chains" || command === "task_preview_times")
+      return [];
+    if (command === "task_validate_chain") return JSON.parse(args.json);
+    if (command === "task_validate_input_file")
+      return {
+        root: "/research",
+        path: "long.md",
+        name: "long.md",
+        textTooLong: true,
+      };
+    throw new Error(`Unexpected ${command}`);
+  });
+  render(
+    <Builder
+      initialSessionId="chat-id"
+      initialKind="review"
+      initialPath="long.md"
+      onChooseType={vi.fn()}
+      onStarted={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await screen.findByText("Automatic Paper Review");
+  await screen.findByText("long.md");
+  const review = screen.getByRole("button", { name: "Check setup" });
+  const prepared = () =>
+    mocks.invoke.mock.calls.some(([name]) => name === "task_prepare");
+  fireEvent.click(review);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This paper is longer than the 20,000 words or so that a revision can include.",
+  );
+  expect(prepared()).toBe(false);
+  // One review never revises, so the length does not matter.
+  const reviews = screen.getByLabelText("Maximum reviews");
+  fireEvent.change(reviews, { target: { value: "1" } });
+  fireEvent.blur(reviews);
+  fireEvent.click(review);
+  await waitFor(() => expect(prepared()).toBe(true));
 });
 
 it("explains the context replacement before applying it", async () => {
@@ -400,18 +464,22 @@ it("explains the context replacement before applying it", async () => {
       onClose={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByText("More recovery options"));
   fireEvent.click(
-    screen.getByRole("button", { name: "Review conversation update" }),
+    screen.getByRole("button", { name: "More recovery options" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: "Use the conversation as it is now…",
+    }),
   );
   expect(
     screen.getByLabelText("Conversation update preview"),
-  ).toHaveTextContent("connection, folder, tools, permissions, and checks");
+  ).toHaveTextContent("connection, folder, tools, permissions, and commands");
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "task_control"),
   ).toBe(false);
   fireEvent.click(
-    screen.getByRole("button", { name: "Use current conversation context" }),
+    screen.getByRole("button", { name: "Use the conversation as it is now" }),
   );
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_control", {
@@ -475,6 +543,7 @@ it("explains a blocked preview and reveals and focuses the invalid field", async
   render(
     <Builder
       initialSessionId="chat-id"
+      onChooseType={vi.fn()}
       onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -483,9 +552,14 @@ it("explains a blocked preview and reveals and focuses the invalid field", async
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "" },
   });
-  const preview = screen.getByRole("button", { name: "Review automation →" });
-  expect(preview).toHaveAccessibleDescription("Name the automation.");
+  // Nothing is said about what is missing until the first attempt.
+  const preview = screen.getByRole("button", { name: "Check setup" });
+  expect(preview).toBeEnabled();
+  expect(preview).not.toHaveAccessibleDescription();
+  expect(screen.queryByText("Name the automation.")).toBeNull();
   fireEvent.click(preview);
+  expect(screen.getByRole("alert")).toHaveTextContent("Name the automation.");
+  expect(preview).toHaveAccessibleDescription("Name the automation.");
   await waitFor(() =>
     expect(screen.getByLabelText("Automation name")).toHaveFocus(),
   );
@@ -494,11 +568,56 @@ it("explains a blocked preview and reveals and focuses the invalid field", async
   ).toBe(false);
 });
 
+it("asks for a project conversation first and opens the fold around a missing paper", async () => {
+  render(
+    <Builder
+      initialPath="missing.pdf"
+      onChooseType={vi.fn()}
+      onStarted={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await screen.findByText("Automatic Paper Review");
+  const check = screen.getByRole("button", { name: "Check setup" });
+  fireEvent.click(check);
+  expect(
+    screen.getByText("Choose a project conversation."),
+  ).toBeInTheDocument();
+  const conversation = screen.getByRole("combobox", {
+    name: "Project conversation",
+  });
+  await waitFor(() => expect(conversation).toHaveFocus());
+  expect(conversation).toHaveAccessibleDescription(
+    "Choose a project conversation.",
+  );
+  const paper = screen
+    .getByText("Start from an existing paper")
+    .closest("details");
+  expect(paper).toHaveProperty("open", false);
+  const validate = vi
+    .spyOn(taskClient, "validateInputFile")
+    .mockRejectedValue("This file is missing.");
+  await choose(conversation, "My paper · Economics");
+  await screen.findByText("This file is missing.");
+  fireEvent.click(check);
+  await waitFor(() => expect(paper).toHaveProperty("open", true));
+  expect(
+    screen.getByText(
+      "Choose an available paper in this conversation’s project.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Choose from project files" }),
+  ).toHaveFocus();
+  validate.mockRestore();
+});
+
 it("explains invalid named inputs in plain words and opens the field", async () => {
   render(
     <Builder
       initialSessionId="chat-id"
       initialKind="prompt"
+      onChooseType={vi.fn()}
       onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -528,7 +647,7 @@ it("explains invalid named inputs in plain words and opens the field", async () 
     ],
     limits: { maxActions: 20, deadlineHours: 24, actionTimeoutSecs: 600 },
   };
-  fireEvent.change(screen.getByLabelText("Import automation…"), {
+  fireEvent.change(screen.getByLabelText("Definition file"), {
     target: {
       files: [
         new File([JSON.stringify(definition)], "paper.json", {
@@ -541,7 +660,7 @@ it("explains invalid named inputs in plain words and opens the field", async () 
     target: { value: "{paper: draft.pdf" },
   });
   mocks.invoke.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check setup" }));
   await waitFor(() =>
     expect(screen.getByLabelText("Named inputs")).toHaveFocus(),
   );
@@ -553,7 +672,7 @@ it("explains invalid named inputs in plain words and opens the field", async () 
     'Named inputs must be a JSON object, for example {"paper": "draft.pdf"}.',
   );
   expect(screen.queryByText(/SyntaxError|JSON Parse/)).toBeNull();
-  expect(screen.queryByRole("link", { name: "GitHub Issues" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Report this" })).toBeNull();
   expect(
     mocks.invoke.mock.calls.some(
       ([name]) => name === "task_validate_chain" || name === "task_prepare",
@@ -565,6 +684,7 @@ it("says an imported automation file is too large without internal terms", async
   render(
     <Builder
       initialSessionId="chat-id"
+      onChooseType={vi.fn()}
       onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -572,21 +692,22 @@ it("says an imported automation file is too large without internal terms", async
   await screen.findByText("Automatic Paper Review");
   const file = new File(["{}"], "big.json", { type: "application/json" });
   Object.defineProperty(file, "size", { value: 300_000 });
-  fireEvent.change(screen.getByLabelText("Import automation…"), {
+  fireEvent.change(screen.getByLabelText("Definition file"), {
     target: { files: [file] },
   });
   expect(screen.getByRole("alert")).toHaveTextContent(
     "This automation file is larger than 256 KB.",
   );
   expect(screen.queryByText(/Chain|KiB/)).toBeNull();
-  expect(screen.queryByRole("link", { name: "GitHub Issues" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Report this" })).toBeNull();
 });
 
-it("asks for the inputs an imported automation's prompts read", async () => {
+it("asks for the inputs an imported automation’s prompts read", async () => {
   render(
     <Builder
       initialSessionId="chat-id"
       initialKind="prompt"
+      onChooseType={vi.fn()}
       onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -611,7 +732,7 @@ it("asks for the inputs an imported automation's prompts read", async () => {
     ],
     limits: { maxActions: 20, deadlineHours: 24, actionTimeoutSecs: 600 },
   };
-  fireEvent.change(screen.getByLabelText("Import automation…"), {
+  fireEvent.change(screen.getByLabelText("Definition file"), {
     target: {
       files: [
         new File([JSON.stringify(definition)], "work.json", {
@@ -625,7 +746,7 @@ it("asks for the inputs an imported automation's prompts read", async () => {
     topic: "",
   });
   mocks.invoke.mockClear();
-  const review = screen.getByRole("button", { name: "Review automation →" });
+  const review = screen.getByRole("button", { name: "Check setup" });
   fireEvent.click(review);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Add a value for “topic” under Named inputs.",
@@ -638,6 +759,81 @@ it("asks for the inputs an imported automation's prompts read", async () => {
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_prepare", {
       request: expect.objectContaining({ inputs: { topic: "monopsony" } }),
+    }),
+  );
+});
+it("takes a value for a tested input and starts without one the steps can do without", async () => {
+  render(
+    <Builder
+      initialSessionId="chat-id"
+      initialKind="prompt"
+      onChooseType={vi.fn()}
+      onStarted={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Project conversation" }),
+    ).toHaveAttribute("data-value", "chat-id"),
+  );
+  const onlyIf = (key: string) => ({
+    id: key,
+    label: "Only if",
+    kind: "if",
+    condition: { op: "exists", value: { kind: "input", key } },
+    thenSteps: [
+      {
+        id: `${key}-read`,
+        label: "Read",
+        kind: "workspace",
+        prompt: `Start with {{input:${key}}}`,
+      },
+    ],
+  });
+  const definition = {
+    schemaVersion: 1,
+    name: "Read the paper",
+    description: "",
+    steps: [
+      onlyIf("paper"),
+      onlyIf("notes"),
+      {
+        id: "ask",
+        label: "Ask",
+        kind: "workspace",
+        prompt: "Summarise {{input:paper}}",
+      },
+    ],
+    limits: { maxActions: 20, deadlineHours: 24, actionTimeoutSecs: 600 },
+  };
+  fireEvent.change(screen.getByLabelText("Definition file"), {
+    target: {
+      files: [
+        new File([JSON.stringify(definition)], "paper.json", {
+          type: "application/json",
+        }),
+      ],
+    },
+  });
+  const field = await screen.findByLabelText("Named inputs");
+  expect(JSON.parse((field as HTMLTextAreaElement).value)).toEqual({
+    notes: "",
+    paper: "",
+  });
+  const review = screen.getByRole("button", { name: "Check setup" });
+  fireEvent.click(review);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Add a value for “paper” under Named inputs.",
+  );
+  fireEvent.change(field, {
+    target: { value: '{"notes": "", "paper": "draft.pdf"}' },
+  });
+  fireEvent.click(review);
+  // The blank one is left out: sent as "", its test would find a value.
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith("task_prepare", {
+      request: expect.objectContaining({ inputs: { paper: "draft.pdf" } }),
     }),
   );
 });

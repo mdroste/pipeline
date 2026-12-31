@@ -1,6 +1,7 @@
 use super::*;
-use crate::workbench::project::test_support::{copy, fixture};
+use crate::workbench::project::test_support::{capture, copy, fixture};
 use std::fs;
+use std::path::PathBuf;
 
 #[test]
 fn a_failed_acceptance_rolls_back_and_reports_its_cause() {
@@ -32,7 +33,7 @@ fn a_failed_acceptance_rolls_back_and_reports_its_cause() {
         error: None,
         checks_valid: false,
     };
-    let error = run_application(&f.store, &f.ws, "failed", application, 0).unwrap_err();
+    let error = run_application(&f.store, &f.ws, "failed", application, (&c, &body)).unwrap_err();
     assert!(error.message.contains("b.md"), "{error:?}");
     assert!(!error.message.contains("needs recovery"), "{error:?}");
     for name in ["a.md", "b.md"] {
@@ -173,4 +174,39 @@ fn a_file_open_in_another_program_is_named_and_journals_nothing() {
         fs::read_to_string(f.root.join("results.csv")).unwrap(),
         "proposal"
     );
+}
+
+#[test]
+fn accepted_files_and_what_is_left_to_accept_are_saved_together() {
+    let f = fixture();
+    for name in ["a.md", "b.md"] {
+        fs::write(f.root.join(name), "original").unwrap();
+    }
+    let c = copy(&f, &["a.md", "b.md"]);
+    let task = PathBuf::from(decode::<Checkpoint>(&c).unwrap().task_root);
+    for name in ["a.md", "b.md"] {
+        fs::write(task.join(name), "proposal").unwrap();
+    }
+    let c = capture(&f, &c);
+    // The app stops where the edit would be saved.
+    f.store.connection().unwrap().execute_batch("CREATE TRIGGER stop_at_edit BEFORE UPDATE ON project_records WHEN old.kind='checkpoint' BEGIN SELECT RAISE(ABORT,'stopped'); END;").unwrap();
+    assert!(apply(&f.store, &f.ws, &c.id, vec!["a.md".into()], c.revision).is_err());
+    f.store
+        .connection()
+        .unwrap()
+        .execute_batch("DROP TRIGGER stop_at_edit")
+        .unwrap();
+    // The journal must not say the file was accepted while the edit lists it.
+    let applied = records_with_values(&f.store, &f.ws, "application", "$.checkpointId", &[&c.id])
+        .unwrap()
+        .remove(0);
+    assert_eq!(decode::<Application>(&applied).unwrap().state, "applying");
+    recover(&f.store, &f.ws, &applied.id).unwrap();
+    assert_eq!(fs::read_to_string(f.root.join("a.md")).unwrap(), "original");
+    let c = record(&f.store, &f.ws, &c.id, "checkpoint").unwrap();
+    apply(&f.store, &f.ws, &c.id, vec!["a.md".into()], c.revision).unwrap();
+    let left = record(&f.store, &f.ws, &c.id, "checkpoint").unwrap();
+    assert_eq!(left.revision, c.revision + 1);
+    let left: Checkpoint = decode(&left).unwrap();
+    assert_eq!(changed(&left), BTreeSet::from(["b.md".into()]));
 }

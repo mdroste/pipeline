@@ -122,14 +122,14 @@ pub(super) fn stage_artifact_file(
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Failed to create artifact view: {error}"))?;
     }
-    if std::fs::hard_link(source_path, &destination).is_err() {
-        std::fs::copy(source_path, &destination).map_err(|error| {
-            format!(
-                "Failed to stage selected artifact '{}': {error}",
-                crate::external_path::display_path(source_path)
-            )
-        })?;
-    }
+    // A copy and not a hard link: a step can have tools that edit files, and an
+    // edit here must never reach the original or another step's view of it.
+    std::fs::copy(source_path, &destination).map_err(|error| {
+        format!(
+            "Failed to stage selected artifact '{}': {error}",
+            crate::external_path::display_path(source_path)
+        )
+    })?;
     Ok(normalized_path(&destination))
 }
 
@@ -610,9 +610,7 @@ pub(super) fn resolve_artifact_context(
             step.id
         ));
     }
-    let view = tempfile::Builder::new()
-        .prefix("pipeline_step_context_")
-        .tempdir()
+    let view = crate::private_temp::dir("pipeline_step_context_")
         .map_err(|error| format!("Failed to create context view for '{}': {error}", step.id))?;
     let mut builder = ViewBuilder {
         step,

@@ -1,6 +1,6 @@
 import type useAgentFileLocks from "../../hooks/useAgentFileLocks";
-import { MenuItem } from "../../ui";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { MenuItem, Spinner } from "../../ui";
+import { couldnt } from "../../lib/workbenchError";
 import { notify } from "../DialogService";
 
 export default function SelectionLockMenu({
@@ -30,19 +30,22 @@ export default function SelectionLockMenu({
       notify(
         locked
           ? "Selection locked for assistants."
-          : "Removed direct locks from the selection.",
+          : inherited
+            ? "Selection unlocked for assistants, except files in a locked folder."
+            : "Selection unlocked for assistants.",
         "success",
       );
     } catch (error) {
-      onError(`Couldn't change the locks. ${workbenchErrorMessage(error)}`);
+      onError(couldnt("change the locks", error));
     }
   }
   return (
     <>
-      <p className="px-2 py-1 text-xs text-ink-muted">
-        {selected.size} selected
-        {inherited > 0 && " · " + inherited + " covered by a folder lock"}
-      </p>
+      {inherited > 0 && (
+        <p className="px-2 py-1 text-ui-meta text-ink-muted">
+          {inherited} locked by folder
+        </p>
+      )}
       <MenuItem
         disabled={!locks.paths || !toLock.length}
         onSelect={() => void apply(true)}
@@ -56,8 +59,8 @@ export default function SelectionLockMenu({
         Unlock selected for assistants
       </MenuItem>
       {!locks.paths && !locks.error && (
-        <p role="status" className="px-2 py-1 text-xs text-ink-muted">
-          Reading file locks…
+        <p className="px-2 py-1">
+          <Spinner inline label="Loading locks…" />
         </p>
       )}
     </>

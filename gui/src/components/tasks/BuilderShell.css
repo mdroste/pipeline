@@ -58,7 +58,7 @@
   padding-top: var(--ui-space-2);
   color: var(--ui-text);
   font-size: var(--ui-text-label);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
 }
 .automation-step-body {
   display: grid;
@@ -75,17 +75,10 @@
   /* Fields line up at the top, so help under one doesn't lift its input. */
   align-items: start;
 }
-.automation-advanced {
-  padding-block: var(--ui-space-3);
-  border-top: 1px solid var(--ui-border);
-}
-.automation-advanced > :not(summary) {
-  margin-top: var(--ui-space-3);
-}
 .automation-builder-footer {
   position: sticky;
   bottom: 0;
-  z-index: 5;
+  z-index: calc(var(--ui-z-raised) + 4);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -105,30 +98,11 @@
 .automation-builder-status p {
   margin: 0;
 }
-.automation-builder-footer > .ui-button {
-  flex-shrink: 0;
-}
-.automation-review-facts {
-  display: grid;
-  gap: var(--ui-space-2);
-  margin: 0 0 var(--ui-space-4);
-  font-size: var(--ui-text-label);
-}
-.automation-review-facts > div {
-  display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr);
-  gap: var(--ui-space-6);
-}
-.automation-review-facts dt {
-  color: var(--ui-muted);
-}
-.automation-review-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.automation-builder-footer > .automation-heading-actions {
+  margin-left: auto;
 }
 @container (max-width: 42rem) {
-  .automation-step,
-  .automation-review-facts > div {
+  .automation-step {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-1);
   }

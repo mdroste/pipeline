@@ -34,7 +34,7 @@ pub async fn workbench_set_agent_lock(
     let _hold = if locked {
         Some(hold_turns_or(
             TurnScope::Project(workspace_id.clone()),
-            "Finish or stop this project's current assistant response before adding a file lock.",
+            "Finish or stop this project's current assistant response before adding an assistant lock.",
         )?)
     } else {
         None

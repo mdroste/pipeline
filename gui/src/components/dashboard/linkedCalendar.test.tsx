@@ -48,9 +48,10 @@ it("clears the incomplete-list warning on a complete calendar refresh", async ()
     name: "Refresh Seminars",
   });
   fireEvent.click(refresh);
-  expect(await screen.findByText(/incomplete list/)).toBeVisible();
+  expect(await screen.findByText(/Incomplete list/)).toBeVisible();
   truncated = [];
   fireEvent.click(refresh);
-  await waitFor(() => expect(screen.queryByText(/incomplete list/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Incomplete list/)).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Manage" }));
   expect(screen.getByText(/0 events in the next 60 days/)).toBeVisible();
 });

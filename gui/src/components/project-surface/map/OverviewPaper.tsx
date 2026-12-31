@@ -1,6 +1,7 @@
-import { statusFacts, statusPills } from "../../../lib/project-map/derive";
+import { statusFacts, statusWarnings } from "../../../lib/project-map/derive";
 import type { ProjectMap } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
+import { dateTimeLabel } from "../../../lib/time";
 import Tooltip from "../../../ui/Tooltip";
 
 const openFile = (path: string, line?: number): OverviewAction => ({
@@ -11,7 +12,7 @@ const openFile = (path: string, line?: number): OverviewAction => ({
 
 /**
  * The line under the project's name: the paper's file, its last build, its
- * length, and a short count of what needs a look.
+ * length, and the counts no section below states.
  */
 export function OverviewStatus({
   map,
@@ -34,24 +35,27 @@ export function OverviewStatus({
             {map.paper.root.split("/").at(-1)}
           </button>
         </Tooltip>
-        {facts.map((fact) => (
-          <span key={fact}> · {fact}</span>
+        {facts.map((fact, index) => (
+          <span
+            key={fact}
+            title={index === 0 ? dateTimeLabel(map.built?.builtMs) : undefined}
+          >
+            {` · ${fact}`}
+          </span>
+        ))}
+        {statusWarnings(map).map((label) => (
+          <span key={label}>
+            {" · "}
+            <button
+              type="button"
+              className="map-warning"
+              onClick={() => onAction({ kind: "tab", label, tab: "checks" })}
+            >
+              {label}
+            </button>
+          </span>
         ))}
       </p>
-      {statusPills(map).map((pill) => (
-        <button
-          key={pill.id}
-          type="button"
-          className="map-pill"
-          data-tone={pill.tone}
-          onClick={() =>
-            onAction({ kind: "tab", label: pill.label, tab: pill.tab })
-          }
-        >
-          <i aria-hidden="true" className="ui-status-dot" />
-          {pill.label}
-        </button>
-      ))}
     </div>
   );
 }

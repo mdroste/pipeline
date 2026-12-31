@@ -55,7 +55,7 @@ describe("the one-row report header", () => {
     router.init({ page: "home" });
   });
 
-  it("opens the report's limitations from a header chip instead of a band", async () => {
+  it("opens the report’s limitations from a header chip instead of a band", async () => {
     const user = userEvent.setup();
     const report = {
       ...makeReport(),
@@ -75,19 +75,19 @@ describe("the one-row report header", () => {
     );
 
     expect(
-      screen.queryByRole("region", { name: "Report notices" }),
+      screen.queryByRole("region", { name: "Limitations" }),
     ).not.toBeInTheDocument();
     const chip = screen.getByRole("button", { name: /2 quotes need checking/ });
     expect(chip).toHaveAttribute("aria-expanded", "false");
     await user.click(chip);
-    const notices = screen.getByRole("dialog", { name: "Report limitations" });
+    const notices = screen.getByRole("dialog", { name: "Limitations" });
     expect(notices).toHaveTextContent(
       "Pipeline could not automatically check 1 citation.",
     );
     expect(chip).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("keeps an incomplete report's notices in view as a band", async () => {
+  it("keeps an incomplete report’s notices in view as a band", async () => {
     const report = makeReport();
     report.failed_steps = [
       {
@@ -103,8 +103,7 @@ describe("the one-row report header", () => {
       />,
     );
 
-    const band = screen.getByRole("region", { name: "Report notices" });
-    expect(band).toHaveTextContent("Report limitations");
+    const band = screen.getByRole("region", { name: "Limitations" });
     expect(band).toHaveTextContent("Technical did not complete.");
   });
 
@@ -123,7 +122,7 @@ describe("the one-row report header", () => {
     expect(onTitle).toHaveBeenLastCalledWith(null);
   });
 
-  it("keeps run details in the tab row and the title in one header row", async () => {
+  it("keeps the date in the tab row and the title in one header row", async () => {
     render(
       <ReportWorkspace
         markdown={"# Referee Report\n\nBody."}
@@ -136,15 +135,15 @@ describe("the one-row report header", () => {
       level: 1,
       name: "Monetary Policy and Networks",
     });
-    // A long title wraps to two lines, with its full text on hover.
-    expect(heading).toHaveAttribute("title", "Monetary Policy and Networks");
-    expect(heading).toHaveClass("line-clamp-2");
+    // A long title wraps, so its full text always shows.
+    expect(header).toContainElement(heading);
     expect(heading).not.toHaveClass("truncate");
     expect(header).toHaveTextContent("Finished");
     expect(header).not.toHaveTextContent("gpt-5.6-sol");
     const tabRow = screen.getByRole("tablist", { name: "Report workspace" });
-    expect(tabRow).toHaveTextContent("gpt-5.6-sol");
-    for (const name of ["Find in report", "Reading settings"]) {
+    expect(tabRow.parentElement).toHaveTextContent(/[A-Z][a-z]{2} \d+, \d{4}/);
+    expect(tabRow.parentElement).not.toHaveTextContent("gpt-5.6-sol");
+    for (const name of ["Find", "Reading settings"]) {
       const action = screen.getByRole("button", { name });
       expect(tabRow).not.toContainElement(action);
       expect(tabRow.parentElement).toContainElement(action);
@@ -167,8 +166,7 @@ describe("the one-row report header", () => {
     render(<ReportWorkspace runId="run" report={report} markdown="# Report" />);
     const trail = await screen.findByRole("button", { name: project });
     const heading = screen.getByRole("heading", { level: 1, name: title });
-    expect(heading).toHaveAttribute("title", title);
-    expect(heading).toHaveClass("line-clamp-2");
+    expect(heading).not.toHaveClass("truncate");
     await user.hover(trail);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(project);
     await user.click(screen.getByRole("button", { name: "Reviews" }));

@@ -87,10 +87,15 @@ function mount(
 
 it("shows the inherited access until the project chooses its own", async () => {
   const { harnessClient } = mount({ webSearch: true }, {});
-  const readOnly = screen.getByRole("radio", { name: /Read only/ });
+  const readOnly = screen.getByRole("radio", { name: /^No/ });
   await waitFor(() => expect(readOnly).toBeEnabled());
   expect(readOnly).toBeChecked();
-  fireEvent.click(screen.getByRole("radio", { name: /Allow edits/ }));
+  expect(
+    screen.getByText(
+      "Applies from the next message, unless a conversation sets its own access.",
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: /^Yes/ }));
   await waitFor(() =>
     expect(harnessClient.saveWorkspaceConfig).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -100,20 +105,18 @@ it("shows the inherited access until the project chooses its own", async () => {
       }),
     ),
   );
-  expect(
-    await screen.findByRole("radio", { name: /Allow edits/ }),
-  ).toBeChecked();
+  expect(await screen.findByRole("radio", { name: /^Yes/ })).toBeChecked();
   expect(screen.getByRole("note")).toHaveTextContent(
     "Back up this folder before allowing edits",
   );
 });
 
-it("shows the project's own choice over the global default", async () => {
+it("shows the project’s own choice over the global default", async () => {
   mount({ mode: "edit" }, { mode: "inspect" });
   expect(await screen.findByRole("note")).toHaveTextContent(
     "Back up this folder before allowing edits",
   );
-  expect(screen.getByRole("radio", { name: /Allow edits/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /^Yes/ })).toBeChecked();
 });
 
 const conventionsField = () =>
@@ -121,13 +124,15 @@ const conventionsField = () =>
 const saveConventions = () =>
   screen.getByRole("button", { name: "Save field and conventions" });
 
-it("saves the field and conventions with the project's other settings", async () => {
+it("saves the field and conventions with the project’s other settings", async () => {
   const { harnessClient } = mount(
     { mode: "edit", fieldConventions: "Economics." },
     {},
   );
   await waitFor(() => expect(conventionsField()).toHaveValue("Economics."));
-  expect(conventionsField()).toHaveAccessibleDescription(/every connection/);
+  expect(conventionsField()).toHaveAccessibleDescription(
+    "Applies from the next message.",
+  );
   expect(saveConventions()).toBeDisabled();
   fireEvent.change(conventionsField(), {
     target: {
@@ -149,7 +154,7 @@ it("saves the field and conventions with the project's other settings", async ()
     ),
   );
   await waitFor(() => expect(saveConventions()).toBeDisabled());
-  expect(screen.getByRole("radio", { name: /Allow edits/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /^Yes/ })).toBeChecked();
 });
 
 it("removes the field and conventions when cleared", async () => {
@@ -235,7 +240,6 @@ it("offers grant proposals first once About you has one as an example", async ()
   );
   await waitFor(() => expect(startWith()).toBeEnabled());
   expect(papers()).toBeChecked();
-  expect(startWith()).toHaveAccessibleDescription(/writing examples/);
   fireEvent.click(proposals());
   await waitFor(() =>
     expect(harnessClient.saveWorkspaceConfig).toHaveBeenCalledWith(

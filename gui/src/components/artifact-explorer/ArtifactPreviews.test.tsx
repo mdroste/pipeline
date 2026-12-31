@@ -19,7 +19,7 @@ describe("BinaryCard", () => {
     expect(
       screen.queryByRole("button", { name: "Open in system viewer" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/this preview cannot run it/)).toBeVisible();
+    expect(screen.getByText(/This preview cannot run it/)).toBeVisible();
   });
 
   it("still opens ordinary documents in the system viewer", () => {
@@ -27,10 +27,19 @@ describe("BinaryCard", () => {
     expect(
       screen.getByRole("button", { name: "Open in system viewer" }),
     ).toBeVisible();
+    expect(screen.getByText(/Can’t be shown here\./)).toBeVisible();
   });
 });
 
 describe("CsvView", () => {
+  it("names the columns after the first row", () => {
+    render(<CsvView text={"name,value\nalpha,1"} relPath="data/a.csv" />);
+    expect(
+      screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+    ).toEqual(["name", "value"]);
+    expect(screen.getByRole("cell", { name: "alpha" })).toBeVisible();
+  });
+
   it("shows the text beneath the notice for a table too wide to parse", () => {
     const wide = Array.from({ length: 70 }, (_, index) => `col${index}`).join(
       ",",

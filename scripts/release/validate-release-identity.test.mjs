@@ -49,6 +49,20 @@ function fixture(overrides = {}) {
       },
     }),
   );
+  const badge = overrides.badge ?? version;
+  fs.writeFileSync(
+    path.join(root, "README.md"),
+    `# Pipeline\n\n[![Version ${overrides.badgeLabel ?? version}](https://img.shields.io/badge/version-${badge}-blue)](CHANGELOG.md)\n`,
+  );
+  fs.mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".github", "ISSUE_TEMPLATE", "bug_report.yml"),
+    `body:\n  - type: input\n    attributes:\n      placeholder: "${overrides.placeholder ?? version}"\n`,
+  );
+  fs.writeFileSync(
+    path.join(root, "CHANGELOG.md"),
+    overrides.changelog ?? `# Changelog\n\n## ${version} — 2027-01-02\n\n- New.\n\n## 2.3.3 — 2026-12-01\n`,
+  );
   fs.writeFileSync(
     path.join(root, "scripts", "release", "poppler-lock.json"),
     JSON.stringify({ macos: { deploymentTarget: overrides.deploymentTarget ?? "15.0" } }),
@@ -169,4 +183,31 @@ test("requires the embedded Windows WebView2 bootstrapper", () => {
 test("requires Poppler and the three package notice files", () => {
   const root = fixture({ resources: ["resources/poppler/**/*"] });
   assert.throws(() => validateReleaseIdentity({ rootDir: root }), /resources\/notices/);
+});
+
+test("the version people read matches the one that is built", () => {
+  for (const [overrides, named] of [
+    [{ badgeLabel: "2.3.3" }, /README\.md version badge label is "2\.3\.3"/],
+    [{ badge: "2.3.3" }, /README\.md version badge image is "2\.3\.3"/],
+    [{ placeholder: "2.3.3" }, /bug_report\.yml version placeholder is "2\.3\.3"/],
+  ]) {
+    const root = fixture(overrides);
+    assert.throws(() => validateReleaseIdentity({ rootDir: root }), named);
+  }
+});
+
+test("the changelog names the version, and a release leaves nothing unreleased", () => {
+  const check = (changelog, tag) => validateReleaseIdentity({ rootDir: fixture({ changelog }), tag });
+  const released = "## 2.3.4 — 2027-01-02\n\n- New.\n\n## 2.3.3 — 2026-12-01\n";
+  const waiting = `## Unreleased\n\n- Next.\n\n${released}`;
+  assert.equal(check(released, "v2.3.4"), "2.3.4");
+  assert.equal(check(waiting), "2.3.4");
+  assert.throws(() => check(waiting, "v2.3.4"), /still has changes under "Unreleased"/);
+  for (const changelog of [
+    "## 2.3.3 — 2026-12-01\n",
+    "## Unreleased\n\n## 2.3.3 — 2026-12-01\n\n## 2.3.4 — 2027-01-02\n",
+    "## 2.3.4\n",
+    "# Changelog\n",
+  ])
+    assert.throws(() => check(changelog), /newest release heading/, changelog);
 });

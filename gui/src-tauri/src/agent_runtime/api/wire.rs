@@ -27,6 +27,7 @@ pub(crate) const QUICK_OPTIONS_REFUSED: &str =
     "The local model rejected the optional settings for a short reply.";
 pub(crate) const OUTPUT_LIMIT_REFUSED: &str = "The model server refused this request because of its reply length limit. Start a new conversation, use less context, or choose another model.";
 pub(crate) const LENGTH_LIMIT: &str = "This reply reached the model's length limit. Ask the assistant to continue, or ask for a shorter answer.";
+pub(crate) const NO_REPLY: &str = "Model returned no assistant response";
 
 #[cfg(test)]
 mod tests;

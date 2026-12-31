@@ -15,8 +15,10 @@ import {
   type FlowNode,
 } from "../../../lib/project-map/flow";
 import { exhibitList } from "../../../lib/project-map/catchup";
+import { STATE_LABEL } from "../../../lib/project-map/derive";
 import type { ProjectMap } from "../../../lib/project-map/types";
 import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
 import Notice from "../../../ui/Notice";
 import TextField from "../../../ui/TextField";
 import Tooltip from "../../../ui/Tooltip";
@@ -111,10 +113,7 @@ export default function ProjectFlow({
 
   if (!flow.nodes.length)
     return (
-      <p className="exhibits-note">
-        Pipeline found no script that reads or writes the paper’s files, so
-        there is no flow to draw.
-      </p>
+      <EmptyState title="Pipeline found no script that reads or writes the paper’s files, so there is no flow to draw." />
     );
 
   const list = (nodes: FlowNode[]) => (
@@ -255,30 +254,33 @@ export default function ProjectFlow({
             {exhibit && (
               <div className="w-full">
                 <p>
-                  {exhibit.state.state.replaceAll("_", " ")}
+                  {STATE_LABEL[exhibit.state.state]}
                   {exhibit.state.because && ` · ${exhibit.state.because}`}
                 </p>
-                {exhibit.files.flatMap((file) =>
-                  file.producers.map((producer) => (
-                    <button
-                      type="button"
-                      key={JSON.stringify([
-                        file.path,
-                        producer.script,
-                        producer.line,
-                      ])}
-                      className="block underline"
-                      onClick={() =>
-                        onOpenFile({
-                          path: producer.script,
-                          line: producer.line,
-                        })
-                      }
-                    >
-                      Produced by {producer.script} · line {producer.line}
-                    </button>
-                  )),
-                )}
+                <div className="flex flex-col items-start">
+                  {exhibit.files.flatMap((file) =>
+                    file.producers.map((producer) => (
+                      <Button
+                        size="sm"
+                        variant="link"
+                        align="start"
+                        key={JSON.stringify([
+                          file.path,
+                          producer.script,
+                          producer.line,
+                        ])}
+                        onClick={() =>
+                          onOpenFile({
+                            path: producer.script,
+                            line: producer.line,
+                          })
+                        }
+                      >
+                        Produced by {producer.script} · line {producer.line}
+                      </Button>
+                    )),
+                  )}
+                </div>
               </div>
             )}
             {(
@@ -301,10 +303,10 @@ export default function ProjectFlow({
             })}
           </>
         ) : (
-          <p>
-            Select a file, table or section to see what feeds it and what
-            depends on it.
-          </p>
+          <EmptyState
+            compact
+            title="Select a file, table or section to see what feeds it and what depends on it."
+          />
         )}
       </div>
     </div>

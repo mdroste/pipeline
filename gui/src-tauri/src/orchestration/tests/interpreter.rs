@@ -382,6 +382,30 @@ fn a_step_that_reads_an_input_nobody_gave_is_refused_before_it_runs() {
     check_inputs(&guarded, &Trigger::Now, &json!({})).unwrap();
 }
 
+/// The setup page asks for the names in the same cases, so it never leaves out
+/// one that this check then refuses to start without.
+#[test]
+fn the_setup_page_and_the_start_check_need_the_same_inputs() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        steps: Vec<Step>,
+        required: std::collections::BTreeSet<String>,
+    }
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("../fixtures/named-inputs.json")).unwrap();
+    for case in cases {
+        let chain = chain(case.steps);
+        validate(&chain).unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        assert_eq!(
+            required_inputs(&chain).unwrap(),
+            case.required,
+            "{}",
+            case.name
+        );
+    }
+}
+
 #[test]
 fn input_guards_and_iteration_names_apply_only_where_they_hold() {
     use crate::orchestration::commands::check_inputs;

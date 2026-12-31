@@ -146,7 +146,7 @@ describe("RunLogPanel", () => {
     renderSaved();
 
     expect(
-      await screen.findByRole("button", { name: /Whole run/ }),
+      await screen.findByRole("button", { name: /Whole review/ }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(invoke).toHaveBeenCalledWith("read_artifact", {
       runId: "r",
@@ -168,7 +168,7 @@ describe("RunLogPanel", () => {
     expect(stepLog().getByText("14:02:05")).toBeVisible();
   });
 
-  it("shows one step's lines with its model, time and saved response", async () => {
+  it("shows one step’s lines with its model, time and saved response", async () => {
     const user = userEvent.setup();
     savedRun();
     const onOpenSource = renderSaved();
@@ -293,7 +293,7 @@ describe("RunLogPanel", () => {
       />,
     );
     expect(
-      screen.getByText("This review didn't save an activity log."),
+      screen.getByText("This review didn’t save an activity log."),
     ).toBeVisible();
   });
 
@@ -303,7 +303,7 @@ describe("RunLogPanel", () => {
     renderSaved();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't read the activity log.");
+    expect(alert).toHaveTextContent("Couldn’t read the activity log.");
     expect(alert).toHaveTextContent("The file is locked.");
     savedRun();
     await user.click(screen.getByRole("button", { name: "Retry" }));

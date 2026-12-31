@@ -130,7 +130,7 @@ it("stops reading an ended job and reports its saved limit per stream", async ()
   expect(mocks.log).toHaveBeenCalledTimes(2);
   expect(screen.getByText(/Log limit reached/)).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Errors and warnings" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Errors and warnings" }));
   await flush();
   expect(screen.queryByText(/Log limit reached/)).not.toBeInTheDocument();
 });
@@ -262,7 +262,7 @@ it("says nothing about outputs when a run left none stale", async () => {
   ]);
   render(<Jobs workspaceId="workspace" onCompleted={vi.fn()} />);
   await flush();
-  screen.getByText(/Local jobs/);
+  screen.getByText("Jobs");
   expect(screen.queryByText(/without rewriting/)).not.toBeInTheDocument();
 });
 
@@ -271,7 +271,7 @@ it("says why a run that exited normally still failed", async () => {
     job("failed", {
       failureReasons: [
         "The Stata log main.log reports r(601): file survey.dta not found",
-        "The command finished without rewriting old.csv, so Pipeline can't confirm it matches the current inputs. Delete the old output and run this again.",
+        "The command finished without rewriting old.csv, so Pipeline can’t confirm it matches the current inputs. Delete the old output and run this again.",
       ],
       unchangedPreexistingOutputs: ["old.csv"],
     }),

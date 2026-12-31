@@ -1,6 +1,8 @@
 import { useEffect, useState, type MouseEvent } from "react";
+import Button from "../ui/Button";
 import { Icon } from "../ui/icons";
 import IconButton from "../ui/IconButton";
+import WorkStatus from "../ui/WorkStatus";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import { paddleAction } from "./review-run/paddleAction";
 import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
@@ -40,42 +42,6 @@ function useNow(active: boolean): number {
     return () => clearInterval(timer);
   }, [active]);
   return now;
-}
-
-function StatusGlyph({ run, unseen }: { run: QueuedRun; unseen: boolean }) {
-  switch (run.status) {
-    case "running":
-      if (run.paddlePaused)
-        return <Icon name="pause" className="h-3.5 w-3.5 text-ink-muted" />;
-      return (
-        <span
-          aria-hidden="true"
-          className="block h-3.5 w-3.5 animate-spin motion-reduce:animate-none rounded-full border-2 border-running-soft border-t-running"
-        />
-      );
-    case "queued":
-      return (
-        <span
-          aria-hidden="true"
-          className="block h-3.5 w-3.5 rounded-full border-[1.5px] border-dashed border-line-strong"
-        />
-      );
-    case "done":
-      return run.partial ? (
-        <Icon name="warning" className="h-4 w-4 text-warning" />
-      ) : unseen ? (
-        <span
-          aria-hidden="true"
-          className="block h-2.5 w-2.5 rounded-full bg-success ring-4 ring-success-soft"
-        />
-      ) : (
-        <Icon name="check" className="h-4 w-4 text-success" />
-      );
-    case "failed":
-      return <Icon name="warning" className="h-4 w-4 text-danger" />;
-    case "cancelled":
-      return <Icon name="stop" className="h-4 w-4 text-ink-muted" />;
-  }
 }
 
 /** The row's right-click menu: the row's own actions, plus copies. */
@@ -140,7 +106,7 @@ function RunRow({
       ? "Stop review"
       : run.status === "queued"
         ? "Remove from queue"
-        : "Dismiss from list";
+        : "Dismiss";
   return (
     <li className="group relative">
       <button
@@ -150,13 +116,18 @@ function RunRow({
         onContextMenu={onContextMenu}
         title={`${run.label}\n${status}${run.inputPath ? `\n${run.inputPath}` : ""}`}
         data-run-status={run.status}
-        className={`flex w-full items-start gap-2.5 rounded-lg py-1 pl-2.5 pr-7 text-left transition-colors ${
-          active ? "bg-[var(--nav-active)]" : "hover:bg-[var(--nav-hover)]"
+        className={`flex w-full items-start gap-2.5 rounded-ui-md py-1 pl-2.5 pr-7 text-left transition-colors ${
+          active ? "bg-active" : "hover:bg-hover"
         }`}
       >
-        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-          <StatusGlyph run={run} unseen={unseen} />
-        </span>
+        {/* The line below the title says the state in words. */}
+        <WorkStatus
+          size="row"
+          label=""
+          state={reviewRunState(run)}
+          unseen={unseen}
+          className="mt-0.5"
+        />
         <span className="min-w-0 flex-1">
           <span
             className={`block truncate text-ui-label leading-5 ${
@@ -185,17 +156,14 @@ function RunRow({
         </span>
       </button>
       <IconButton
-        size="sm"
+        size="xs"
         label={actionLabel}
         tooltip={actionTooltip}
         tooltipSide="right"
         onClick={live ? onCancel : onDismiss}
-        className="absolute right-0.5 top-0.5 !h-6 !w-6 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+        className="absolute right-0.5 top-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
       >
-        <Icon
-          name={run.status === "running" ? "stop" : "close"}
-          className="h-3.5 w-3.5"
-        />
+        <Icon name={run.status === "running" ? "stop" : "close"} />
       </IconButton>
     </li>
   );
@@ -243,12 +211,11 @@ export default function ReviewRunList({
         </p>
         {onConfigure && (
           <IconButton
-            size="sm"
+            size="xs"
             label="Change how many reviews run at once"
             onClick={onConfigure}
-            className="!h-6 !w-6"
           >
-            <Icon name="settings" className="h-3.5 w-3.5" />
+            <Icon name="settings" />
           </IconButton>
         )}
       </div>
@@ -284,14 +251,15 @@ export default function ReviewRunList({
         </ContextMenu>
       )}
       {finished.length > 0 && (
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="quiet"
           onClick={() => onDismiss()}
-          className="ml-2.5 rounded px-0 py-0.5 text-ui-label text-ink-muted hover:text-ink"
+          className="ml-1"
         >
           Clear finished
           {finished.length > 1 ? ` (${finished.length})` : ""}
-        </button>
+        </Button>
       )}
     </div>
   );

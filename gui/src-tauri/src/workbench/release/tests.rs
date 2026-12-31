@@ -118,7 +118,6 @@ fn recipe_completion_is_derived_from_the_run_snapshot_and_current_inputs() {
         &store,
         CompleteRecipeRequest {
             recipe_run_id: run.id,
-            artifacts: Vec::new(),
             checks,
             unresolved_issues: Vec::new(),
             missing_evidence: Vec::new(),
@@ -148,7 +147,6 @@ fn recipe_completion_rejects_unrecorded_expected_checks() {
         &store,
         CompleteRecipeRequest {
             recipe_run_id: run.id,
-            artifacts: Vec::new(),
             checks: Vec::new(),
             unresolved_issues: Vec::new(),
             missing_evidence: Vec::new(),

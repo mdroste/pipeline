@@ -55,7 +55,7 @@ it("applies and persists all four choices without changing scale or editor prefe
     });
   }
   expect(select).toHaveAccessibleDescription(
-    "Source Sans 3 for the interface; Source Serif 4 for reports.",
+    "Source Sans 3 for the interface and Source Serif 4 for reports.",
   );
   first.unmount();
   render(<Appearance />);

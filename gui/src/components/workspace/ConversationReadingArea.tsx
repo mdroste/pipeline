@@ -30,6 +30,7 @@ export default function ConversationReadingArea({
     640,
   );
   const pane = useRef<HTMLElement>(null);
+  const closeLabel = `Close ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
   const scale =
     Number.parseFloat(getComputedStyle(document.documentElement).fontSize) /
       16 || 1;
@@ -72,7 +73,13 @@ export default function ConversationReadingArea({
               : undefined,
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.defaultPrevented) {
+            // A dialog opened from the pane is outside it, and takes its own
+            // Escape.
+            if (
+              event.key === "Escape" &&
+              !event.defaultPrevented &&
+              event.currentTarget.contains(event.target as Node)
+            ) {
               event.preventDefault();
               event.stopPropagation();
               onClose?.();
@@ -94,7 +101,7 @@ export default function ConversationReadingArea({
           <PaneHeader
             title={title}
             actions={
-              <IconButton label="Return to conversation" onClick={onClose}>
+              <IconButton label={closeLabel} onClick={onClose}>
                 <Icon name="close" />
               </IconButton>
             }

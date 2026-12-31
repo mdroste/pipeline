@@ -59,7 +59,7 @@ export const REFUSALS: Record<EditRefusal, string> = {
   note: "Changes text that a footnote hangs from",
   formula: "Changes a formula",
   formatting: "Formatting, a comment, or an index entry sits in the passage",
-  overlap: "Another accepted edit changes the same text",
+  overlap: "Another chosen edit changes the same text",
   changed: "The LaTeX has changed since you wrote this",
   braces: "Your wording has a brace or $ that LaTeX would misread",
 };

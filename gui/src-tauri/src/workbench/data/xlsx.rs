@@ -1,13 +1,19 @@
 //! Bounded Office Open XML (`.xlsx`) reader for one worksheet. Cells keep their
 //! cached values: shared and inline strings, numbers, booleans and error codes.
-//! Dates stay serial numbers; each column records its cell number formats.
 //! Every archive part is read through a decompressed-size limit, and the
-//! worksheet is streamed so only statistics and a preview window are kept.
+//! worksheet is streamed so only statistics and a page of rows are kept.
+//!
+//! `read` is the strict reader of captured datasets: the first non-empty row
+//! names every column, dates stay serial numbers, and each column records its
+//! cell number formats. `live` shows a workbook in the file viewer as it is.
+mod dates;
+pub(super) mod live;
 mod sheet;
 
 use super::profile::{Profile, Window};
 use super::{SourceFormat, VariableDefinition};
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
+pub(super) use dates::is_date_format;
 use quick_xml::{
     events::{BytesStart, Event},
     Reader,
@@ -23,6 +29,9 @@ const MAX_SHARED_XML: u64 = 128 * 1024 * 1024;
 const MAX_SHARED_TEXT: usize = 64 * 1024 * 1024;
 const MAX_SHARED_COUNT: usize = 2_000_000;
 const MAX_CELL_TEXT: usize = 1024 * 1024;
+const MAX_SHEET_XML: u64 = 512 * 1024 * 1024;
+/// Sheets named in a sheet list.
+const MAX_LISTED_SHEETS: usize = 100;
 
 fn bad(message: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::invalid(format!("Excel workbook refused: {message}"))
@@ -30,22 +39,22 @@ fn bad(message: impl std::fmt::Display) -> WorkbenchError {
 type Archive<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
 
 /// Refuses to yield more than `left` decompressed bytes.
-struct Limited<R> {
+struct Limited<'a, R> {
     inner: R,
-    left: u64,
+    left: &'a mut u64,
 }
-impl<R: Read> Read for Limited<R> {
+impl<R: Read> Read for Limited<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.left == 0 {
+        if *self.left == 0 {
             let mut probe = [0u8; 1];
             return match self.inner.read(&mut probe)? {
                 0 => Ok(0),
                 _ => Err(std::io::Error::other("archive part exceeds its limit")),
             };
         }
-        let max = buf.len().min(self.left.min(usize::MAX as u64) as usize);
+        let max = buf.len().min((*self.left).min(usize::MAX as u64) as usize);
         let n = self.inner.read(&mut buf[..max])?;
-        self.left -= n as u64;
+        *self.left -= n as u64;
         Ok(n)
     }
 }
@@ -71,7 +80,7 @@ fn part(archive: &mut Archive, name: &str, limit: u64) -> WorkbenchResult<Option
     let mut data = Vec::new();
     Limited {
         inner: entry,
-        left: limit,
+        left: &mut { limit },
     }
     .read_to_end(&mut data)
     .map_err(|_| bad(format!("{name} is unreadable or exceeds its limit")))?;
@@ -214,55 +223,6 @@ fn builtin_format(id: u32) -> Option<&'static str> {
         _ => return None,
     })
 }
-/// Stands in for a built-in format with no universal code. Those IDs depend on
-/// the workbook's locale, so only their reserved date ranges say what they are.
-const UNNAMED_BUILTIN: &str = "built-in format ";
-fn builtin_date(id: u32) -> bool {
-    matches!(id, 27..=36 | 50..=58 | 71..=81)
-}
-/// Whether a number format renders dates or times (quoted text and colour or
-/// locale blocks are ignored).
-pub(super) fn is_date_format(code: &str) -> bool {
-    if code.eq_ignore_ascii_case("general") {
-        return false;
-    }
-    if let Some(id) = code.strip_prefix(UNNAMED_BUILTIN) {
-        return id.parse().is_ok_and(builtin_date);
-    }
-    let mut plain = String::new();
-    let (mut quoted, mut bracket, mut escaped) = (false, String::new(), false);
-    let mut in_bracket = false;
-    for c in code.chars() {
-        if escaped {
-            escaped = false;
-        } else if quoted {
-            quoted = c != '"';
-        } else if in_bracket {
-            if c == ']' {
-                in_bracket = false;
-                if matches!(
-                    bracket.to_ascii_lowercase().as_str(),
-                    "h" | "hh" | "m" | "mm" | "s" | "ss"
-                ) {
-                    plain.push('h');
-                }
-            } else {
-                bracket.push(c);
-            }
-        } else {
-            match c {
-                '"' => quoted = true,
-                '\\' => escaped = true,
-                '[' => {
-                    in_bracket = true;
-                    bracket.clear();
-                }
-                c => plain.push(c.to_ascii_lowercase()),
-            }
-        }
-    }
-    plain.contains(['d', 'm', 'y', 'h', 's'])
-}
 /// Cell number format code per `cellXfs` index.
 fn styles(xml: &[u8]) -> WorkbenchResult<Vec<String>> {
     let mut custom = HashMap::new();
@@ -291,7 +251,7 @@ fn styles(xml: &[u8]) -> WorkbenchResult<Vec<String>> {
                             .get(&id)
                             .cloned()
                             .or_else(|| builtin_format(id).map(str::to_string))
-                            .unwrap_or_else(|| format!("{UNNAMED_BUILTIN}{id}")),
+                            .unwrap_or_else(|| dates::unnamed(id)),
                     );
                     if formats.len() > 65_536 {
                         return Err(bad("it declares too many cell styles"));
@@ -309,9 +269,10 @@ fn styles(xml: &[u8]) -> WorkbenchResult<Vec<String>> {
 }
 /// Shared-string table; rich-text runs are joined and phonetic runs dropped.
 fn shared_strings(entry: impl Read) -> WorkbenchResult<Vec<String>> {
+    let mut left = MAX_SHARED_XML;
     let mut reader = Reader::from_reader(BufReader::new(Limited {
         inner: entry,
-        left: MAX_SHARED_XML,
+        left: &mut left,
     }));
     let (mut out, mut total) = (Vec::new(), 0usize);
     let (mut current, mut in_t, mut phonetic) = (String::new(), false, false);
@@ -355,6 +316,133 @@ fn shared_strings(entry: impl Read) -> WorkbenchResult<Vec<String>> {
         buf.clear();
     }
 }
+/// A workbook open as far as any of its sheets needs.
+struct Book<'a> {
+    archive: Archive<'a>,
+    /// The folder that the workbook's relationships start from.
+    dir: String,
+    relationships: Vec<(String, String, String)>,
+    /// Each sheet's name and relationship, in the workbook's order.
+    sheets: Vec<(String, String)>,
+    date1904: bool,
+    /// The number format of each cell style.
+    formats: Vec<String>,
+    shared: Vec<String>,
+}
+impl<'a> Book<'a> {
+    fn open(bytes: &'a [u8]) -> WorkbenchResult<Self> {
+        let mut archive = open(bytes)?;
+        let root = part(&mut archive, "_rels/.rels", MAX_PART)?
+            .map(|xml| relationships(&xml))
+            .transpose()?
+            .unwrap_or_default();
+        let workbook_path = root
+            .iter()
+            .find(|(_, kind, _)| kind.ends_with("/officeDocument"))
+            .map_or_else(|| "xl/workbook.xml".to_string(), |(_, _, t)| resolve("", t));
+        let workbook = part(&mut archive, &workbook_path, MAX_PART)?
+            .ok_or_else(|| bad("it has no workbook part"))?;
+        let mut sheets = Vec::new();
+        let mut date1904 = false;
+        elements(&workbook, |e, _| {
+            match e.local_name().as_ref() {
+                "sheet" => {
+                    if let (Some(name), Some(id)) = (attr(e, "name")?, attr(e, "id")?) {
+                        sheets.push((name, id));
+                    }
+                }
+                "workbookPr" => {
+                    date1904 = matches!(attr(e, "date1904")?.as_deref(), Some("1" | "true"));
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
+        let dir = workbook_path
+            .rsplit_once('/')
+            .map_or("", |(d, _)| d)
+            .to_string();
+        let relationships = part(&mut archive, &rels_path(&workbook_path), MAX_PART)?
+            .map(|xml| relationships(&xml))
+            .transpose()?
+            .unwrap_or_default();
+        let target = |suffix: &str| {
+            relationships
+                .iter()
+                .find(|(_, kind, _)| kind.ends_with(suffix))
+                .map(|(_, _, t)| resolve(&dir, t))
+        };
+        let formats = match target("/styles") {
+            Some(path) => part(&mut archive, &path, MAX_PART)?
+                .map(|xml| styles(&xml))
+                .transpose()?
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let shared = match target("/sharedStrings") {
+            Some(path) => match archive.by_name(&path) {
+                Ok(entry) => shared_strings(entry)?,
+                Err(zip::result::ZipError::FileNotFound) => Vec::new(),
+                Err(_) => return Err(bad("the shared-string table is unreadable")),
+            },
+            None => Vec::new(),
+        };
+        Ok(Self {
+            archive,
+            dir,
+            relationships,
+            sheets,
+            date1904,
+            formats,
+            shared,
+        })
+    }
+    fn sheet_named(&self, wanted: &str) -> WorkbenchResult<(String, String)> {
+        self.sheets
+            .iter()
+            .find(|(name, _)| name == wanted)
+            .cloned()
+            .ok_or_else(|| {
+                bad(format!(
+                    "it has no sheet named {wanted}; available sheets: {}",
+                    self.sheets
+                        .iter()
+                        .take(20)
+                        .map(|(n, _)| n.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })
+    }
+    /// Names for the sheet list.
+    fn listed(&self) -> Vec<String> {
+        self.sheets
+            .iter()
+            .take(MAX_LISTED_SHEETS)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+    /// The archive part that holds a sheet's cells. A chart sheet has none.
+    fn cells_part(&self, (name, rel): &(String, String)) -> WorkbenchResult<String> {
+        let (_, kind, target) = self
+            .relationships
+            .iter()
+            .find(|(id, _, _)| id == rel)
+            .ok_or_else(|| bad(format!("sheet {name} has no worksheet part")))?;
+        if !kind.ends_with("/worksheet") {
+            return Err(bad(format!("sheet {name} is not a worksheet")));
+        }
+        Ok(resolve(&self.dir, target))
+    }
+}
+fn cells<'a, 'b>(
+    archive: &'b mut Archive<'a>,
+    path: &str,
+) -> WorkbenchResult<impl Read + use<'a, 'b>> {
+    archive
+        .by_name(path)
+        .map_err(|_| bad(format!("worksheet part {path} is missing or unreadable")))
+}
 /// Profile one worksheet (the first when `sheet` is `None`) and optionally
 /// keep a preview window starting at data row `start`.
 pub(super) fn read(
@@ -362,108 +450,29 @@ pub(super) fn read(
     sheet: Option<&str>,
     start: Option<usize>,
 ) -> WorkbenchResult<(Profile, Option<Window>)> {
-    read_window(bytes, sheet, start.map(Window::new))
-}
-pub(super) fn read_window(
-    bytes: &[u8],
-    sheet: Option<&str>,
-    window: Option<Window>,
-) -> WorkbenchResult<(Profile, Option<Window>)> {
-    let mut archive = open(bytes)?;
-    let root = part(&mut archive, "_rels/.rels", MAX_PART)?
-        .map(|xml| relationships(&xml))
-        .transpose()?
-        .unwrap_or_default();
-    let workbook_path = root
-        .iter()
-        .find(|(_, kind, _)| kind.ends_with("/officeDocument"))
-        .map_or_else(|| "xl/workbook.xml".to_string(), |(_, _, t)| resolve("", t));
-    let workbook = part(&mut archive, &workbook_path, MAX_PART)?
-        .ok_or_else(|| bad("it has no workbook part"))?;
-    let mut sheets = Vec::new();
-    let mut date1904 = false;
-    elements(&workbook, |e, _| {
-        match e.local_name().as_ref() {
-            "sheet" => {
-                if let (Some(name), Some(id)) = (attr(e, "name")?, attr(e, "id")?) {
-                    sheets.push((name, id));
-                }
-            }
-            "workbookPr" => {
-                date1904 = matches!(attr(e, "date1904")?.as_deref(), Some("1" | "true"));
-            }
-            _ => {}
-        }
-        Ok(())
-    })?;
-    let dir = workbook_path
-        .rsplit_once('/')
-        .map_or("", |(d, _)| d)
-        .to_string();
-    let rels = part(&mut archive, &rels_path(&workbook_path), MAX_PART)?
-        .map(|xml| relationships(&xml))
-        .transpose()?
-        .unwrap_or_default();
-    let target = |suffix: &str| {
-        rels.iter()
-            .find(|(_, kind, _)| kind.ends_with(suffix))
-            .map(|(_, _, t)| resolve(&dir, t))
-    };
-    let (sheet_name, rel) = match sheet.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(wanted) => sheets
-            .iter()
-            .find(|(name, _)| name == wanted)
-            .cloned()
-            .ok_or_else(|| {
-                bad(format!(
-                    "it has no sheet named {wanted}; available sheets: {}",
-                    sheets
-                        .iter()
-                        .take(20)
-                        .map(|(n, _)| n.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ))
-            })?,
-        None => sheets
+    let mut book = Book::open(bytes)?;
+    let chosen = match sheet.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(wanted) => book.sheet_named(wanted)?,
+        None => book
+            .sheets
             .first()
             .cloned()
             .ok_or_else(|| bad("it has no worksheets"))?,
     };
-    let (_, kind, sheet_target) = rels
-        .iter()
-        .find(|(id, _, _)| *id == rel)
-        .ok_or_else(|| bad(format!("sheet {sheet_name} has no worksheet part")))?;
-    if !kind.ends_with("/worksheet") {
-        return Err(bad(format!("sheet {sheet_name} is not a worksheet")));
-    }
-    let sheet_path = resolve(&dir, sheet_target);
-    let formats = match target("/styles") {
-        Some(path) => part(&mut archive, &path, MAX_PART)?
-            .map(|xml| styles(&xml))
-            .transpose()?
-            .unwrap_or_default(),
-        None => Vec::new(),
-    };
-    let shared = match target("/sharedStrings") {
-        Some(path) => match archive.by_name(&path) {
-            Ok(entry) => shared_strings(entry)?,
-            Err(zip::result::ZipError::FileNotFound) => Vec::new(),
-            Err(_) => return Err(bad("the shared-string table is unreadable")),
-        },
-        None => Vec::new(),
-    };
-    let mut state = Sheet::new(&formats, window);
-    let entry = archive.by_name(&sheet_path).map_err(|_| {
-        bad(format!(
-            "worksheet part {sheet_path} is missing or unreadable"
-        ))
-    })?;
-    worksheet(entry, &mut state, &shared)?;
+    let path = book.cells_part(&chosen)?;
+    let sheets = book.listed();
+    let mut state = Sheet::new(&book.formats, start.map(Window::new));
+    worksheet(
+        cells(&mut book.archive, &path)?,
+        &mut { MAX_SHEET_XML },
+        &book.shared,
+        &mut state,
+    )?;
+    let (sheet_name, _) = chosen;
     if state.header_row.is_none() {
         return Err(bad(format!("sheet {sheet_name} has no header row")));
     }
-    let date_system = if date1904 { "1904" } else { "1900" };
+    let date_system = if book.date1904 { "1904" } else { "1900" };
     let mut dates = Vec::new();
     let mut mixed = Vec::new();
     let columns = state
@@ -534,7 +543,7 @@ pub(super) fn read_window(
         source_format: Some(SourceFormat {
             kind: "xlsx".into(),
             sheet: Some(sheet_name),
-            sheets: sheets.into_iter().take(100).map(|(n, _)| n).collect(),
+            sheets,
             date_system: Some(date_system.into()),
             ..SourceFormat::default()
         }),

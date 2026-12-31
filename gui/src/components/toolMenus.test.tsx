@@ -10,7 +10,6 @@ import ChangesPane from "./version-control/ChangesPane";
 import HistoryPane from "./version-control/HistoryPane";
 import ScheduleCard from "./tasks/ScheduleCard";
 import ResearchActivity from "./ResearchActivity";
-import Followups from "./research-programs/Followups";
 import WaveDiagram from "./WaveDiagram";
 import { StepMenuItems } from "./pipeline-editor/StepControls";
 import WorkflowGalleryPage from "./WorkflowGalleryPage";
@@ -180,7 +179,7 @@ describe("version control", () => {
 
     // The ⋯ menu shows the same items in the same order.
     fireEvent.click(
-      screen.getByRole("button", { name: "More actions for data/raw.csv" }),
+      screen.getByRole("button", { name: "Actions for data/raw.csv" }),
     );
     expect(menuItems()).toEqual([
       "Open in Files",
@@ -191,7 +190,7 @@ describe("version control", () => {
     ]);
   });
 
-  it("offers a conflicted file the detail pane's choices", async () => {
+  it("offers a conflicted file the detail pane’s choices", async () => {
     const { onAct } = pane([changed("paper.tex", "conflicted")], "merge");
     fireEvent.contextMenu(row("paper.tex"));
     expect(menuItems()).toEqual([
@@ -211,7 +210,7 @@ describe("version control", () => {
     );
   });
 
-  it("copies a commit's SHA and full message, and opens it on the remote", async () => {
+  it("copies a commit’s SHA and full message, and opens it on the remote", async () => {
     const sha = "c".repeat(40);
     const message = "Fix the sample\n\nDrops duplicate rows.";
     mocks.invoke.mockImplementation(async (command: string) => {
@@ -297,7 +296,7 @@ describe("automations and activity", () => {
     nextDueAt: 1000,
   };
 
-  it("shows a schedule's ⋯ items on right-click", async () => {
+  it("shows a schedule’s ⋯ items on right-click", async () => {
     mocks.updateSchedule.mockResolvedValue(schedule);
     const onUpdated = vi.fn();
     render(
@@ -309,7 +308,6 @@ describe("automations and activity", () => {
     );
     const expected = [
       "Run now",
-      "Past runs",
       "Use current conversation settings",
       "Delete schedule…",
     ];
@@ -363,64 +361,12 @@ describe("automations and activity", () => {
     );
     const title = await screen.findByText("Working conversation");
     fireEvent.contextMenu(title);
-    expect(menuItems()).toEqual(["Open", "Stop response"]);
+    expect(menuItems()).toEqual(["Open", "Stop answer"]);
     choose("Open");
     expect(onSession).toHaveBeenCalledWith("session");
     fireEvent.contextMenu(title);
-    choose("Stop response");
+    choose("Stop answer");
     expect(mocks.interruptTurn).toHaveBeenCalledWith("thread", "turn");
-  });
-
-  it("gives a queued follow-up its buttons on right-click", async () => {
-    const followup = {
-      id: "next",
-      position: 0,
-      revision: 3,
-      request: {
-        text: "Check the robustness table",
-        model: null,
-        effort: null,
-        binding: { runtimeRoot: "/project" },
-        context: { items: [] },
-        turnBudget: 1,
-      },
-      state: "queued",
-      fingerprint: "f",
-      result: null,
-    };
-    mocks.invoke.mockImplementation(
-      async (_command: string, args?: { action?: { action: string } }) =>
-        args?.action?.action === "list" ? [followup] : {},
-    );
-    render(
-      <Followups
-        sessionId="session"
-        active={false}
-        model=""
-        effort=""
-        onError={vi.fn()}
-        onRefresh={vi.fn(async () => undefined)}
-        onBranch={vi.fn(async () => undefined)}
-      />,
-    );
-    const text = await screen.findByText("Check the robustness table");
-    fireEvent.contextMenu(text);
-    expect(menuItems()).toEqual([
-      "Review current context",
-      "Run next",
-      "Copy to next draft",
-      "Copy message",
-      "Move up",
-      "Move down",
-      "Remove from queue",
-    ]);
-    choose("Move up");
-    await waitFor(() =>
-      expect(mocks.invoke).toHaveBeenCalledWith("workbench_followups", {
-        sessionId: "session",
-        action: { action: "control", id: "next", revision: 3, control: "up" },
-      }),
-    );
   });
 });
 
@@ -477,18 +423,18 @@ describe("workflows", () => {
       "Enabled",
       "Move up",
       "Move down",
-      "Remove step",
+      "Remove step…",
     ]);
     expect(item("Move up")).toBeDisabled();
     choose("Move down");
     expect(actions.moveSequentialStep).toHaveBeenCalledWith("consolidate", 1);
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "Technical" }));
-    expect(menuItems()).toEqual(["Open step", "Enabled", "Remove step"]);
+    expect(menuItems()).toEqual(["Open step", "Enabled", "Remove step…"]);
     choose("Enabled");
     expect(actions.updateStepEnabled).toHaveBeenCalledWith("technical", false);
     fireEvent.contextMenu(screen.getByRole("button", { name: "Technical" }));
-    choose("Remove step");
+    choose("Remove step…");
     expect(actions.removeStep).toHaveBeenCalledWith("technical");
 
     // Preparation has no step actions, so it gets no menu.
@@ -496,14 +442,14 @@ describe("workflows", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("adds a gallery workflow from its card's right-click menu", async () => {
+  it("adds a gallery workflow from its card’s right-click menu", async () => {
     mocks.invoke.mockImplementation(async (command: string) =>
       command === "list_profiles" ? [] : new Promise(() => undefined),
     );
     render(<WorkflowGalleryPage onInstalled={vi.fn()} />);
     const card = (
       await screen.findByRole("heading", { name: "Revision Response Check" })
-    ).closest("article")!;
+    ).closest('[id^="gallery-"]')!;
     fireEvent.contextMenu(card);
     expect(menuItems()).toEqual(["Add workflow"]);
     choose("Add workflow");
@@ -660,7 +606,7 @@ describe("resize handles and split view", () => {
     ).toBeVisible();
   });
 
-  it("arranges a split view from its toolbar's right-click menu", () => {
+  it("arranges a split view from its toolbar’s right-click menu", () => {
     render(
       <SplitView
         first={<p>Draft</p>}

@@ -1,7 +1,7 @@
 //! Run, readiness-check, and batch command actions.
 
 use super::args::{BatchArgs, CheckArgs, RunArgs};
-use super::interrupt::{is_interruption, report_run_error, run_with_interrupt};
+use super::interrupt::{interrupted, is_interruption, report_run_error, run_with_interrupt};
 use super::io::{
     absolutize, absolutize_inputs, emit_stdout, failed_step_count, finish_single_run,
     report_markdown, validate_output_path, write_report_file,
@@ -263,6 +263,11 @@ pub(super) async fn cmd_batch(args: BatchArgs) -> i32 {
     }
     let mut failures = 0;
     for (index, path) in files.iter().enumerate() {
+        // The review that was running then finished and is saved. No other starts.
+        if interrupted() {
+            eprintln!("\nInterrupted; {} not reviewed", files.len() - index);
+            return 130;
+        }
         eprintln!("\n[{}/{}] {path}", index + 1, files.len());
         let bus: EventBus = Arc::new(CliEvents);
         let options = commands::HeadlessRunOptions {

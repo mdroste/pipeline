@@ -153,6 +153,7 @@ it("keeps the window intact after a close failure and permits a retry", async ()
   await closeWindow();
   expect(mocks.notify).toHaveBeenCalledWith(
     expect.stringContaining("connection unavailable"),
+    "error",
   );
   expect(mocks.destroy).not.toHaveBeenCalled();
   failing = false;
@@ -278,7 +279,7 @@ it("keeps drafts before quitting without a question", async () => {
   expect(mocks.invoke).toHaveBeenCalledWith(...quitting);
 });
 
-it("asks once when drafts can't be kept, and quits when they are given up", async () => {
+it("asks once when drafts can’t be kept, and quits when they are given up", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   renderHook(() => useDraftFlush(() => false));
   await setup();
@@ -294,7 +295,7 @@ it("asks once when drafts can't be kept, and quits when they are given up", asyn
   expect(mocks.invoke).toHaveBeenCalledWith(...quitting);
 });
 
-it("asks about text typed during the checks that can't be kept", async () => {
+it("asks about text typed during the checks that can’t be kept", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const flush = vi.fn(() => false).mockReturnValueOnce(true);
   renderHook(() => useDraftFlush(flush));

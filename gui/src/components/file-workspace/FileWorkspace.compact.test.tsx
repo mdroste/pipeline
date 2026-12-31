@@ -68,7 +68,7 @@ it("shares a single tree between the empty pane and quick open, preserving the w
   fireEvent.keyDown(window, { key: "p", ctrlKey: true });
   await waitFor(() => expect(search()).toHaveFocus());
   fireEvent.change(search(), { target: { value: "absent" } });
-  expect(screen.getByText("No file names match.")).toBeVisible();
+  expect(screen.getByText("No matches.")).toBeVisible();
   open("a.py");
   const editor = await screen.findByLabelText("Source editor: a.py");
   expect(screen.getByRole("tab", { name: "a.py" })).toHaveFocus();

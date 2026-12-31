@@ -1,0 +1,204 @@
+/* The pieces a page is laid out with: section headings, cards and wells,
+   labelled fields, facts, tables, progress bars and changed text. Utilities
+   and feature rules win over every rule here. ui/README.md says which piece to
+   use. */
+@layer components {
+  /* ui/SectionHeading, the title look. The label look is .ui-section-label in
+     foundations.css. */
+  .ui-section-title {
+    margin: 0;
+    color: var(--ui-text);
+    font-size: var(--ui-text-body);
+    font-weight: var(--ui-weight-semibold);
+    line-height: var(--ui-leading-snug);
+    overflow-wrap: anywhere;
+  }
+  .ui-section-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-1) var(--ui-space-2);
+    min-width: 0;
+  }
+
+  /* ui/Card and ui/Well. A card is the only bordered group on a page. Inside
+     one, a well (a sunken fill) or a hairline sets things apart, so a box never
+     sits in a box. */
+  .ui-page-card {
+    min-width: 0;
+    padding: var(--ui-space-4);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+  }
+  .ui-page-card
+    > :where(.ui-section-title:first-child, .ui-section-heading:first-child) {
+    margin-bottom: var(--ui-space-3);
+  }
+  .ui-well {
+    min-width: 0;
+    padding: var(--ui-space-3);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-sunken);
+  }
+
+  /* ui/Field: whatever control follows the label sits 4px under it. */
+  .ui-field {
+    min-width: 0;
+  }
+  .ui-field > :where(.ui-field-label + *) {
+    margin-top: var(--ui-space-1);
+  }
+
+  /* ui/Facts: labels beside values. Rows keep one label column over hairlines;
+     inline runs them on one wrapping line, for a header. */
+  .ui-facts {
+    margin: 0;
+    font-size: var(--ui-text-label);
+    line-height: var(--ui-leading-snug);
+  }
+  .ui-facts--rows > :where(.ui-fact) {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: var(--ui-space-3);
+    padding-block: var(--ui-space-2);
+    border-top: 1px solid var(--ui-border);
+  }
+  .ui-facts--inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-1) var(--ui-space-6);
+  }
+  .ui-facts--inline > :where(.ui-fact) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ui-space-1-5);
+    min-width: 0;
+  }
+  .ui-fact > :where(dt) {
+    color: var(--ui-muted);
+  }
+  .ui-fact > :where(dd) {
+    min-width: 0;
+    margin: 0;
+    color: var(--ui-text);
+    overflow-wrap: anywhere;
+  }
+
+  /* The one table: quiet headings, a hairline under each row, numbers on the
+     right (.num, on the heading and the cells). Add .ui-table--rows when a row
+     opens or selects something, for the hover fill and the current row. Each
+     rule weighs one class, so a table's own rule for a column wins. Tables in
+     reports and conversations keep the document's own style. */
+  .ui-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--ui-text-label);
+  }
+  .ui-table > :where(thead, tbody, tfoot) > :where(tr) > :where(th, td) {
+    border-bottom: 1px solid var(--ui-border);
+    text-align: start;
+    vertical-align: top;
+  }
+  .ui-table > :where(thead) > :where(tr) > :where(th, td) {
+    padding: 0 var(--ui-space-3) var(--ui-space-2);
+    color: var(--ui-muted);
+    font-size: var(--ui-text-meta);
+    font-weight: var(--ui-weight-medium);
+    line-height: 1rem;
+    white-space: nowrap;
+  }
+  .ui-table > :where(tbody, tfoot) > :where(tr) > :where(th, td) {
+    padding: var(--ui-row-padding) var(--ui-space-3);
+  }
+  .ui-table > :where(tbody) > :where(tr) > :where(th) {
+    font-weight: var(--ui-weight-regular);
+  }
+  .ui-table .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ui-table--rows > :where(tbody) > :where(tr):hover {
+    background: var(--ui-sunken);
+  }
+  .ui-table--rows
+    > :where(tbody)
+    > :where(tr):is(
+      [aria-current="true"],
+      [aria-selected="true"],
+      [data-selected]
+    ) {
+    background: var(--ui-selection-soft);
+  }
+  /* On the first cell: WebKit draws no shadow on a row. */
+  .ui-table--rows
+    > :where(tbody)
+    > :where(tr):is(
+      [aria-current="true"],
+      [aria-selected="true"],
+      [data-selected]
+    )
+    > :first-child {
+    box-shadow: var(--ui-selection-bar);
+  }
+
+  /* ui/Progress. .ui-bar and .ui-bar-fill alone draw a decorative bar, such as
+     the parts of a total or a step on a timeline; hide it from screen readers
+     and give the same facts in words. */
+  .ui-bar {
+    display: flex;
+    height: 0.375rem;
+    overflow: hidden;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-border-strong);
+  }
+  .ui-bar-fill {
+    flex-shrink: 0;
+    height: 100%;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-text);
+    transition: width 0.3s;
+  }
+  .ui-bar-fill--running {
+    background: var(--ui-running);
+  }
+  .ui-bar-fill--attention {
+    background: var(--ui-warning);
+  }
+
+  /* Changed text. Put .ui-diff around prose with <del> and <ins>: removed words
+     are muted and struck in the danger color, added words sit on neutral gray,
+     so each reads without color. A whole added or removed line takes only the
+     fill (--ui-diff-add, --ui-diff-del). */
+  .ui-diff del {
+    color: var(--ui-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--ui-danger);
+  }
+  .ui-diff ins {
+    padding: 0.05em 0.2em;
+    border-radius: var(--ui-radius-xs);
+    background: var(--ui-diff-add);
+    text-decoration: none;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  /* ui/ExternalLink: the icon keeps to the last word of the link. */
+  .ui-external > a {
+    cursor: pointer;
+  }
+  .ui-external-icon {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-left: 0.2em;
+    vertical-align: -0.15em;
+  }
+  .ui-button > .ui-external-icon {
+    margin-left: 0;
+  }
+}

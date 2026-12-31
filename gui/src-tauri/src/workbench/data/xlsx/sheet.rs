@@ -1,5 +1,6 @@
-//! Streaming worksheet reader: cells become per-column statistics and an
-//! optional preview window; rows are never collected for the whole sheet.
+//! Streaming worksheet reader: each row goes to a `Rows` as it is read, and is
+//! never collected for the whole sheet. `Sheet` is the strict one, for captured
+//! datasets: per-column statistics and an optional preview window.
 use super::{attr, bad, push_text, Limited};
 use crate::workbench::data::{
     csv::missing as missing_token,
@@ -8,11 +9,13 @@ use crate::workbench::data::{
 };
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use quick_xml::{events::Event, Reader};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::io::{BufReader, Read};
 
-const MAX_SHEET_XML: u64 = 512 * 1024 * 1024;
+/// The rows and columns of an Excel worksheet.
 const MAX_ROWS: usize = 1_048_576;
+const SHEET_COLUMNS: usize = 16_384;
 const MAX_FORMATS_PER_COLUMN: usize = 4;
 
 pub(super) fn column_letters(mut col: usize) -> String {
@@ -39,33 +42,52 @@ fn reference_column(r: &str) -> WorkbenchResult<usize> {
     let col = letters.iter().fold(0usize, |n, b| {
         n * 26 + usize::from(b.to_ascii_uppercase() - b'A') + 1
     }) - 1;
-    if col >= 16_384 {
+    if col >= SHEET_COLUMNS {
         return Err(bad(format!("cell reference {r} is invalid")));
     }
     Ok(col)
 }
 
+/// A cell's saved value. Shared text is borrowed: a small file can point every
+/// cell of a row at one long string.
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value<'a> {
     Empty,
+    /// The number as the file writes it, and the cell's style.
     Number(String, usize),
-    Text(String),
+    Text(Cow<'a, str>),
     Bool(bool),
     Error(String),
 }
-impl Value {
-    fn blank(&self) -> bool {
+impl Value<'_> {
+    pub(super) fn blank(&self) -> bool {
         match self {
             Self::Empty => true,
             Self::Text(s) => s.trim().is_empty(),
             _ => false,
         }
     }
-    fn header(&self) -> Option<String> {
+    fn header(&self) -> Option<&str> {
         match self {
-            Self::Number(s, _) | Self::Text(s) if !s.trim().is_empty() => Some(s.trim().into()),
-            Self::Bool(b) => Some(if *b { "TRUE" } else { "FALSE" }.into()),
+            Self::Number(s, _) => Some(s.trim()),
+            Self::Text(s) if !s.trim().is_empty() => Some(s.trim()),
+            Self::Bool(b) => Some(if *b { "TRUE" } else { "FALSE" }),
             _ => None,
+        }
+    }
+    /// What the cell shows, or the code that says why it is missing: `empty`,
+    /// a missing token such as `NA`, or an Excel error.
+    pub(super) fn content(&self) -> Result<&str, &str> {
+        match self {
+            Self::Empty => Err("empty"),
+            Self::Text(s) if missing_token(s) => Err(match s.trim() {
+                "" => "empty",
+                token => token,
+            }),
+            Self::Text(s) => Ok(s),
+            Self::Number(s, _) => Ok(s),
+            Self::Bool(b) => Ok(if *b { "TRUE" } else { "FALSE" }),
+            Self::Error(e) => Err(e),
         }
     }
 }
@@ -78,7 +100,7 @@ struct CellState {
     has_value: bool,
     formula: bool,
 }
-fn classify(cell: CellState, shared: &[String], at: &str) -> WorkbenchResult<Value> {
+fn classify<'a>(cell: CellState, shared: &'a [String], at: &str) -> WorkbenchResult<Value<'a>> {
     let text = cell.text;
     Ok(match cell.kind.as_deref() {
         Some("s") if !cell.has_value => Value::Empty,
@@ -87,10 +109,10 @@ fn classify(cell: CellState, shared: &[String], at: &str) -> WorkbenchResult<Val
                 .parse::<usize>()
                 .ok()
                 .and_then(|i| shared.get(i))
-                .cloned()
-                .ok_or_else(|| bad(format!("cell {at} refers to a missing shared string")))?,
+                .ok_or_else(|| bad(format!("cell {at} refers to a missing shared string")))?
+                .into(),
         ),
-        Some("inlineStr" | "str" | "d") => Value::Text(text),
+        Some("inlineStr" | "str" | "d") => Value::Text(text.into()),
         Some("b") => match text.trim() {
             "1" | "true" => Value::Bool(true),
             "0" | "false" => Value::Bool(false),
@@ -112,7 +134,14 @@ fn classify(cell: CellState, shared: &[String], at: &str) -> WorkbenchResult<Val
     })
 }
 
-/// Worksheet accumulator: the first non-empty row is the header and its
+/// What a worksheet's rows are read into. Rows arrive in order, with the cells
+/// the file has for them; a row the file leaves out is not reported.
+pub(super) trait Rows {
+    fn row(&mut self, number: usize, cells: Vec<(usize, Value)>) -> WorkbenchResult<()>;
+    fn formula(&mut self) {}
+}
+
+/// Strict accumulator: the first non-empty row is the header and its
 /// first to last named cells are the table's columns. Empty rows inside the
 /// table count as all-missing; trailing empty rows are dropped.
 pub(super) struct Sheet<'a> {
@@ -124,7 +153,6 @@ pub(super) struct Sheet<'a> {
     pub stats: Vec<ColumnStats>,
     pub number_formats: Vec<BTreeMap<String, usize>>,
     pub rows: usize,
-    last_row: usize,
     pub formulas: usize,
     pub window: Option<Window>,
 }
@@ -138,7 +166,6 @@ impl<'a> Sheet<'a> {
             stats: Vec::new(),
             number_formats: Vec::new(),
             rows: 0,
-            last_row: 0,
             formulas: 0,
             window,
         }
@@ -166,13 +193,13 @@ impl<'a> Sheet<'a> {
                         column_letters(col)
                     ))
                 })?;
-            crate::workbench::desk::check_text(&name, 500)?;
-            if !seen.insert(name.clone()) {
+            crate::workbench::desk::check_text(name, 500)?;
+            if !seen.insert(name) {
                 return Err(bad(format!(
                     "column name {name} appears twice in the header"
                 )));
             }
-            names.push(name);
+            names.push(name.to_string());
         }
         self.header_row = Some(number);
         self.first = first;
@@ -184,13 +211,12 @@ impl<'a> Sheet<'a> {
         self.names = names;
         Ok(())
     }
+}
+impl Rows for Sheet<'_> {
+    fn formula(&mut self) {
+        self.formulas += 1;
+    }
     fn row(&mut self, number: usize, cells: Vec<(usize, Value)>) -> WorkbenchResult<()> {
-        if number <= self.last_row || number > MAX_ROWS {
-            return Err(bad(format!(
-                "row {number} is out of order or beyond Excel's limit"
-            )));
-        }
-        self.last_row = number;
         if cells.iter().all(|(_, v)| v.blank()) {
             return Ok(());
         }
@@ -229,47 +255,30 @@ impl<'a> Sheet<'a> {
             }
             present[col] = true;
             let stats = &mut self.stats[col];
-            let (text, code) = match value {
-                Value::Empty => (None, Some("empty".to_string())),
-                Value::Text(s) if missing_token(&s) => {
-                    let token = s.trim();
-                    (
-                        None,
-                        Some(if token.is_empty() { "empty" } else { token }.to_string()),
-                    )
-                }
-                Value::Text(s) => {
-                    stats.texts += 1;
-                    (Some(s), None)
-                }
-                Value::Number(s, style) => {
+            let content = value.content();
+            match (&value, content) {
+                (_, Err(code)) => stats.missing(code, 1),
+                (Value::Text(_), Ok(_)) => stats.texts += 1,
+                (Value::Number(_, style), Ok(_)) => {
                     stats.numbers += 1;
-                    let format = self.formats.get(style).map_or("General", String::as_str);
+                    let format = self.formats.get(*style).map_or("General", String::as_str);
                     let seen = &mut self.number_formats[col];
                     if format != "General"
                         && (seen.len() < MAX_FORMATS_PER_COLUMN || seen.contains_key(format))
                     {
                         *seen.entry(format.to_string()).or_default() += 1;
                     }
-                    (Some(s), None)
                 }
-                Value::Bool(b) => {
-                    stats.booleans += 1;
-                    (Some(if b { "TRUE" } else { "FALSE" }.to_string()), None)
-                }
-                Value::Error(e) => (None, Some(e)),
-            };
-            if let Some(code) = &code {
-                stats.missing(code, 1);
+                (_, Ok(_)) => stats.booleans += 1,
             }
             if keep && col < PREVIEW_COLUMNS {
-                shown[col] = text.as_deref().map(cell_text);
-                if let (Some(code), Some(w)) = (code, self.window.as_mut()) {
+                shown[col] = content.ok().map(cell_text);
+                if let (Err(code), Some(w)) = (content, self.window.as_mut()) {
                     if code != "empty" {
                         w.missing_codes.push(MissingCell {
                             row: line,
                             column: col,
-                            code,
+                            code: code.to_string(),
                         });
                     }
                 }
@@ -289,18 +298,27 @@ impl<'a> Sheet<'a> {
         Ok(())
     }
 }
+/// A row that repeats or goes back would make the gap before it negative.
+fn in_order(number: usize, last: &mut usize) -> WorkbenchResult<usize> {
+    if number <= *last || number > MAX_ROWS {
+        return Err(bad(format!(
+            "row {number} is out of order or beyond Excel's limit"
+        )));
+    }
+    *last = number;
+    Ok(number)
+}
+/// Read a sheet's rows, taking its decompressed bytes from `left`.
 pub(super) fn worksheet(
     entry: impl Read,
-    sheet: &mut Sheet,
+    left: &mut u64,
     shared: &[String],
+    rows: &mut impl Rows,
 ) -> WorkbenchResult<()> {
-    let mut reader = Reader::from_reader(BufReader::new(Limited {
-        inner: entry,
-        left: MAX_SHEET_XML,
-    }));
+    let mut reader = Reader::from_reader(BufReader::new(Limited { inner: entry, left }));
     let mut buf = Vec::new();
     let mut cells: Vec<(usize, Value)> = Vec::new();
-    let (mut row, mut next_col) = (0usize, 0usize);
+    let (mut row, mut last_row, mut next_col) = (0usize, 0usize, 0usize);
     let mut cell: Option<CellState> = None;
     let (mut in_value, mut in_inline, mut in_t, mut phonetic) = (false, false, false, false);
     loop {
@@ -316,18 +334,19 @@ pub(super) fn worksheet(
                             Some(r) => r
                                 .parse()
                                 .map_err(|_| bad(format!("row number {r} is invalid")))?,
-                            None => row + 1,
+                            None => row.saturating_add(1),
                         };
                         cells.clear();
                         next_col = 0;
                         if !open {
-                            sheet.row(row, std::mem::take(&mut cells))?;
+                            rows.row(in_order(row, &mut last_row)?, std::mem::take(&mut cells))?;
                         }
                     }
                     "c" => {
                         let col = match attr(e, "r")? {
                             Some(r) => reference_column(&r)?,
-                            None => next_col,
+                            None if next_col < SHEET_COLUMNS => next_col,
+                            None => return Err(bad(format!("row {row} has too many cells"))),
                         };
                         if cells.last().is_some_and(|(c, _)| *c >= col) {
                             return Err(bad(format!("row {row} repeats or reorders its cells")));
@@ -363,11 +382,15 @@ pub(super) fn worksheet(
                 }
             }
             Event::End(e) => match e.local_name().as_ref() {
-                "row" => sheet.row(row, std::mem::take(&mut cells))?,
+                "row" => {
+                    rows.row(in_order(row, &mut last_row)?, std::mem::take(&mut cells))?;
+                }
                 "c" => {
                     if let Some(c) = cell.take() {
                         let at = format!("{}{row}", column_letters(c.col));
-                        sheet.formulas += usize::from(c.formula);
+                        if c.formula {
+                            rows.formula();
+                        }
                         let col = c.col;
                         cells.push((col, classify(c, shared, &at)?));
                     }

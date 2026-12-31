@@ -18,7 +18,6 @@ import {
 } from "react";
 import useContainerWidth from "../../hooks/useContainerWidth";
 import { useFindBar } from "../../hooks/useFindBar";
-import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import {
   cardEdits,
   isDecided,
@@ -37,6 +36,7 @@ import {
   type ReadingSection,
 } from "../../lib/reading";
 import type { DocumentEdit, EditReading, EditSet } from "../../lib/reviewTypes";
+import { plural } from "../../lib/format";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import IconButton from "../../ui/IconButton";
@@ -54,6 +54,7 @@ import ParagraphCard, {
   type NamePassage,
 } from "./ParagraphCard";
 import {
+  lineHeight,
   ReaderSettingsContext,
   useReaderSettingsState,
 } from "./ReaderSettings";
@@ -126,7 +127,7 @@ function Done({
             className="edit-place"
             onClick={() => onNext(next)}
           >
-            {next.name}, {left} {left === 1 ? "paragraph" : "paragraphs"}
+            {next.name}, {plural(left, "paragraph")}
           </button>
           .
         </>
@@ -196,12 +197,6 @@ function Reading({
   const settings = useContext(ReaderSettingsContext) ?? localSettings;
   const [contentsOpen, setContentsOpen] = useState(true);
   const [compactOpen, setCompactOpen] = useState(false);
-  const [contentsWidth, setContentsWidth] = usePersistentPanelWidth(
-    "pipeline.ui.reportContentsWidth",
-    240,
-    184,
-    360,
-  );
   const compact = readerWidth !== null && readerWidth < 760;
 
   const notes = useFindingNotes(runId);
@@ -236,16 +231,20 @@ function Reading({
     [cards, notes.annotations],
   );
   // The reader names other paragraphs by numbers of its own ("P12"). The
-  // author knows them by their edit, or by their page. A paper that writes
-  // such names itself, as for percentiles, keeps every reason as it is.
-  const namePassage = useMemo<NamePassage | undefined>(() => {
-    if (reading.paragraphs.some((row) => /\bP\d+\b/.test(row.text)))
-      return undefined;
+  // author knows them by their edit, or by their page. A name the paper writes
+  // itself, such as a percentile, stays as it is in every reason.
+  const namePassage = useMemo<NamePassage>(() => {
+    const written = new Set(
+      reading.paragraphs.flatMap((row) =>
+        [...row.text.matchAll(/\bP(\d+)\b/g)].map((name) => Number(name[1])),
+      ),
+    );
     const edits = new Map(
       [...cards.values()].map((card) => [card.paragraph.number, card.number]),
     );
     const rows = new Map(reading.paragraphs.map((row) => [row.number, row]));
     return (paragraph) => {
+      if (written.has(paragraph)) return undefined;
       const edit = edits.get(paragraph);
       if (edit !== undefined)
         return { label: `Edit ${edit}`, href: `#${cardId(edit)}` };
@@ -361,8 +360,8 @@ function Reading({
       (!notes.loaded && !notes.error)
     )
       return;
-    const card = [...cards.values()].find(
-      (item) => item.whole?.id === initialEditId,
+    const card = [...cards.values()].find((item) =>
+      cardEdits(item).some(({ id }) => id === initialEditId),
     );
     if (!card) return;
     returned.current = initialEditId;
@@ -648,7 +647,7 @@ function Reading({
       ? '"Source Serif 4", Georgia, serif'
       : "var(--ui-font-sans)",
     "--report-unit": `${settings.fontScale / 100}px`,
-    lineHeight: settings.relaxedLeading ? 1.7 : 1.5,
+    lineHeight: lineHeight(settings),
     maxWidth: settings.wideReading ? "calc(84ch + 6rem)" : "calc(68ch + 6rem)",
   } as CSSProperties;
 
@@ -689,8 +688,6 @@ function Reading({
         compact={compact}
         open={compact ? compactOpen : contentsOpen}
         setOpen={compact ? setCompactOpen : setContentsOpen}
-        width={contentsWidth}
-        setWidth={setContentsWidth}
         onSection={goToSection}
         onCuts={goToCuts}
         onRepeats={() => {
@@ -699,10 +696,7 @@ function Reading({
         }}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div
-          className="reading-bar"
-          data-contents={compact || contentsOpen || undefined}
-        >
+        <div className="reading-bar">
           <strong>{readingTotal(reading)}</strong>
           {latexControl && <span className="mr-auto">{latexControl}</span>}
           {view === "paper" && pangram && (
@@ -788,7 +782,7 @@ function Reading({
             >
               <div className="reading-close">
                 <IconButton size="sm" label="Close" onClick={closeBeside}>
-                  <Icon name="close" className="h-4 w-4" />
+                  <Icon name="close" />
                 </IconButton>
               </div>
               <div className="report-content" style={text}>

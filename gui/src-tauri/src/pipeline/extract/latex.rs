@@ -13,6 +13,7 @@ use std::path::Path;
 
 mod expand;
 mod graphics;
+mod macros;
 mod references;
 mod staging;
 
@@ -54,6 +55,21 @@ impl LatexReference {
     /// Whether it brings in another source file, as `\input` does.
     pub(super) fn includes_source(&self) -> bool {
         self.default_extensions == ["tex"]
+    }
+
+    /// The name is written with a macro, such as `\tabdir/main_results`.
+    fn named_by_macro(&self) -> bool {
+        self.target.contains('\\')
+    }
+
+    /// The same reference under the name its macros stand for.
+    fn renamed(&self, target: String) -> Self {
+        Self {
+            target,
+            default_extensions: self.default_extensions,
+            recursive: self.recursive,
+            lookup: self.lookup,
+        }
     }
 
     /// True when the including file's folder is searched before the root.

@@ -9,7 +9,7 @@
 //! When the folder and the edit changed the same lines, the overlaps come back
 //! to be shown, and nothing changes at all.
 
-use super::application::{changed, ensure_no_application, original};
+use super::application::{changed, ensure_no_application, original, WAITING};
 use super::{copies::task_root_path, Checkpoint};
 use crate::workbench::project::{
     blob, blob_read, decode, err, files, hash, id, record, root, version_control::Git, FileEntry,
@@ -73,22 +73,51 @@ struct Replacement {
     claim: String,
 }
 
+fn pending(store: &Store, ws: &str, checkpoint_id: &str) -> WorkbenchResult<Option<(i64, String)>> {
+    store
+        .connection()?
+        .query_row(
+            "SELECT revision,files_json FROM project_copy_updates WHERE checkpoint_id=?1 AND workspace_id=?2",
+            params![checkpoint_id, ws],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(err)
+}
+
+/// Puts back each file of the copy that an update set aside and never replaced,
+/// for an edit that is being discarded with its update unfinished. A copy that
+/// is gone, or is no longer the edit's, has nothing to put back.
+pub(super) fn put_back(store: &Store, ws: &str, checkpoint_id: &str, c: &Checkpoint) {
+    let _ = (|| -> WorkbenchResult<()> {
+        let Some((_, json)) = pending(store, ws, checkpoint_id)? else {
+            return Ok(());
+        };
+        let files: Vec<Replacement> = serde_json::from_str(&json).map_err(err)?;
+        let path = super::copies::validated_task_root(store, ws, checkpoint_id, c)?;
+        let copy = files::SafeRoot::open(&path)?;
+        for change in files {
+            let _ = copy.recover_claim(&change.path, &change.claim);
+        }
+        Ok(())
+    })();
+}
+
+/// Finishes an update that stopped partway, if there is one. Each step first
+/// looks at what is there, so it can stop and start again anywhere.
 pub(in crate::workbench::project) fn resume_update(
     store: &Store,
     ws: &str,
     checkpoint_id: &str,
 ) -> WorkbenchResult<Option<ProjectRecord>> {
-    let pending: Option<(i64,String)> = store.connection()?.query_row(
-        "SELECT revision,files_json FROM project_copy_updates WHERE checkpoint_id=?1 AND workspace_id=?2",
-        params![checkpoint_id, ws], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(err)?;
-    let Some((expected, json)) = pending else {
+    let Some((expected, json)) = pending(store, ws, checkpoint_id)? else {
         return Ok(None);
     };
     let files: Vec<Replacement> = serde_json::from_str(&json).map_err(err)?;
     let r = record(store, ws, checkpoint_id, "checkpoint")?;
     if r.revision != expected {
         return Err(WorkbenchError::conflict(
-            "The checkpoint changed during recovery of its private copy",
+            "This edit changed before Pipeline finished bringing it up to date, so that can't be completed. Discard the edit, then ask for it again",
         ));
     }
     let mut c: Checkpoint = decode(&r)?;
@@ -182,7 +211,7 @@ pub(in crate::workbench::project) fn bring_up_to_date(
                 let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
                 research::jobs::ensure_copy_free(ws, &task_root)?;
                 let copy = files::SafeRoot::open(&task_root)?;
-                &*workspace.insert((git, copy, tempfile::tempdir().map_err(err)?))
+                &*workspace.insert((git, copy, crate::private_temp::dir("update-").map_err(err)?))
             }
         };
         if copy.optional_read(&file.path)?.as_deref().map(hash) != Some(hash(&file.proposed))
@@ -249,7 +278,7 @@ pub(in crate::workbench::project) fn bring_up_to_date(
     }
     let (_, copy, staging) =
         workspace.ok_or_else(|| WorkbenchError::conflict("Missing staged merges"))?;
-    let source = original(store, ws, &c.root_identity)?;
+    let source = original(store, ws, &c.root_identity, WAITING)?;
     for change in &replacements {
         let current = source.optional_read(&change.path)?.ok_or_else(|| {
             WorkbenchError::conflict(format!("{} disappeared during the merge.", change.path))
@@ -294,7 +323,7 @@ fn visit_stale(
     c: &Checkpoint,
     mut visit: impl FnMut(Stale) -> WorkbenchResult<()>,
 ) -> WorkbenchResult<()> {
-    let source = original(store, ws, &c.root_identity)?;
+    let source = original(store, ws, &c.root_identity, WAITING)?;
 
     for path in changed(c) {
         let before = c.base.get(&path);
@@ -340,7 +369,7 @@ fn merge(
     file: &Stale,
     preview_left: &mut usize,
 ) -> WorkbenchResult<Result<Vec<u8>, Vec<Conflict>>> {
-    let folder = tempfile::tempdir().map_err(err)?;
+    let folder = crate::private_temp::dir("merge-").map_err(err)?;
     let mut paths = Vec::new();
     for (name, bytes) in [
         ("folder", &file.current),

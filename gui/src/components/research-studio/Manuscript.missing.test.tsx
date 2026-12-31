@@ -152,7 +152,7 @@ async function offersOnlyWhatWorks() {
   expect(status()).toHaveTextContent(
     "This file was moved or deleted. Your draft is still open.",
   );
-  expect(button("Discard draft")).toBeVisible();
+  expect(button("Discard draft…")).toBeVisible();
   expect(screen.getByRole("button", { name: /build$/i })).toBeDisabled();
   fireEvent.click(button("More manuscript actions"));
   for (const name of ["Reload file", "Compare with current file"])
@@ -205,7 +205,7 @@ it("turns a save that finds no file into a new file under another name", async (
   await waitFor(() => expect(disk.get("drafts/main 2.tex")).toBe("More"));
 });
 
-it("keeps the draft when the new file can't be written, and through a restart", async () => {
+it("keeps the draft when the new file can’t be written, and through a restart", async () => {
   const view = await strandedDraft();
   fireEvent.click(button("Save working copy"));
   await offersOnlyWhatWorks();
@@ -213,7 +213,7 @@ it("keeps the draft when the new file can't be written, and through a restart", 
   mocks.promptDialog.mockResolvedValueOnce("other.tex");
   fireEvent.click(button("Save as a new file…"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Couldn't save other.tex. The disk is full.",
+    "Couldn’t save other.tex. The disk is full.",
   );
   expect(await source()).toHaveValue("Résumé of my draft");
   view.unmount();
@@ -234,7 +234,7 @@ it("keeps the draft when the new file can't be written, and through a restart", 
 });
 
 it("saves at the old name as usual when the file comes back during the dialog", async () => {
-  for (const back of ["Saved text", "A coauthor's version"]) {
+  for (const back of ["Saved text", "A coauthor’s version"]) {
     disk.set("main.tex", "Saved text");
     const view = await strandedDraft();
     fireEvent.click(button("Save working copy"));
@@ -264,16 +264,16 @@ it("discards the draft only after asking, with no file to go back to", async () 
   fireEvent.click(button("Save working copy"));
   await offersOnlyWhatWorks();
   mocks.confirmDialog.mockResolvedValueOnce(false);
-  fireEvent.click(button("Discard draft"));
+  fireEvent.click(button("Discard draft…"));
   await waitFor(() =>
     expect(mocks.confirmDialog).toHaveBeenCalledWith(
-      expect.stringContaining("can't be brought back"),
+      expect.stringContaining("can’t be brought back"),
       expect.anything(),
     ),
   );
   expect(await source()).toHaveValue("Résumé of my draft");
   mocks.confirmDialog.mockResolvedValueOnce(true);
-  fireEvent.click(button("Discard draft"));
+  fireEvent.click(button("Discard draft…"));
   expect(await screen.findByText("No manuscript file open.")).toBeVisible();
   expect(status()).toHaveTextContent("Draft discarded");
   expect(draft("main.tex")).toBeNull();
@@ -283,7 +283,7 @@ it("goes back to the usual actions when Files or a coauthor restores the file", 
   await strandedDraft();
   fireEvent(window, new Event("focus"));
   await offersOnlyWhatWorks();
-  disk.set("main.tex", "A coauthor's version");
+  disk.set("main.tex", "A coauthor’s version");
   fireEvent(window, new Event("focus"));
   expect(
     await screen.findByRole("button", { name: "Compare with current file" }),

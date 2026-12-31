@@ -222,6 +222,12 @@ fn letter_command(name: &str) -> Option<&'static str> {
     })
 }
 
+/// An accent TeX names with a letter (`\c c`, `\v s`, `\H o`). The letter it
+/// goes on can follow after a space, which belongs to the command.
+fn accent_command(name: &str) -> bool {
+    matches!(name, "c" | "v" | "u" | "H" | "k" | "r" | "b" | "d" | "t")
+}
+
 /// Field text without braces, LaTeX commands, ties, or doubled whitespace.
 /// Letter commands become their letters. Case is kept; matching folds it
 /// separately.
@@ -247,9 +253,12 @@ pub fn plain(value: &str) -> String {
                     j += 1;
                 } else {
                     let name: String = chars[i + 1..j].iter().collect();
-                    if let Some(letter) = letter_command(&name) {
-                        out.push_str(letter);
-                        // TeX ends a command name at the space after it.
+                    let letter = letter_command(&name);
+                    out.push_str(letter.unwrap_or_default());
+                    // TeX ends a command name at the space after it. After
+                    // any other command the space stays, so the words around
+                    // one that is dropped don't run together.
+                    if letter.is_some() || accent_command(&name) {
                         while j < chars.len() && chars[j].is_whitespace() {
                             j += 1;
                         }
@@ -265,8 +274,11 @@ pub fn plain(value: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Family names from a BibTeX `author` field.
+/// Family names from a BibTeX `author` field. BibTeX separates names by the
+/// word `and` with any white space around it, so a list wrapped after each
+/// `and` (the layout DBLP exports) holds as many authors as one on a single line.
 pub fn family_names(authors: &str) -> Vec<String> {
+    let authors = authors.split_whitespace().collect::<Vec<_>>().join(" ");
     authors
         .split(" and ")
         .map(str::trim)

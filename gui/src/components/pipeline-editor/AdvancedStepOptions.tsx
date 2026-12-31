@@ -1,8 +1,12 @@
 import { memo, useState } from "react";
 import useDraftText from "../../hooks/useDraftText";
-import type { InputSlot, StepConfig } from "../../lib/workflowTypes";
+import type { StepConfig } from "../../lib/workflowTypes";
+import Checkbox from "../../ui/Checkbox";
+import Field from "../../ui/Field";
+import NumberField from "../../ui/NumberField";
 import Select from "../../ui/Select";
-import ArtifactContextEditor from "./ArtifactContextEditor";
+import TextField from "../../ui/TextField";
+import useShownWhenSet from "./useShownWhenSet";
 
 /** A condition value as typed. A string that would read as JSON keeps its
  *  quotes, so it stays a string when the field commits again. */
@@ -32,89 +36,50 @@ function SurveyValueField({
   label,
   placeholder,
   value,
-  className,
   onCommit,
 }: {
   label: string;
   placeholder: string;
   value: unknown;
-  className: string;
   onCommit: (value: unknown) => void;
 }) {
   const draft = useDraftText(surveyValueText(value), (text) =>
     onCommit(parseSurveyValue(text)),
   );
   return (
-    <input
-      type="text"
-      aria-label={label}
+    <TextField
+      label={label}
+      hideLabel
       placeholder={placeholder}
-      className={className}
+      inputClassName="font-mono"
       {...draft}
     />
   );
 }
 
-function MaxItemsField({
-  value,
-  className,
-  onCommit,
-}: {
-  value: number;
-  className: string;
-  onCommit: (value: number) => void;
-}) {
-  const draft = useDraftText(String(value), (text) => {
-    const parsed = parseInt(text, 10);
-    if (!Number.isNaN(parsed)) onCommit(Math.max(1, parsed));
-  });
-  return (
-    <input
-      type="number"
-      aria-label="Maximum items"
-      min={1}
-      className={className}
-      {...draft}
-    />
-  );
-}
-
+/** Everything about when a step runs, and its standing instructions. Basic
+ *  shows the run condition with a plain-text match; the rest is Advanced,
+ *  unless the step already uses it. What a step reads is
+ *  ArtifactContextEditor. */
 function AdvancedStepOptions({
   step,
   otherSteps,
-  defaultReportStepIds,
-  namedInputs,
-  inputMode,
-  surveyEnabled,
   conditionStepIds,
-  section = "all",
+  advanced = true,
   modelFields = true,
   onChange,
 }: {
   step: StepConfig;
   otherSteps: Array<Pick<StepConfig, "id" | "label">>;
-  defaultReportStepIds: string[];
-  namedInputs: InputSlot[];
-  inputMode: string;
-  surveyEnabled: boolean;
   conditionStepIds: string[];
-  section?: "all" | "inputs" | "execution";
+  /** The editor's detail level. */
+  advanced?: boolean;
   /** False for steps that make no model call (pipeline checks): the backend
    *  rejects system instructions and fan-out on them. A value already set
    *  stays visible so it can be cleared. */
   modelFields?: boolean;
   onChange: (patch: Partial<StepConfig>) => void;
 }) {
-  const hasAny = !!(
-    step.system_prompt ||
-    step.context.include.length ||
-    step.context.attachments != null ||
-    step.after?.length ||
-    step.run_if ||
-    step.for_each
-  );
-  const [open, setOpen] = useState(section !== "all" || !!step.run_if);
-
   const cond = step.run_if ?? null;
   const condKind = cond?.kind ?? "none";
   // "Contains the text" writes an escaped pattern so conditions are
@@ -130,8 +95,32 @@ function AdvancedStepOptions({
     cond?.kind === "output_matches" &&
     forcedPatternFor !== step.id &&
     isPlainPattern(cond.pattern);
+  // A condition written by hand can ask that the pointer be absent. A value
+  // typed for it replaces that, and clearing the value brings it back.
+  const [absentFor, setAbsentFor] = useState<string | null>(null);
+  const wantsAbsent =
+    cond?.kind === "survey_path" &&
+    (cond.exists === undefined ? absentFor === step.id : !cond.exists);
   const stepLabel = (id: string) =>
     otherSteps.find((candidate) => candidate.id === id)?.label ?? id;
+
+  const showsInstructions =
+    useShownWhenSet(advanced, !!step.system_prompt, step.id) &&
+    (modelFields || !!step.system_prompt);
+  const showsAfter = useShownWhenSet(advanced, !!step.after?.length, step.id);
+  const showsOverview = useShownWhenSet(
+    advanced,
+    condKind === "survey_path",
+    step.id,
+  );
+  const showsPattern = useShownWhenSet(
+    advanced,
+    cond?.kind === "output_matches" && !textMode,
+    step.id,
+  );
+  const showsRepeat =
+    useShownWhenSet(advanced, !!step.for_each, step.id) &&
+    (modelFields || !!step.for_each);
 
   const setCondKind = (kind: string) => {
     if (kind === "none") return onChange({ run_if: null });
@@ -148,479 +137,380 @@ function AdvancedStepOptions({
     });
   };
 
-  const inputClass =
-    "w-full py-1 px-2 border border-line-strong rounded text-xs font-mono text-ink bg-raised";
-
   return (
-    <div>
-      {section === "all" && (
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          className="text-ui-label text-ink-muted hover:text-ink flex items-center gap-1"
-        >
-          <span>{open ? "▾" : "▸"}</span>
-          <span>Files, inputs & run conditions</span>
-          {hasAny && !open && (
-            <span className="text-ui-meta text-ink-muted ml-1">set</span>
-          )}
-        </button>
+    <div className="space-y-4">
+      {showsInstructions && (
+        <TextField
+          label="Standing instructions"
+          multiline
+          rows={5}
+          inputClassName="font-mono"
+          value={step.system_prompt ?? ""}
+          onChange={(event) => onChange({ system_prompt: event.target.value })}
+          placeholder="Role, evidence standards and writing instructions"
+          help="Variables are not filled in here."
+        />
       )}
-      {open && (
-        <div
-          className={
-            section === "all"
-              ? "mt-2 space-y-3 pl-3 border-l-2 border-line"
-              : "space-y-4"
-          }
-        >
-          {section !== "execution" && (
-            <ArtifactContextEditor
-              step={step}
-              otherSteps={otherSteps}
-              defaultReportStepIds={defaultReportStepIds}
-              namedInputs={namedInputs}
-              inputMode={inputMode}
-              surveyEnabled={surveyEnabled}
-              onChange={(context) => onChange({ context })}
-            />
+
+      {/* Order-only dependencies */}
+      {showsAfter && (
+        <fieldset className="space-y-1.5">
+          <legend className="ui-field-label">Wait for (order only)</legend>
+          {otherSteps.length ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {otherSteps.map((producer) => (
+                <Checkbox
+                  key={producer.id}
+                  label={producer.label}
+                  checked={(step.after ?? []).includes(producer.id)}
+                  onChange={(checked) =>
+                    onChange({
+                      after: checked
+                        ? [...(step.after ?? []), producer.id]
+                        : (step.after ?? []).filter((id) => id !== producer.id),
+                    })
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="text-ui-meta text-ink-muted">No other steps.</p>
           )}
+        </fieldset>
+      )}
 
-          {section !== "inputs" && (
-            <>
-              {(modelFields || !!step.system_prompt) && (
-                <div>
-                  <label
-                    className="block text-ui-label font-medium mb-1"
-                    htmlFor={`system-prompt-${step.id}`}
-                  >
-                    Reviewer instructions
-                  </label>
-                  <textarea
-                    id={`system-prompt-${step.id}`}
-                    rows={5}
-                    className={inputClass}
-                    value={step.system_prompt ?? ""}
-                    onChange={(event) =>
-                      onChange({ system_prompt: event.target.value })
-                    }
-                    placeholder="Optional role, evidence standards, and writing instructions"
-                  />
-                  <p className="mt-1 text-ui-meta text-ink-muted">
-                    Trusted instructions supplied separately from the task.
-                    Codex App Server uses developer instructions. Text is
-                    literal; variables are not expanded.
-                  </p>
-                </div>
-              )}
-
-              {/* Order-only dependencies */}
-              <div>
-                <label className="block text-ui-label font-medium text-ink-muted mb-0.5">
-                  Wait for (order only)
-                </label>
-                <p className="text-ui-meta text-ink-muted mb-1">
-                  Wait for selected steps to finish without giving this step
-                  access to their files.
-                </p>
-                {otherSteps.length ? (
-                  <div className="flex flex-wrap gap-1">
-                    {otherSteps.map((producer) => {
-                      const checked = (step.after ?? []).includes(producer.id);
-                      return (
-                        <label
-                          key={producer.id}
-                          className={`flex items-center gap-1 text-ui-label px-2 py-1 rounded-md border cursor-pointer ${
-                            checked
-                              ? "border-line-strong bg-sunken text-ink"
-                              : "border-line text-ink-muted"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(event) =>
-                              onChange({
-                                after: event.target.checked
-                                  ? [...(step.after ?? []), producer.id]
-                                  : (step.after ?? []).filter(
-                                      (id) => id !== producer.id,
-                                    ),
-                              })
-                            }
-                            className="rounded border-line-strong"
-                          />
-                          {producer.label}
-                        </label>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-ui-meta text-ink-muted">No other steps.</p>
-                )}
-              </div>
-
-              {/* run_if condition */}
-              <div>
-                <label className="block text-ui-label font-medium text-ink-muted mb-0.5">
-                  Run only if…
-                </label>
+      {/* run_if condition */}
+      <div className="space-y-1.5">
+        <p className="ui-field-label">Run only if…</p>
+        <Select
+          size="sm"
+          label="Run condition"
+          className="w-full"
+          value={condKind}
+          onChange={setCondKind}
+          options={[
+            { value: "none", label: "Always run" },
+            {
+              value: "output_matches",
+              label: "An earlier step’s report matches",
+              disabled: conditionStepIds.length === 0,
+            },
+            ...(showsOverview
+              ? [
+                  {
+                    value: "survey_path",
+                    label: "The document overview matches",
+                  },
+                ]
+              : []),
+          ]}
+        />
+        {cond?.kind === "output_matches" && (
+          <div className="space-y-1.5">
+            <p className="text-ui-meta text-ink-muted">
+              Runs only when the report from “{stepLabel(cond.step)}”{" "}
+              {cond.negate ? "does not " : ""}
+              {textMode
+                ? cond.pattern
+                  ? `contain${cond.negate ? "" : "s"} “${unescapeRegex(cond.pattern)}”`
+                  : `contain${cond.negate ? "" : "s"} the text below`
+                : `match${cond.negate ? "" : "es"} the pattern /${cond.pattern}/`}
+              .
+            </p>
+            <Select
+              size="sm"
+              label="Condition source step"
+              className="w-full"
+              value={cond.step}
+              onChange={(id) => onChange({ run_if: { ...cond, step: id } })}
+              options={[
+                ...(!conditionStepIds.includes(cond.step) && cond.step
+                  ? [
+                      {
+                        value: cond.step,
+                        label: `${stepLabel(cond.step)} (not upstream)`,
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...conditionStepIds.map((id) => ({
+                  value: id,
+                  label: stepLabel(id),
+                })),
+              ]}
+            />
+            <div className="flex items-start gap-1.5">
+              {showsPattern && (
                 <Select
-                  size="sm"
-                  label="Run condition"
-                  className="w-full"
-                  value={condKind}
-                  onChange={setCondKind}
+                  label="Condition match mode"
+                  className="shrink-0"
+                  value={textMode ? "text" : "pattern"}
+                  onChange={(mode) => {
+                    if (mode === "pattern") {
+                      setForcedPatternFor(step.id);
+                    } else {
+                      setForcedPatternFor(null);
+                      onChange({
+                        run_if: {
+                          ...cond,
+                          pattern: escapeRegex(unescapeRegex(cond.pattern)),
+                        },
+                      });
+                    }
+                  }}
                   options={[
-                    { value: "none", label: "Always run" },
+                    { value: "text", label: "Contains the text" },
                     {
-                      value: "output_matches",
-                      label: "An upstream step's output matches a pattern",
-                      disabled: conditionStepIds.length === 0,
-                    },
-                    {
-                      value: "survey_path",
-                      label: "The document overview JSON matches",
+                      value: "pattern",
+                      label: "Matches the pattern (regex)",
                     },
                   ]}
                 />
-                {cond?.kind === "output_matches" && (
-                  <div className="mt-1.5 space-y-1.5">
-                    <p className="text-ui-meta italic text-ink-muted">
-                      Runs only when the report from “{stepLabel(cond.step)}”{" "}
-                      {cond.negate ? "does not " : ""}
-                      {textMode
-                        ? cond.pattern
-                          ? `contain${cond.negate ? "" : "s"} “${unescapeRegex(cond.pattern)}”`
-                          : "contains the text below"
-                        : `match${cond.negate ? "" : "es"} the pattern /${cond.pattern}/`}
-                      .
-                    </p>
-                    <Select
-                      size="sm"
-                      label="Condition source step"
-                      className="w-full"
-                      value={cond.step}
-                      onChange={(id) =>
-                        onChange({ run_if: { ...cond, step: id } })
-                      }
-                      options={[
-                        ...(!conditionStepIds.includes(cond.step) && cond.step
-                          ? [
-                              {
-                                value: cond.step,
-                                label: `${stepLabel(cond.step)} (not upstream)`,
-                                disabled: true,
-                              },
-                            ]
-                          : []),
-                        ...conditionStepIds.map((id) => ({
-                          value: id,
-                          label: stepLabel(id),
-                        })),
-                      ]}
-                    />
-                    <div className="flex gap-1.5">
-                      <Select
-                        size="sm"
-                        label="Condition match mode"
-                        className="shrink-0"
-                        value={textMode ? "text" : "pattern"}
-                        onChange={(mode) => {
-                          if (mode === "pattern") {
-                            setForcedPatternFor(step.id);
-                          } else {
-                            setForcedPatternFor(null);
-                            onChange({
-                              run_if: {
-                                ...cond,
-                                pattern: escapeRegex(
-                                  unescapeRegex(cond.pattern),
-                                ),
-                              },
-                            });
-                          }
-                        }}
-                        options={[
-                          { value: "text", label: "contains the text" },
-                          {
-                            value: "pattern",
-                            label: "matches the pattern (regex)",
-                          },
-                        ]}
-                      />
-                      <input
-                        type="text"
-                        aria-label={
-                          textMode
-                            ? "Condition text"
-                            : "Condition regular expression"
-                        }
-                        value={
-                          textMode ? unescapeRegex(cond.pattern) : cond.pattern
-                        }
-                        onChange={(e) =>
-                          onChange({
-                            run_if: {
-                              ...cond,
-                              pattern: textMode
-                                ? escapeRegex(e.target.value)
-                                : e.target.value,
-                            },
-                          })
-                        }
-                        placeholder={
-                          textMode
-                            ? "e.g. major revision"
-                            : "regular expression, e.g. major revision|reject"
-                        }
-                        className={inputClass}
-                      />
-                    </div>
-                    <label className="flex items-center gap-1.5 text-ui-label text-ink-muted">
-                      <input
-                        type="checkbox"
-                        checked={!!cond.negate}
-                        onChange={(e) =>
-                          onChange({
-                            run_if: { ...cond, negate: e.target.checked },
-                          })
-                        }
-                      />
-                      Invert (run when it does NOT match)
-                    </label>
-                  </div>
-                )}
-                {cond?.kind === "survey_path" && (
-                  <div className="mt-1.5 space-y-1.5">
-                    <input
-                      type="text"
-                      aria-label="Survey JSON pointer"
-                      value={cond.pointer}
-                      onChange={(e) =>
-                        onChange({
-                          run_if: { ...cond, pointer: e.target.value },
-                        })
-                      }
-                      placeholder="JSON pointer, e.g. /metadata/paper_type"
-                      className={inputClass}
-                    />
-                    <SurveyValueField
-                      label="Survey value to equal"
-                      value={cond.equals}
-                      onCommit={(value) => {
-                        if (value === undefined) {
-                          const { equals: _drop, ...rest } = cond;
-                          onChange({ run_if: { ...rest, exists: true } });
-                          return;
-                        }
-                        onChange({
-                          run_if: {
-                            kind: "survey_path",
-                            pointer: cond.pointer,
-                            equals: value,
-                          },
-                        });
-                      }}
-                      placeholder='equals (optional), e.g. "empirical" or true'
-                      className={inputClass}
-                    />
-                    <SurveyValueField
-                      label="Survey array value to contain"
-                      value={cond.contains}
-                      onCommit={(value) => {
-                        if (value === undefined) {
-                          const { contains: _drop, ...rest } = cond;
-                          onChange({ run_if: { ...rest, exists: true } });
-                          return;
-                        }
-                        onChange({
-                          run_if: {
-                            kind: "survey_path",
-                            pointer: cond.pointer,
-                            contains: value,
-                          },
-                        });
-                      }}
-                      placeholder='array contains (optional), e.g. "formal_proofs"'
-                      className={inputClass}
-                    />
-                    <p className="text-ui-meta text-ink-muted">
-                      Set either an exact value or an array member. Leave both
-                      blank to require only that the pointer exists.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Fan-out (map) */}
-              {(modelFields || !!step.for_each) && (
-                <div>
-                  <label className="flex items-center gap-1.5 text-ui-label font-medium text-ink-muted mb-1">
-                    <input
-                      type="checkbox"
-                      checked={!!step.for_each}
-                      disabled={step.phase === "sequential" && !step.for_each}
-                      onChange={(e) =>
-                        onChange({
-                          for_each: e.target.checked
-                            ? { glob: "*", max: 20 }
-                            : null,
-                        })
-                      }
-                    />
-                    Run once for each item
-                  </label>
-                  {step.phase === "sequential" && (
-                    <p className="pl-4 text-ui-meta text-ink-muted">
-                      Only a step that runs independently can repeat for each
-                      item.
-                    </p>
-                  )}
-                  {step.for_each && (
-                    <div className="space-y-1.5 pl-4">
-                      <Select
-                        size="sm"
-                        label="Fan-out source type"
-                        className="w-full"
-                        value={step.for_each.artifact ? "artifact" : "files"}
-                        onChange={(source) =>
-                          onChange({
-                            for_each:
-                              source === "artifact"
-                                ? {
-                                    glob: "",
-                                    max: step.for_each!.max,
-                                    artifact: {
-                                      step: otherSteps[0]?.id ?? "",
-                                      pointer: "",
-                                    },
-                                  }
-                                : {
-                                    glob: "*",
-                                    max: step.for_each!.max,
-                                    artifact: null,
-                                  },
-                          })
-                        }
-                        options={[
-                          { value: "files", label: "Matching files" },
-                          {
-                            value: "artifact",
-                            label: "Upstream JSON array",
-                            disabled: otherSteps.length === 0,
-                          },
-                        ]}
-                      />
-                      {step.for_each.artifact ? (
-                        <>
-                          <Select
-                            size="sm"
-                            label="Result containing the items"
-                            className="w-full"
-                            value={step.for_each.artifact.step}
-                            onChange={(source) =>
-                              onChange({
-                                for_each: {
-                                  ...step.for_each!,
-                                  glob: "",
-                                  artifact: {
-                                    ...step.for_each!.artifact!,
-                                    step: source,
-                                  },
-                                },
-                              })
-                            }
-                            options={[
-                              ...(!otherSteps.some(
-                                ({ id }) =>
-                                  id === step.for_each!.artifact!.step,
-                              )
-                                ? [
-                                    {
-                                      value: step.for_each.artifact.step,
-                                      label: `${step.for_each.artifact.step} (unavailable)`,
-                                      disabled: true,
-                                    },
-                                  ]
-                                : []),
-                              ...otherSteps.map(({ id, label }) => ({
-                                value: id,
-                                label,
-                              })),
-                            ]}
-                          />
-                          <input
-                            type="text"
-                            aria-label="Fan-out JSON pointer"
-                            value={step.for_each.artifact.pointer ?? ""}
-                            onChange={(e) =>
-                              onChange({
-                                for_each: {
-                                  ...step.for_each!,
-                                  glob: "",
-                                  artifact: {
-                                    ...step.for_each!.artifact!,
-                                    pointer: e.target.value,
-                                  },
-                                },
-                              })
-                            }
-                            placeholder="JSON pointer, e.g. /findings"
-                            className={inputClass}
-                          />
-                        </>
-                      ) : (
-                        <input
-                          type="text"
-                          aria-label="Files to repeat this step over"
-                          value={step.for_each.glob}
-                          onChange={(e) =>
-                            onChange({
-                              for_each: {
-                                ...step.for_each!,
-                                glob: e.target.value,
-                                artifact: null,
-                              },
-                            })
-                          }
-                          placeholder="glob, e.g. chapters/*.tex or **/*.py"
-                          className={inputClass}
-                        />
-                      )}
-                      <label className="flex items-center gap-2 text-ui-label text-ink-muted">
-                        {step.for_each.artifact ? "Max items" : "Max files"}
-                        <MaxItemsField
-                          value={step.for_each.max}
-                          onCommit={(max) =>
-                            onChange({ for_each: { ...step.for_each!, max } })
-                          }
-                          className={`${inputClass} w-20`}
-                        />
-                      </label>
-                      <p className="text-ui-meta text-ink-muted">
-                        Bind <code className="font-mono">{"{item}"}</code> in
-                        the prompt to each{" "}
-                        {step.for_each.artifact ? "array item" : "file"}.
-                        Outputs are merged (enable merge) or read together
-                        downstream via{" "}
-                        <code className="font-mono">
-                          {"{step:" + step.id + "}"}
-                        </code>
-                        .
-                      </p>
-                    </div>
-                  )}
-                </div>
               )}
-            </>
+              <TextField
+                className="min-w-0 flex-1"
+                label={
+                  textMode ? "Condition text" : "Condition regular expression"
+                }
+                hideLabel
+                inputClassName={textMode ? "" : "font-mono"}
+                value={textMode ? unescapeRegex(cond.pattern) : cond.pattern}
+                onChange={(event) =>
+                  onChange({
+                    run_if: {
+                      ...cond,
+                      pattern: textMode
+                        ? escapeRegex(event.target.value)
+                        : event.target.value,
+                    },
+                  })
+                }
+                placeholder={
+                  textMode
+                    ? "e.g. major revision"
+                    : "regular expression, e.g. major revision|reject"
+                }
+              />
+            </div>
+            <Checkbox
+              label="Run when it does not match"
+              checked={!!cond.negate}
+              onChange={(negate) => onChange({ run_if: { ...cond, negate } })}
+            />
+          </div>
+        )}
+        {cond?.kind === "survey_path" && (
+          <div className="space-y-1.5">
+            <TextField
+              label="Survey JSON pointer"
+              hideLabel
+              inputClassName="font-mono"
+              value={cond.pointer}
+              onChange={(event) =>
+                onChange({ run_if: { ...cond, pointer: event.target.value } })
+              }
+              placeholder="JSON pointer, e.g. /metadata/paper_type"
+            />
+            <SurveyValueField
+              label="Survey value to equal"
+              value={cond.equals}
+              onCommit={(value) => {
+                if (value === undefined) {
+                  const { equals: _drop, ...rest } = cond;
+                  onChange({ run_if: { ...rest, exists: !wantsAbsent } });
+                  return;
+                }
+                setAbsentFor(wantsAbsent ? step.id : null);
+                onChange({
+                  run_if: {
+                    kind: "survey_path",
+                    pointer: cond.pointer,
+                    equals: value,
+                  },
+                });
+              }}
+              placeholder='equals (optional), e.g. "empirical" or true'
+            />
+            <SurveyValueField
+              label="Survey array value to contain"
+              value={cond.contains}
+              onCommit={(value) => {
+                if (value === undefined) {
+                  const { contains: _drop, ...rest } = cond;
+                  onChange({ run_if: { ...rest, exists: !wantsAbsent } });
+                  return;
+                }
+                setAbsentFor(wantsAbsent ? step.id : null);
+                onChange({
+                  run_if: {
+                    kind: "survey_path",
+                    pointer: cond.pointer,
+                    contains: value,
+                  },
+                });
+              }}
+              placeholder='array contains (optional), e.g. "formal_proofs"'
+            />
+            <p className="text-ui-meta text-ink-muted">
+              Set either an exact value or an array member. Leave both blank to
+              require only that the pointer{" "}
+              {wantsAbsent ? "is absent" : "exists"}.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Fan-out (map) */}
+      {showsRepeat && (
+        <div className="space-y-1.5">
+          <Checkbox
+            label="Run once for each item"
+            description={
+              step.phase === "sequential"
+                ? "Only a step that runs independently can repeat for each item."
+                : undefined
+            }
+            checked={!!step.for_each}
+            disabled={step.phase === "sequential" && !step.for_each}
+            onChange={(checked) =>
+              onChange({ for_each: checked ? { glob: "*", max: 20 } : null })
+            }
+          />
+          {step.for_each && (
+            <div className="space-y-1.5 pl-6">
+              <Select
+                size="sm"
+                label="Fan-out source type"
+                className="w-full"
+                value={step.for_each.artifact ? "artifact" : "files"}
+                onChange={(source) =>
+                  onChange({
+                    for_each:
+                      source === "artifact"
+                        ? {
+                            glob: "",
+                            max: step.for_each!.max,
+                            artifact: {
+                              step: otherSteps[0]?.id ?? "",
+                              pointer: "",
+                            },
+                          }
+                        : {
+                            glob: "*",
+                            max: step.for_each!.max,
+                            artifact: null,
+                          },
+                  })
+                }
+                options={[
+                  { value: "files", label: "Matching files" },
+                  {
+                    value: "artifact",
+                    label: "Upstream JSON array",
+                    disabled: otherSteps.length === 0,
+                  },
+                ]}
+              />
+              {step.for_each.artifact ? (
+                <>
+                  <Select
+                    size="sm"
+                    label="Result containing the items"
+                    className="w-full"
+                    value={step.for_each.artifact.step}
+                    onChange={(source) =>
+                      onChange({
+                        for_each: {
+                          ...step.for_each!,
+                          glob: "",
+                          artifact: {
+                            ...step.for_each!.artifact!,
+                            step: source,
+                          },
+                        },
+                      })
+                    }
+                    options={[
+                      ...(!otherSteps.some(
+                        ({ id }) => id === step.for_each!.artifact!.step,
+                      )
+                        ? [
+                            {
+                              value: step.for_each.artifact.step,
+                              label: `${step.for_each.artifact.step} (unavailable)`,
+                              disabled: true,
+                            },
+                          ]
+                        : []),
+                      ...otherSteps.map(({ id, label }) => ({
+                        value: id,
+                        label,
+                      })),
+                    ]}
+                  />
+                  <TextField
+                    label="Fan-out JSON pointer"
+                    hideLabel
+                    inputClassName="font-mono"
+                    value={step.for_each.artifact.pointer ?? ""}
+                    onChange={(event) =>
+                      onChange({
+                        for_each: {
+                          ...step.for_each!,
+                          glob: "",
+                          artifact: {
+                            ...step.for_each!.artifact!,
+                            pointer: event.target.value,
+                          },
+                        },
+                      })
+                    }
+                    placeholder="JSON pointer, e.g. /findings"
+                  />
+                </>
+              ) : (
+                <TextField
+                  label="Files to repeat this step over"
+                  hideLabel
+                  inputClassName="font-mono"
+                  value={step.for_each.glob}
+                  onChange={(event) =>
+                    onChange({
+                      for_each: {
+                        ...step.for_each!,
+                        glob: event.target.value,
+                        artifact: null,
+                      },
+                    })
+                  }
+                  placeholder="glob, e.g. chapters/*.tex or **/*.py"
+                />
+              )}
+              <Field label={step.for_each.artifact ? "Max items" : "Max files"}>
+                {(field) => (
+                  <NumberField
+                    id={field.id}
+                    className="w-24"
+                    min={1}
+                    value={step.for_each!.max}
+                    onChange={(max) =>
+                      onChange({ for_each: { ...step.for_each!, max } })
+                    }
+                  />
+                )}
+              </Field>
+              <p className="text-ui-meta text-ink-muted">
+                In the prompt, <code className="font-mono">{"{item}"}</code> is
+                the current {step.for_each.artifact ? "item" : "file"}. Later
+                steps read every result as{" "}
+                <code className="font-mono">{"{step:" + step.id + "}"}</code>.
+              </p>
+            </div>
           )}
         </div>
       )}
     </div>
   );
 }
-
-// --- Agent selector ---
 
 export default memo(AdvancedStepOptions);

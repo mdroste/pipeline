@@ -26,34 +26,76 @@ const RATCHET = {
   // <select> outside ui/: use ui/Select.
   nativeSelects: 0,
   // <button> drawn with raw utilities to look like a button: ui/Button.
-  handStyledButtons: 6,
+  handStyledButtons: 1,
   // title= on <button> or <Button>: use ui/Tooltip, Button's tooltip or
   // IconButton. A title stays right only for the full text of a truncated
   // row, which is rarely a button.
-  buttonTitles: 13,
+  buttonTitles: 11,
   // Tailwind palette colors (bg-gray-200, text-red-600, border-white) in
   // TSX/TS: use the semantic colors (bg-sunken, text-danger, border-line).
-  rawPaletteColors: 16,
+  rawPaletteColors: 7,
   // theme("colors.*") in CSS: use the --ui-* tokens.
   cssThemeColors: 3,
-  // animate-spin outside ui/: use ui/Spinner.
-  handMadeSpinners: 2,
+  // animate-spin outside ui/, or @keyframes that turn something in a feature
+  // stylesheet: use ui/Spinner, or ui/WorkStatus size="row" for a state.
+  handMadeSpinners: 0,
   // fixed inset-0 outside ui/: a hand-built modal; use ui/Dialog or ui/Sheet.
-  handBuiltOverlays: 6,
+  handBuiltOverlays: 2,
   // z-[N] outside ui/: use the z-ui-* stacking scale.
   arbitraryZIndex: 0,
+  // <details> outside ui/: use ui/Fold.
+  rawDetails: 0,
+  // role="tablist" outside ui/: use ui/Tabs.
+  handWrittenTabLists: 3,
+  // h-N or w-N on <Icon>: inside a button the control sizes its icon; use
+  // Icon's size elsewhere.
+  iconSizeClasses: 0,
   // !important in CSS outside ui/ and App.css (whose accessibility and
   // print overrides need it): use :where() or a component prop instead.
-  cssImportant: 21,
+  cssImportant: 0,
+  // <table> without .ui-table (ui/layout.css), except a report's own tables.
+  handBuiltTables: 1,
+  // <progress> or role="progressbar" outside ui/: use ui/Progress.
+  handBuiltProgress: 0,
+  // ↗, ▾ or ▸ typed as an icon: use ui/ExternalLink, ui/Fold or an Icon.
+  typedIcons: 0,
+  // 24px text outside ui/: only a page title is that large, and only through
+  // PageHeader's large variant or .ui-workspace-title--large.
+  largeTitles: 1,
+  // A gray mixed from the text color in feature CSS: use --ui-hover,
+  // --ui-hover-strong, --ui-mark or --ui-diff-add. The Dashboard's heat map
+  // has the four that are left.
+  mixedGrays: 4,
+  // text-xs, text-sm, rounded, rounded-lg and the like: use the names of the
+  // scale (text-ui-meta, rounded-ui-md).
+  plainScaleNames: 0,
+  // A bare stacking number, z-10 or z-index: 5: use --ui-z-* or z-ui-*. Inside
+  // one component, calc(var(--ui-z-raised) + 1).
+  bareStacking: 0,
+  // A selector in a feature stylesheet that reaches into a shared control
+  // (.my-page .ui-button): pass the control a size or a variant.
+  restyledControls: 7,
 };
 const NATIVE_SELECT_ALLOWED = new Set([
   // "components/example/VirtualGrid.tsx",
 ]);
+// They render the Markdown of a report, which has its own table style.
+const TABLE_ALLOWED = new Set([
+  "components/ReportViewer.tsx",
+  "components/report-viewer/CompactMarkdown.tsx",
+]);
+// The hidden game draws its own controls and covers the window by itself.
+const GAME = "components/FlappyBirdGame.tsx";
+// The handle sits between a pane's sticky header and what covers the pane.
+const STACKING_ALLOWED = new Set(["components/ResizeHandle.tsx", GAME]);
 // Home keeps its color splash and the game draws its own artwork.
 const PALETTE_ALLOWED = new Set([
   "components/HomePage.tsx",
   "components/FlappyBirdGame.tsx",
 ]);
+/** Keyframes that end a full turn later, whatever their name. */
+const TURNING =
+  /@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*?[^{}]*\{[^{}]*rotate\(\s*(?:360deg|1turn)/g;
 const PALETTE =
   /(?<![\w-])(?:[\w-]+:)*(?:bg|text|border(?:-[trblxy])?|ring|ring-offset|fill|stroke|from|via|to|outline|decoration|divide|placeholder|accent|caret|shadow)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d{2,3})?(?:\/\d{1,3})?(?![\w-])/g;
 
@@ -140,29 +182,81 @@ for (const file of walk(root).filter(
       if (!NATIVE_SELECT_ALLOWED.has(name))
         add(name, "nativeSelects", openingTags(source, "select").length);
       const buttons = openingTags(source, "button");
-      add(name, "handStyledButtons", buttons.filter(handStyledButton).length);
+      if (name !== GAME)
+        add(name, "handStyledButtons", buttons.filter(handStyledButton).length);
       const titled = [...buttons, ...openingTags(source, "Button")].filter(
         (tag) => /\stitle=/.test(tag),
       );
       add(name, "buttonTitles", titled.length);
+      add(name, "rawDetails", openingTags(source, "details").length);
+      add(
+        name,
+        "handWrittenTabLists",
+        (source.match(/\brole=(?:"tablist"|\{["']tablist["']\})/g) ?? [])
+          .length,
+      );
+      add(
+        name,
+        "iconSizeClasses",
+        openingTags(source, "Icon").filter((tag) =>
+          classTokens(tag).some((token) => /^!?[hw]-(?:\d|\[)/.test(token)),
+        ).length,
+      );
+      if (!TABLE_ALLOWED.has(name))
+        add(
+          name,
+          "handBuiltTables",
+          openingTags(source, "table").filter(
+            (tag) => !classTokens(tag).includes("ui-table"),
+          ).length,
+        );
+      add(
+        name,
+        "handBuiltProgress",
+        (source.match(/<progress\b|role="progressbar"/g) ?? []).length,
+      );
+      add(name, "typedIcons", (source.match(/[↗▾▸]/g) ?? []).length);
     }
     const strings = classStrings(source).join(" ");
-    if (!PALETTE_ALLOWED.has(name))
+    if (!PALETTE_ALLOWED.has(name)) {
       add(name, "rawPaletteColors", (strings.match(PALETTE) ?? []).length);
+      add(
+        name,
+        "largeTitles",
+        (strings.match(/(?<![\w-])text-(?:2xl|ui-page)(?![\w-])/g) ?? [])
+          .length,
+      );
+    }
     add(
       name,
       "handMadeSpinners",
       (strings.match(/\banimate-spin\b/g) ?? []).length,
     );
+    if (name !== GAME)
+      add(
+        name,
+        "handBuiltOverlays",
+        (
+          strings.match(
+            /\bfixed\b[^"'`]*\binset-0\b|\binset-0\b[^"'`]*\bfixed\b/g,
+          ) ?? []
+        ).length,
+      );
     add(
       name,
-      "handBuiltOverlays",
+      "plainScaleNames",
       (
         strings.match(
-          /\bfixed\b[^"'`]*\binset-0\b|\binset-0\b[^"'`]*\bfixed\b/g,
+          /(?<![\w-])(?:text-(?:xs|sm|base|lg|xl|2xl|3xl)|rounded(?:-[trbl]{1,2})?-(?:sm|md|lg|xl|2xl|3xl)|rounded(?=["'`]|\s+[a-z]+-))(?![\w-])/g,
         ) ?? []
       ).length,
     );
+    if (!STACKING_ALLOWED.has(name))
+      add(
+        name,
+        "bareStacking",
+        (strings.match(/(?<![\w-])z-\d+(?![\w-])/g) ?? []).length,
+      );
     add(
       name,
       "arbitraryZIndex",
@@ -176,20 +270,35 @@ for (const file of walk(root).filter(
       "cssThemeColors",
       (css.match(/theme\(\s*["']colors\./g) ?? []).length,
     );
-    if (!inUi && name !== "App.css")
+    if (!inUi && name !== "App.css") {
       add(name, "cssImportant", (css.match(/!important/g) ?? []).length);
+      add(name, "handMadeSpinners", (css.match(TURNING) ?? []).length);
+      if (/--ui-control-height(?:-sm|-xs)?\s*:/.test(css))
+        failures.push(
+          `${name}: sets a control height of its own; pass size="sm" or "xs" to the controls instead`,
+        );
+      add(name, "largeTitles", (css.match(/--ui-text-page\b/g) ?? []).length);
+      add(name, "bareStacking", (css.match(/z-index:\s*-?\d/g) ?? []).length);
+      add(
+        name,
+        "restyledControls",
+        (
+          css.match(
+            /[^{}]*\.ui-(?:button|select-trigger|input|segmented|page-header|icon-button|tab|status-dot)\b[^{}]*\{/g,
+          ) ?? []
+        ).length,
+      );
+      add(
+        name,
+        "mixedGrays",
+        (css.match(/color-mix\(\s*in srgb,\s*var\(--ui-text\)/g) ?? []).length,
+      );
+    }
   }
   const matches = [...source.matchAll(tinyChrome)];
   if (matches.length > (exceptions.get(name) ?? 0))
     failures.push(
       `${name}: ${matches.length} tiny chrome sizes; use ui-text-meta or ui-text-label`,
-    );
-  if (
-    name === "components/SettingsPage.css" &&
-    /--ui-control-height(?:-sm)?:/.test(source)
-  )
-    failures.push(
-      `${name}: keep global control density; use explicit small controls for dense rows`,
     );
 }
 // --list prints each file's counts; --list=<key> only that ratchet's files.

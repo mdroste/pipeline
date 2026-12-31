@@ -49,10 +49,11 @@ describe("PipelinePage persistence", () => {
     await user.click(
       await screen.findByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Import" }));
+    await user.click(screen.getByRole("menuitem", { name: "Import…" }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Couldn't import. picker unavailable",
+        "Couldn’t import. picker unavailable",
+        "error",
       );
     });
 
@@ -74,7 +75,8 @@ describe("PipelinePage persistence", () => {
     await user.click(screen.getByRole("menuitem", { name: /Export workflow/ }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Couldn't export. save picker unavailable",
+        "Couldn’t export. save picker unavailable",
+        "error",
       );
     });
   });
@@ -223,7 +225,7 @@ describe("PipelinePage persistence", () => {
     await user.click(
       await screen.findByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 
     expect(selector).toBeDisabled();
     await user.click(
@@ -234,7 +236,7 @@ describe("PipelinePage persistence", () => {
     ).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Duplicate…" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeDisabled();
     expect(
       invoke.mock.calls.some(([command]) => command === "switch_profile"),
     ).toBe(false);
@@ -280,7 +282,7 @@ describe("PipelinePage persistence", () => {
       expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
       expect(onDirtyChange).toHaveBeenLastCalledWith(true, "deep-review");
     });
-    expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   it("does not let an async prompt reset overwrite edits made while it loads", async () => {
@@ -307,7 +309,9 @@ describe("PipelinePage persistence", () => {
     await user.click(
       screen.getByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Workflow settings" }),
+    );
     await user.click(screen.getByRole("button", { name: "Reset to generic" }));
     await user.click(
       screen.getByRole("switch", { name: "Reuse shared input context" }),
@@ -347,11 +351,14 @@ describe("PipelinePage persistence", () => {
     await user.click(
       screen.getByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Workflow settings" }),
+    );
     await user.click(screen.getByRole("button", { name: "Reset to generic" }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Couldn't reset the parallel context template. parallel template unavailable",
+        "Couldn’t reset the wrapper for parallel prompts. parallel template unavailable",
+        "error",
       );
     });
 
@@ -361,11 +368,12 @@ describe("PipelinePage persistence", () => {
       screen.getByRole("option", { name: /Prepare the document/ }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Insert generic survey" }),
+      screen.getByRole("button", { name: "Insert the general prompt" }),
     );
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Couldn't load the default document preparation prompt. orientation prompt unavailable",
+        "Couldn’t load the default document preparation prompt. orientation prompt unavailable",
+        "error",
       );
     });
   });

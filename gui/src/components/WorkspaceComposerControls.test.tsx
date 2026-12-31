@@ -104,7 +104,9 @@ it("offers only supported efforts and resets effort when changing model", () => 
     />,
   );
   expect(
-    screen.getByRole("button", { name: "Model and thinking: ChatGPT · Auto" }),
+    screen.getByRole("button", {
+      name: "Model and thinking: ChatGPT plan · Auto",
+    }),
   ).toBeInTheDocument();
   open();
   expect(screen.getByRole("option", { name: /Automatic/ })).toHaveAttribute(
@@ -139,7 +141,7 @@ it("offers only supported efforts and resets effort when changing model", () => 
   ).toEqual(["Default · Medium", "Medium", "High"]);
   expect(
     screen.getByRole("button", {
-      name: "Model and thinking: ChatGPT · Example · Medium",
+      name: "Model and thinking: ChatGPT plan · Example · Medium",
     }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("option", { name: "High" }));
@@ -182,7 +184,7 @@ it("shows saved unavailable settings without silently selecting replacements", (
   );
   expect(
     screen.getByRole("button", {
-      name: "Model and thinking: ChatGPT · removed-model · Ultra",
+      name: "Model and thinking: ChatGPT plan · removed-model · Ultra",
     }),
   ).toHaveAttribute("data-warning", "true");
   open();
@@ -209,7 +211,7 @@ it("explains why choices are locked while the assistant works", () => {
   );
   open();
   expect(screen.getByRole("note")).toHaveTextContent(
-    "Wait for the response to finish before changing these settings.",
+    "Wait for the answer to finish before changing these settings.",
   );
   fireEvent.click(screen.getByRole("option", { name: /Automatic/ }));
   expect(screen.getByRole("combobox", { name: "Thinking" })).toBeDisabled();
@@ -261,10 +263,10 @@ it("offers Claude subscription mode and hides ChatGPT account information", asyn
   open();
   expect(
     screen.getByRole("combobox", { name: "Connection" }),
-  ).toHaveTextContent("Claude Code");
+  ).toHaveTextContent("Claude plan");
   fireEvent.click(screen.getByRole("combobox", { name: "Connection" }));
   expect(load).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("option", { name: "ChatGPT" }));
+  fireEvent.click(screen.getByRole("option", { name: "ChatGPT plan" }));
   expect(change).toHaveBeenCalledWith("codex");
 });
 
@@ -291,9 +293,12 @@ it("shows Claude usage once Claude Code has reported it", async () => {
   );
   expect(usage).not.toHaveBeenCalled();
   open();
-  await screen.findByText("18% of your 5-hour limit left");
-  fireEvent.click(screen.getByText("Claude usage"));
-  expect(screen.getByText(/Reported by Claude Code at/)).toBeVisible();
+  fireEvent.click(await screen.findByText("Claude usage"));
+  expect(
+    await screen.findByText(
+      /^18% of your 5-hour limit left · as of \d{1,2}:\d{2}/,
+    ),
+  ).toBeVisible();
 });
 
 it("explains when Claude has not reported usage yet", async () => {
@@ -310,7 +315,7 @@ it("explains when Claude has not reported usage yet", async () => {
     />,
   );
   open();
-  await screen.findByText(/Usage will appear after Claude’s next reply/);
+  await screen.findByText(/Usage will appear after Claude’s next answer/);
 });
 
 it("summarizes Claude usage reports without inventing percentages", () => {
@@ -356,7 +361,7 @@ it("shows each Claude window with its own observation time", async () => {
     ...report,
     rateLimitType: "seven_day",
     usedPercent: 10,
-    observedAt: Date.now() - 3600_000,
+    observedAt: Date.now() - 48 * 3600_000,
   };
   render(
     <WorkspaceComposerControls
@@ -373,10 +378,12 @@ it("shows each Claude window with its own observation time", async () => {
     />,
   );
   open();
-  await screen.findByText("60% of your 5-hour limit left");
+  await screen.findByText(/^60% of your 5-hour limit left · as of \d/);
   fireEvent.click(screen.getByText("Claude usage"));
-  expect(screen.getByText("90% of your weekly limit left")).toBeVisible();
-  expect(screen.getAllByText(/Reported by Claude Code at/)).toHaveLength(2);
+  // An older report names its day too.
+  expect(
+    screen.getByText(/^90% of your weekly limit left · as of \w+ \d/),
+  ).toBeVisible();
 });
 
 it("offers API and custom connections with an editable model ID", () => {
@@ -397,14 +404,14 @@ it("offers API and custom connections with an editable model ID", () => {
   fireEvent.click(screen.getByRole("button", { name: /Model and thinking/ }));
   fireEvent.click(screen.getByRole("combobox", { name: "Connection" }));
   for (const name of [
-    "OpenAI API",
-    "Anthropic API",
-    "Gemini API",
-    "Local / custom",
+    "OpenAI API key",
+    "Anthropic API key",
+    "Gemini API key",
+    "Local or custom server",
   ]) {
     expect(screen.getByRole("option", { name })).toBeInTheDocument();
   }
-  fireEvent.click(screen.getByRole("option", { name: "OpenAI API" }));
+  fireEvent.click(screen.getByRole("option", { name: "OpenAI API key" }));
   expect(runtimeChange).toHaveBeenCalledWith("openai-api");
   const field = screen.getByRole("textbox", { name: "Model ID" });
   fireEvent.change(field, { target: { value: "another" } });
@@ -479,7 +486,7 @@ it("filters long catalogs and keeps keyboard selection and dismissal usable", ()
   fireEvent.keyDown(result, { key: "Enter" });
   expect(change).toHaveBeenLastCalledWith("model-19", "");
   fireEvent.change(search, { target: { value: "no-match" } });
-  expect(screen.getByRole("status")).toHaveTextContent("No matching models.");
+  expect(screen.getByRole("status")).toHaveTextContent("No matches.");
   fireEvent.keyDown(search, { key: "Escape" });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(
@@ -541,7 +548,7 @@ it.each(["combined", "separate"] as const)(
         name: new RegExp(`${label}$`),
       });
       expect(within(chip).getByText(label)).toBeVisible();
-      expect(screen.getByText("ChatGPT · Auto")).toBeVisible();
+      expect(screen.getByText("ChatGPT plan · Auto")).toBeVisible();
       expect(chip).toHaveAttribute("aria-expanded", "false");
     }
   },
@@ -565,7 +572,9 @@ describe("separate selectors", () => {
       screen.queryByRole("button", { name: /^Model and thinking/ }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /thinking$/ })).toBeNull();
-    const model = screen.getByRole("button", { name: "Model: ChatGPT · Auto" });
+    const model = screen.getByRole("button", {
+      name: "Model: ChatGPT plan · Auto",
+    });
     fireEvent.click(model);
     const dialog = screen.getByRole("dialog", { name: "Model and thinking" });
     expect(within(dialog).queryByText("Access")).toBeNull();
@@ -623,7 +632,7 @@ describe("separate selectors", () => {
     expect(chip).toHaveFocus();
   });
 
-  it("names the level a saved access mode sets and offers the project's again", () => {
+  it("names the level a saved access mode sets and offers the project’s again", () => {
     const onAccessChange = vi.fn();
     render(
       <WorkspaceComposerControls
@@ -724,7 +733,7 @@ describe("separate selectors", () => {
     ).toHaveTextContent("Ultra · unavailable");
   });
 
-  it("locks every selector's choices while the assistant works", () => {
+  it("locks every selector’s choices while the assistant works", () => {
     const change = vi.fn();
     const onAccessChange = vi.fn();
     render(
@@ -748,7 +757,7 @@ describe("separate selectors", () => {
       screen.getByRole("dialog", { name: "Model and thinking" }),
     ).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent(
-      "Wait for the response to finish before changing these settings.",
+      "Wait for the answer to finish before changing these settings.",
     );
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.click(
@@ -806,7 +815,7 @@ describe("separate selectors", () => {
       screen.getByRole("button", { name: "Access: Ask before changes" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Model: Anthropic API · Auto" }),
+      screen.getByRole("button", { name: "Model: Anthropic API key · Auto" }),
     ).toBeInTheDocument();
   });
 
@@ -827,7 +836,7 @@ describe("separate selectors", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Access:/ }));
     expect(usage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    await screen.findByText(/Usage will appear after Claude’s next reply/);
+    await screen.findByText(/Usage will appear after Claude’s next answer/);
     expect(usage).toHaveBeenCalledTimes(1);
   });
 });

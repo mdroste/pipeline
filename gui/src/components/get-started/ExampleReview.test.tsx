@@ -102,7 +102,7 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
   await user.click(screen.getByRole("button", { name: "Skip to results" }));
   await user.click(screen.getByRole("button", { name: "Explore freely" }));
   const finish = within(dialog).getByRole("button", {
-    name: "Finish tutorial",
+    name: "Close example",
   });
   expect(finish.closest(".review-tutorial-completion")).toBeVisible();
   expect(dialog.querySelector(".review-tutorial-coach")).toBeNull();
@@ -144,9 +144,9 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
         expanded: false,
       }),
     );
-  expect(within(dialog).getAllByLabelText(/^Quote found\./)).toHaveLength(2);
+  expect(within(dialog).getAllByLabelText(/^Found\./)).toHaveLength(2);
   expect(within(dialog).getByLabelText(/^Partial match\./)).toBeVisible();
-  expect(within(dialog).getByLabelText(/^Quote not found\./)).toBeVisible();
+  expect(within(dialog).getByLabelText(/^Not found\./)).toBeVisible();
 
   expect(
     within(dialog).queryByRole("button", {

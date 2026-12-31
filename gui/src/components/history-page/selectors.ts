@@ -12,7 +12,7 @@ export const HISTORY_STATUS_TABS: { value: HistoryStatusTab; label: string }[] =
   [
     { value: "all", label: "All" },
     { value: "running", label: "Running" },
-    { value: "attention", label: "Needs attention" },
+    { value: "attention", label: "Needs you" },
     { value: "finished", label: "Finished" },
     { value: "stopped", label: "Stopped" },
   ];

@@ -2,19 +2,13 @@
 // check them against the interface when either changes.
 import type { ReactNode } from "react";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
+import { ACCESS_LEVELS, FILE_CHANGES_ALLOWED } from "../../lib/assistantAccess";
 import { REPORT_WORKSPACE_TABS } from "../../lib/productMetadata";
 import type { HelpSection } from "../../lib/router";
 import { workspaceSections } from "../../lib/workspaceNavigation";
 import { MOD, SHORTCUT_KEYS, comboLabel } from "../app/shortcuts";
-import {
-  Code,
-  ExternalLink,
-  Keys,
-  Label,
-  Place,
-  Terms,
-  useHelp,
-} from "./parts";
+import { Code, Keys, Label, Place, Terms, useHelp } from "./parts";
 
 export interface HelpTopic {
   id: HelpSection;
@@ -105,7 +99,7 @@ function SetupBody() {
             description: (
               <>
                 Install Claude Code and run <Code>claude auth login</Code> in a
-                terminal. Then confirm the Claude plan notice on the Anthropic
+                terminal. Then confirm the Claude plan notice on the Claude
                 card.
               </>
             ),
@@ -212,9 +206,8 @@ function ReviewsBody() {
         }))}
       />
       <p>
-        Pipeline looks up every quotation in your document. If a finding is
-        marked <Label>Quote not found</Label>, check the source before you rely
-        on it.
+        Pipeline looks up every quote in your document. If a finding is marked{" "}
+        <Label>Quote: not found</Label>, check the source before you rely on it.
       </p>
 
       <h2>Share and compare</h2>
@@ -336,7 +329,7 @@ function PdfsBody() {
           {
             name: "Automatic",
             description:
-              "Uses the Full Parser if it’s installed, and otherwise your selected model. This is the default.",
+              "Uses the Full Parser if it’s installed, and otherwise your model. This is the default.",
           },
           {
             name: "Full Parser",
@@ -351,12 +344,12 @@ function PdfsBody() {
             ),
           },
           {
-            name: "Selected model",
+            name: "Your model",
             description:
               "Your model reads the PDF a few pages at a time. This adds to your usage.",
           },
           {
-            name: "pdftotext",
+            name: "Text layer",
             description:
               "The fastest method. It loses the page layout and usually loses equations.",
           },
@@ -365,11 +358,11 @@ function PdfsBody() {
       <p>
         Set the default in{" "}
         <Place
-          name="Settings › Reviews › PDF extraction"
+          name="Settings › Reviews › PDF reading"
           onOpen={open.settings("workflow", "workflow-extraction")}
         />
-        . To change it for one review, use <Label>Read this PDF with</Label> on
-        New review.
+        . To change it for one review, use <Label>Read this PDF with</Label>{" "}
+        under <Label>More options</Label> on New review.
       </p>
       <p>
         To see the text your reviewers saw, open <Label>Sources</Label> in the
@@ -384,8 +377,8 @@ function ProjectsBody() {
   return (
     <>
       <p>
-        A project keeps a paper’s folder, documents, notes, reviews, and
-        conversations together.
+        A project keeps a paper’s files, notes, reviews and conversations
+        together.
       </p>
 
       <h2>Create a project</h2>
@@ -400,10 +393,10 @@ function ProjectsBody() {
         <Label>Open folder…</Label> in the ⋯ menu.
       </p>
       <p>
-        <Label>Read only</Label> lets assistants read the folder.{" "}
-        <Label>Allow edits</Label> also lets them change files. They work on a
-        separate copy by default, and your folder changes when you accept their
-        edits under <Label>Changes › Assistant edits</Label>.
+        Assistants can read the folder. To let them change files too, set{" "}
+        <Label>{FILE_CHANGES_ALLOWED}</Label> to <Label>Yes</Label>. They work
+        on a separate copy by default, and your folder changes when you accept
+        their edits under <Label>Changes › Assistant edits</Label>.
       </p>
 
       <h2>What’s in a project</h2>
@@ -437,7 +430,8 @@ function ConversationsBody() {
             description: (
               <>
                 The menu beside the model sets what the assistant may do, from{" "}
-                <Label>Read only</Label> to <Label>Work freely</Label>.
+                <Label>{ACCESS_LEVELS.read}</Label> to{" "}
+                <Label>{ACCESS_LEVELS.free}</Label>.
               </>
             ),
           },
@@ -455,7 +449,7 @@ function ConversationsBody() {
             name: "Profile",
             description: (
               <>
-                <Label>Assistant settings…</Label> in the conversation menu has
+                <Label>Assistant settings</Label> in the conversation menu has
                 profiles for research, writing, and data work.
               </>
             ),
@@ -475,7 +469,7 @@ function ConversationsBody() {
           },
         ]}
       />
-      <p>A reply keeps running when you switch to another conversation.</p>
+      <p>An answer keeps running when you switch to another conversation.</p>
     </>
   );
 }
@@ -488,11 +482,14 @@ const AUTOMATION_STARTS = [
     "Researches a question and reviews its findings in rounds.",
   ],
   [
-    "Discover research projects",
-    "Explores a topic, compares proposals, and develops the papers you pick.",
+    "Discover research ideas",
+    "Explores a topic, compares ideas, and develops the ones you pick into papers.",
   ],
   ["Wait for input", "Asks you for something, then continues."],
-  ["Custom steps", "Runs your own sequence of messages, reviews, and checks."],
+  [
+    "Custom steps",
+    "Runs your own sequence of messages, reviews, and commands.",
+  ],
 ] as const;
 
 function AutomationsBody() {
@@ -571,6 +568,8 @@ function ShortcutsBody() {
         items={[
           ["Find text in a report, PDF, or notebook", [MOD, "F"]],
           ["Find a file by name in Files", [MOD, "P"]],
+          ["Previous file in Files", SHORTCUT_KEYS.previousFile],
+          ["Next file in Files", SHORTCUT_KEYS.nextFile],
           ["Ask a question about the project", [MOD, "J"]],
           ["Save the open file", [MOD, "S"]],
         ]}
@@ -579,7 +578,7 @@ function ShortcutsBody() {
       <Shortcuts
         items={[
           ["Send a message", ["Enter"]],
-          ["Stop the response", ["Esc"]],
+          ["Stop the answer", ["Esc"]],
           ["Edit your last message, from an empty message box", ["↑"]],
         ]}
       />
@@ -598,7 +597,10 @@ function ShortcutsBody() {
 function BackupBody() {
   const open = useOpen();
   const storage = (
-    <Place name="Settings › Data & Storage" onOpen={open.settings("storage")} />
+    <Place
+      name="Settings › Data and storage"
+      onOpen={open.settings("storage")}
+    />
   );
   return (
     <>
@@ -609,14 +611,13 @@ function BackupBody() {
             description: (
               <>
                 Saves every project and conversation in one file. In {storage},
-                choose <Label>Manage research data</Label>, then{" "}
-                <Label>Export research backup</Label>. It leaves out project
-                folders, reviews, automations, and sign-ins.
+                choose <Label>Back up research data…</Label>. It leaves out
+                project folders, reviews, automations, Trash, and sign-ins.
               </>
             ),
           },
           {
-            name: "Project package",
+            name: "Share project",
             description: (
               <>
                 Sends the research you select to a coauthor. Open{" "}
@@ -636,6 +637,45 @@ function BackupBody() {
         ]}
       />
       <p>Back up your project folders and data files separately.</p>
+
+      <h2>Sync with Dropbox</h2>
+      <ul>
+        <li>
+          Use the Dropbox desktop app. Pipeline makes a folder called Pipeline
+          Sync inside the one you choose. Make it available offline.
+        </li>
+        <li>
+          On another computer, wait until Dropbox shows Pipeline Sync. Then
+          choose the same Dropbox folder.
+        </li>
+        <li>
+          Sync is for your own computers. Pipeline Sync holds your whole
+          library, including the text of your research and conversations. To
+          work with a coauthor, use Git or <Label>Share project</Label>.
+        </li>
+        <li>
+          Project folders don’t sync. Keep them in Dropbox or Git, and attach
+          each computer’s copy in <Label>Project settings</Label>.
+        </li>
+        <li>Let Dropbox finish uploading before you switch computers.</li>
+        <li>
+          Changes to different parts of a record combine. Changes to the same
+          part, and permanent deletions, wait for you to choose.
+        </li>
+        <li>
+          To hide something on every computer, move the project to Trash or
+          archive the conversation.
+        </li>
+        <li>
+          Saved documents can hold files up to 256 MB each. Anything that can’t
+          sync is listed under pending records.
+        </li>
+        <li>
+          If you move or rename your Dropbox folder, choose{" "}
+          <Label>Reconnect folder…</Label> under <Label>Manage sync</Label>.
+        </li>
+        <li>Use the same version of Pipeline on every computer.</li>
+      </ul>
 
       <h2>Where Pipeline saves your work</h2>
       <Terms
@@ -694,7 +734,9 @@ function PrivacyBody() {
         API keys are encrypted.
       </p>
       <p>
-        <ExternalLink url={PRIVACY_URL}>Full privacy details</ExternalLink>
+        <ExternalLink url={PRIVACY_URL} className="help-link">
+          Full privacy details
+        </ExternalLink>
       </p>
     </>
   );
@@ -737,10 +779,7 @@ function TroubleshootingBody() {
           description: (
             <>
               Review the LaTeX or Word source instead, or choose another{" "}
-              <Place
-                name="PDF extraction"
-                onOpen={() => showTopic("documents")}
-              />{" "}
+              <Place name="PDF reading" onOpen={() => showTopic("documents")} />{" "}
               method and run the review again.
             </>
           ),
@@ -748,7 +787,7 @@ function TroubleshootingBody() {
         {
           name: "Something else",
           description: (
-            <ExternalLink url={ISSUES_URL}>
+            <ExternalLink url={ISSUES_URL} className="help-link">
               Report a problem on GitHub
             </ExternalLink>
           ),
@@ -764,7 +803,7 @@ export const TOPIC_GROUPS: readonly (readonly HelpTopic[])[] = [
     { id: "setup", title: "Getting started", Body: SetupBody },
     { id: "reviews", title: "Reviews", Body: ReviewsBody },
     { id: "workflows", title: "Workflows", Body: WorkflowsBody },
-    { id: "documents", title: "PDF extraction", Body: PdfsBody },
+    { id: "documents", title: "PDF reading", Body: PdfsBody },
     { id: "projects", title: "Projects", Body: ProjectsBody },
     { id: "conversations", title: "Conversations", Body: ConversationsBody },
     { id: "automations", title: "Automations", Body: AutomationsBody },

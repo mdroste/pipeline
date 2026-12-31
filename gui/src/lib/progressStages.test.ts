@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProgressStages, numberedStages } from "./progressStages";
+import { buildProgressStages } from "./progressStages";
 import type { ExecutionPlanStage } from "./reviewTypes";
 import type { RuntimeStage } from "./reviewRuntimeTypes";
 import { syncWithQueue } from "./runViews";
@@ -60,7 +60,7 @@ describe("a step repeated over parts of the work", () => {
     }).stages[0];
   };
 
-  it("takes the step's name and lists what each run works on", () => {
+  it("takes the step’s name and lists what each run works on", () => {
     const stage = wave(["rewrite"], ["Write new versions"], {
       "rewrite/item_001": "Sentences 1–12",
       "rewrite/item_002": "Sentences 13–24",
@@ -88,7 +88,7 @@ describe("a step repeated over parts of the work", () => {
   });
 });
 
-describe("Deslopify's steps", () => {
+describe("Deslopify’s steps", () => {
   const step = (
     id: string,
     label: string,
@@ -309,7 +309,7 @@ describe("bookkeeping steps", () => {
 });
 
 describe("buildProgressStages", () => {
-  it("lists a resumed run's whole schedule when it starts at the reviewers", () => {
+  it("lists a resumed run’s whole schedule when it starts at the reviewers", () => {
     // A resumed run reuses preparation and announces the reviewer wave first.
     const reviewers: RuntimeStage = {
       id: "wave-1-parallel",
@@ -335,19 +335,6 @@ describe("buildProgressStages", () => {
       ["dispatching", "active"],
       ["synthesizing", "pending"],
       ["done", "pending"],
-    ]);
-    // Preview folds preparation into the first numbered step.
-    expect(
-      numberedStages(stages).map(({ kind, status, number }) => ({
-        kind,
-        status,
-        number,
-      })),
-    ).toEqual([
-      { kind: "processing", status: "done", number: 1 },
-      { kind: "dispatching", status: "active", number: 2 },
-      { kind: "synthesizing", status: "pending", number: 3 },
-      { kind: "done", status: "pending", number: null },
     ]);
   });
 
@@ -407,7 +394,7 @@ describe("buildProgressStages", () => {
     ]);
   });
 
-  it("keeps the workflow's order and leaves out optional steps that were skipped", () => {
+  it("keeps the workflow’s order and leaves out optional steps that were skipped", () => {
     const stage = (passes: RuntimeStage["passes"]): RuntimeStage => ({
       id: "wave-1-parallel",
       kind: "dispatching",

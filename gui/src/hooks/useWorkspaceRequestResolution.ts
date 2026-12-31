@@ -48,7 +48,7 @@ export default function useWorkspaceRequestResolution(
         uncertain.current.delete(key);
       } catch {
         report(
-          "Could not refresh pending approvals. Retry to check their current status before sending another decision.",
+          "Couldn’t refresh pending approvals. Retry to check their current status before sending another decision.",
         );
       }
     } finally {

@@ -281,7 +281,7 @@ pub(super) fn run(
 /// A NUL-separated list of literal paths. A file instead of arguments keeps a
 /// first commit of thousands of files under the command-line limit.
 fn path_list(paths: &[&str]) -> WorkbenchResult<tempfile::NamedTempFile> {
-    let mut list = tempfile::NamedTempFile::new().map_err(err)?;
+    let mut list = crate::private_temp::file(".paths").map_err(err)?;
     list.write_all(paths.join("\0").as_bytes()).map_err(err)?;
     list.flush().map_err(err)?;
     Ok(list)

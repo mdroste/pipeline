@@ -36,6 +36,8 @@ export function legacyManuscriptPaths(workspace: string, checkpoint = "") {
   );
 }
 
+/** A damaged entry has no value: nothing can show or save it, so it must not
+ * stop a build. It stays in storage. */
 export function legacyManuscriptDraft(
   workspace: string,
   checkpoint: string,
@@ -43,10 +45,9 @@ export function legacyManuscriptDraft(
 ) {
   const key = fileKey(workspace, checkpoint, path);
   const raw = localStorage.getItem(key);
-  const value: LegacyManuscriptDraft | null = JSON.parse(raw ?? "null");
   return {
     raw,
-    value,
+    value: readDraft(key),
     remove() {
       localStorage.removeItem(key);
     },

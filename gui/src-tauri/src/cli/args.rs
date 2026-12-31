@@ -321,14 +321,14 @@ pub(super) fn parse_cli(args: &[String]) -> Result<ParseAction, String> {
         return Ok(ParseAction::Help(MAIN_HELP));
     };
     match command {
-        "run" => parse_run(&split_inline_values(&args[1..])),
-        "check" => parse_check(&split_inline_values(&args[1..])),
-        "batch" => parse_batch(&split_inline_values(&args[1..])),
+        "run" => parse_run(&args[1..]),
+        "check" => parse_check(&args[1..]),
+        "batch" => parse_batch(&args[1..]),
         "workflow" => parse_workflow(&args[1..]),
         "profiles" => parse_profiles(&args[1..]),
         "engines" => parse_engines(&args[1..]),
         "models" => parse_models(&args[1..]),
-        "project" => parse_project(&split_inline_values(&args[1..])),
+        "project" => parse_project(&args[1..]),
         "help" => parse_help(&args[1..]),
         "--help" | "-h" => {
             reject_trailing(&args[1..], "--help")?;
@@ -359,47 +359,49 @@ fn parse_help(args: &[String]) -> Result<ParseAction, String> {
 }
 
 fn parse_check(args: &[String]) -> Result<ParseAction, String> {
+    let mut args = args.to_vec();
     let mut parsed = CheckArgs::default();
     let mut index = 0;
     while index < args.len() {
+        split_inline_value(&mut args, index);
         match args[index].as_str() {
             "--help" | "-h" => return Ok(ParseAction::Help(CHECK_HELP)),
             "--input" | "-i" => {
-                let value = next_value(args, &mut index, "--input")?;
+                let value = next_value(&args, &mut index, "--input")?;
                 set_once(&mut parsed.input, value, "--input")?;
             }
             "--interpret-as" => {
-                let value = next_value(args, &mut index, "--interpret-as")?;
+                let value = next_value(&args, &mut index, "--interpret-as")?;
                 let value = normalize_input_interpretation(&value)?;
                 set_once(&mut parsed.input_interpretation, value, "--interpret-as")?;
             }
             "--profile" | "-p" => {
-                let value = next_value(args, &mut index, "--profile")?;
+                let value = next_value(&args, &mut index, "--profile")?;
                 set_once(&mut parsed.profile_id, value, "--profile")?;
             }
             "--workflow" | "-w" => {
-                let value = next_value(args, &mut index, "--workflow")?;
+                let value = next_value(&args, &mut index, "--workflow")?;
                 set_once(&mut parsed.workflow_path, value, "--workflow")?;
             }
             "--author-note" => {
-                let value = next_value(args, &mut index, "--author-note")?;
+                let value = next_value(&args, &mut index, "--author-note")?;
                 set_once(&mut parsed.author_note, value, "--author-note")?;
             }
             "--var" => {
-                let value = next_value(args, &mut index, "--var")?;
+                let value = next_value(&args, &mut index, "--var")?;
                 insert_assignment(&mut parsed.variables, &value, "--var", true)?;
             }
             "--attach" => parsed
                 .attachments
-                .push(next_value(args, &mut index, "--attach")?),
+                .push(next_value(&args, &mut index, "--attach")?),
             "--extra-input" => {
-                let value = next_value(args, &mut index, "--extra-input")?;
+                let value = next_value(&args, &mut index, "--extra-input")?;
                 insert_assignment(&mut parsed.extra_inputs, &value, "--extra-input", false)?;
             }
             "--json" if !parsed.json => parsed.json = true,
             "--json" => return Err("check: --json may be specified only once".to_string()),
-            flag if parse_limit(flag, args, &mut index, &mut parsed.limits, "check")? => {}
-            flag if parse_model(flag, args, &mut index, &mut parsed.model, "check")? => {}
+            flag if parse_limit(flag, &args, &mut index, &mut parsed.limits, "check")? => {}
+            flag if parse_model(flag, &args, &mut index, &mut parsed.model, "check")? => {}
             unknown => return Err(format!("check: unknown argument '{unknown}'")),
         }
         index += 1;
@@ -413,51 +415,53 @@ fn parse_check(args: &[String]) -> Result<ParseAction, String> {
 }
 
 fn parse_run(args: &[String]) -> Result<ParseAction, String> {
+    let mut args = args.to_vec();
     let mut parsed = RunArgs::default();
     let mut index = 0;
     while index < args.len() {
+        split_inline_value(&mut args, index);
         match args[index].as_str() {
             "--help" | "-h" => return Ok(ParseAction::Help(RUN_HELP)),
             "--input" | "-i" => {
-                let value = next_value(args, &mut index, "--input")?;
+                let value = next_value(&args, &mut index, "--input")?;
                 set_once(&mut parsed.input, value, "--input")?;
             }
             "--interpret-as" => {
-                let value = next_value(args, &mut index, "--interpret-as")?;
+                let value = next_value(&args, &mut index, "--interpret-as")?;
                 let value = normalize_input_interpretation(&value)?;
                 set_once(&mut parsed.input_interpretation, value, "--interpret-as")?;
             }
             "--profile" | "-p" => {
-                let value = next_value(args, &mut index, "--profile")?;
+                let value = next_value(&args, &mut index, "--profile")?;
                 set_once(&mut parsed.profile_id, value, "--profile")?;
             }
             "--workflow" | "-w" => {
-                let value = next_value(args, &mut index, "--workflow")?;
+                let value = next_value(&args, &mut index, "--workflow")?;
                 set_once(&mut parsed.workflow_path, value, "--workflow")?;
             }
             "--author-note" => {
-                let value = next_value(args, &mut index, "--author-note")?;
+                let value = next_value(&args, &mut index, "--author-note")?;
                 set_once(&mut parsed.author_note, value, "--author-note")?;
             }
             "--var" => {
-                let value = next_value(args, &mut index, "--var")?;
+                let value = next_value(&args, &mut index, "--var")?;
                 insert_assignment(&mut parsed.variables, &value, "--var", true)?;
             }
             "--attach" => parsed
                 .attachments
-                .push(next_value(args, &mut index, "--attach")?),
+                .push(next_value(&args, &mut index, "--attach")?),
             "--extra-input" => {
-                let value = next_value(args, &mut index, "--extra-input")?;
+                let value = next_value(&args, &mut index, "--extra-input")?;
                 insert_assignment(&mut parsed.extra_inputs, &value, "--extra-input", false)?;
             }
             "--out" | "-o" => {
-                let value = next_value(args, &mut index, "--out")?;
+                let value = next_value(&args, &mut index, "--out")?;
                 set_once(&mut parsed.out, value, "--out")?;
             }
             "--force" if !parsed.force => parsed.force = true,
             "--force" => return Err("run: --force may be specified only once".to_string()),
-            flag if parse_limit(flag, args, &mut index, &mut parsed.limits, "run")? => {}
-            flag if parse_model(flag, args, &mut index, &mut parsed.model, "run")? => {}
+            flag if parse_limit(flag, &args, &mut index, &mut parsed.limits, "run")? => {}
+            flag if parse_model(flag, &args, &mut index, &mut parsed.model, "run")? => {}
             unknown => return Err(format!("run: unknown argument '{unknown}'")),
         }
         index += 1;
@@ -474,47 +478,49 @@ fn parse_run(args: &[String]) -> Result<ParseAction, String> {
 }
 
 fn parse_batch(args: &[String]) -> Result<ParseAction, String> {
+    let mut args = args.to_vec();
     let mut parsed = BatchArgs::default();
     let mut input_dir = None;
     let mut index = 0;
     while index < args.len() {
+        split_inline_value(&mut args, index);
         match args[index].as_str() {
             "--help" | "-h" => return Ok(ParseAction::Help(BATCH_HELP)),
             "--input-dir" | "-i" => {
-                let value = next_value(args, &mut index, "--input-dir")?;
+                let value = next_value(&args, &mut index, "--input-dir")?;
                 set_once(&mut input_dir, value, "--input-dir")?;
             }
             "--profile" | "-p" => {
-                let value = next_value(args, &mut index, "--profile")?;
+                let value = next_value(&args, &mut index, "--profile")?;
                 set_once(&mut parsed.profile_id, value, "--profile")?;
             }
             "--workflow" | "-w" => {
-                let value = next_value(args, &mut index, "--workflow")?;
+                let value = next_value(&args, &mut index, "--workflow")?;
                 set_once(&mut parsed.workflow_path, value, "--workflow")?;
             }
             "--author-note" => {
-                let value = next_value(args, &mut index, "--author-note")?;
+                let value = next_value(&args, &mut index, "--author-note")?;
                 set_once(&mut parsed.author_note, value, "--author-note")?;
             }
             "--var" => {
-                let value = next_value(args, &mut index, "--var")?;
+                let value = next_value(&args, &mut index, "--var")?;
                 insert_assignment(&mut parsed.variables, &value, "--var", true)?;
             }
             "--attach" => parsed
                 .attachments
-                .push(next_value(args, &mut index, "--attach")?),
+                .push(next_value(&args, &mut index, "--attach")?),
             "--extra-input" => {
-                let value = next_value(args, &mut index, "--extra-input")?;
+                let value = next_value(&args, &mut index, "--extra-input")?;
                 insert_assignment(&mut parsed.extra_inputs, &value, "--extra-input", false)?;
             }
             "--out-dir" | "-o" => {
-                let value = next_value(args, &mut index, "--out-dir")?;
+                let value = next_value(&args, &mut index, "--out-dir")?;
                 set_once(&mut parsed.out_dir, value, "--out-dir")?;
             }
             "--force" if !parsed.force => parsed.force = true,
             "--force" => return Err("batch: --force may be specified only once".to_string()),
-            flag if parse_limit(flag, args, &mut index, &mut parsed.limits, "batch")? => {}
-            flag if parse_model(flag, args, &mut index, &mut parsed.model, "batch")? => {}
+            flag if parse_limit(flag, &args, &mut index, &mut parsed.limits, "batch")? => {}
+            flag if parse_model(flag, &args, &mut index, &mut parsed.model, "batch")? => {}
             unknown => return Err(format!("batch: unknown argument '{unknown}'")),
         }
         index += 1;
@@ -752,18 +758,20 @@ fn parse_project(args: &[String]) -> Result<ParseAction, String> {
             "project {verb}: --json, --format, and --agents cannot be combined or repeated"
         )),
     };
+    let mut rest = rest.to_vec();
     let mut index = 0;
     while index < rest.len() {
+        split_inline_value(&mut rest, index);
         match rest[index].as_str() {
             "--root" => {
-                let value = next_value(rest, &mut index, "--root")?;
+                let value = next_value(&rest, &mut index, "--root")?;
                 set_once(&mut parsed.root, value, "--root")?;
             }
             "--json" => choose(ProjectOutput::Json)?,
             "--no-fail" if action == ProjectAction::Checks => parsed.no_fail = true,
             "--agents" if action == ProjectAction::Map => choose(ProjectOutput::Agents)?,
             "--format" if action == ProjectAction::Map => {
-                choose(match next_value(rest, &mut index, "--format")?.as_str() {
+                choose(match next_value(&rest, &mut index, "--format")?.as_str() {
                     "text" => ProjectOutput::Text,
                     "markdown" => ProjectOutput::Markdown,
                     other => {
@@ -796,23 +804,22 @@ fn normalize_engine_id(value: &str) -> Result<String, String> {
     }
 }
 
-/// Accepts `--flag=value` by splitting it into the flag and its value.
-fn split_inline_values(args: &[String]) -> Vec<String> {
-    let mut split = Vec::with_capacity(args.len());
-    for arg in args {
-        let inline = arg.strip_prefix("--").and_then(|rest| rest.split_once('='));
-        match inline {
-            Some((name, value))
-                if name.starts_with(|c: char| c.is_ascii_lowercase())
-                    && name.chars().all(|c| c.is_ascii_lowercase() || c == '-') =>
-            {
-                split.push(format!("--{name}"));
-                split.push(value.to_string());
-            }
-            _ => split.push(arg.clone()),
-        }
+/// Accepts `--flag=value` at `index` by splitting it into the flag and its
+/// value. Call it only where an option is expected: a value may itself start
+/// with `--word=`.
+fn split_inline_value(args: &mut Vec<String>, index: usize) {
+    let Some((name, value)) = args[index]
+        .strip_prefix("--")
+        .and_then(|rest| rest.split_once('='))
+    else {
+        return;
+    };
+    if name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    {
+        let pair = [format!("--{name}"), value.to_string()];
+        args.splice(index..=index, pair);
     }
-    split
 }
 
 /// Whether a token is shaped like an option (`--name` or `-x`) rather than a

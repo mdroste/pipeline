@@ -23,12 +23,7 @@ import {
   focusSettingsTarget,
 } from "./settings/navigation";
 export type { SettingsSection } from "./settings/navigation";
-import {
-  SettingsCard,
-  ProviderHeader,
-  SectionHeader,
-  Toggle,
-} from "./settings/controls";
+import { SettingsCard } from "./settings/controls";
 import {
   ModelDefaultsSection,
   WorkflowSection,
@@ -42,7 +37,6 @@ import PangramSettings from "./settings/PangramSettings";
 import { RunRetention } from "./settings/HistorySettings";
 import {
   AppearanceSettings,
-  EditorSettings,
   StartupSettings,
   ConversationBehavior,
 } from "./settings/PreferenceSettings";
@@ -51,31 +45,30 @@ import AboutYouSettings from "./settings/AboutYouSettings";
 import NotificationSettings from "./settings/NotificationSettings";
 import AdvancedSettings from "./settings/AdvancedSettings";
 import AppVersionSettings from "./settings/AppVersionSettings";
-import ConnectionStatus from "./settings/ConnectionStatus";
 import DefaultModelSettings from "./settings/DefaultModelSettings";
 import {
   SettingsOperations,
   ReviewSaveState,
   ReviewSaveFeedback,
-  type SaveState,
 } from "./settings/SaveState";
+import type { SaveState } from "./SaveFeedback";
 import {
   searchSettings,
   settingsSearchEntries,
   type SettingsSearchEntry,
 } from "./settings/search";
 import { useParserControls } from "./settings/useParserControls";
-import { confirmDiscardSettings } from "./settings/discardChanges";
+import { confirmDiscard } from "./confirmDiscard";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { ThemePreference } from "../lib/theme";
 import { useAppPreferences } from "../lib/appPreferences";
+import { plural } from "../lib/format";
 import { router } from "../lib/router";
 import StorageSettings from "./StorageSettings";
 import DropboxSyncSettings from "./sync/DropboxSyncSettings";
 import WorkspaceResearchDataSettings from "./WorkspaceResearchDataSettings";
 import "./SettingsPage.css";
-import ReportIssueLink from "./ReportIssueLink";
-import { Button, EmptyState, Notice, Skeleton } from "../ui";
+import { Button, Card, EmptyState, ListRow, Notice, Skeleton } from "../ui";
 
 const ConnectionSettings = lazy(() =>
   import("./dashboard/Sources").then((m) => ({
@@ -101,7 +94,7 @@ interface Props {
 const STORED_KEY_LABELS: Record<string, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
-  google: "Google",
+  google: "Gemini",
   local: "local server",
 };
 
@@ -228,7 +221,7 @@ export default function SettingsPage({
   const sectionUnfinished =
     storageSaving || researchDataSaving || operationPending || operationDirty;
   const canLeaveSection = async () =>
-    !sectionUnfinished || (await confirmDiscardSettings());
+    !sectionUnfinished || (await confirmDiscard("Settings"));
   sectionRef.current = section;
   sectionUnfinishedRef.current = sectionUnfinished;
   leaveSectionRef.current = canLeaveSection;
@@ -257,18 +250,14 @@ export default function SettingsPage({
   const pageInfo = SECTION_INFO[section];
   const heading = (
     <div className="settings-page-heading">
-      <PageHeader
-        variant="standard"
-        title={pageInfo.title}
-        description={pageInfo.description}
-      />
+      <PageHeader variant="standard" title={pageInfo.title} />
     </div>
   );
   const saveState = {
     dirty,
     pending: saving,
     pendingCredentials: draft.pendingCredentials,
-    error: saveError ? `Couldn’t save settings: ${saveError}` : null,
+    error: saveError ? `Couldn’t save settings. ${saveError}` : null,
     saved,
     retry: retrySave,
     scope: saveScope,
@@ -287,9 +276,9 @@ export default function SettingsPage({
                 {heading}
                 <div className="settings-page-body">
                   {loading ? (
-                    <div className="settings-card">
+                    <Card className="settings-card">
                       <Skeleton label="Loading settings…" lines={5} />
-                    </div>
+                    </Card>
                   ) : (
                     <Notice
                       tone="error"
@@ -309,7 +298,6 @@ export default function SettingsPage({
                       }
                     >
                       <p>{loadError || "Settings are unavailable."}</p>
-                      <ReportIssueLink />
                     </Notice>
                   )}
                 </div>
@@ -334,16 +322,17 @@ export default function SettingsPage({
         <div data-testid="settings-page" className="settings-shell">
           {navigation(
             saveError ? (
-              <span className="settings-error">
-                Couldn’t save some settings.{" "}
-                <Button size="sm" onClick={retrySave}>
-                  Retry
-                </Button>
-              </span>
-            ) : activeSave ? (
-              "Saving…"
-            ) : savePending ? (
-              "Unsaved changes"
+              <Notice
+                variant="inline"
+                tone="error"
+                action={
+                  <Button size="sm" onClick={retrySave}>
+                    Retry
+                  </Button>
+                }
+              >
+                Couldn’t save some settings.
+              </Notice>
             ) : null,
           )}
           <div
@@ -361,30 +350,23 @@ export default function SettingsPage({
                 <div className="settings-page-heading">
                   <PageHeader variant="standard" title="Search results" />
                 </div>
-                <div className="settings-page-body settings-search-results">
-                  <p role="status" className="settings-row-description">
-                    {results.length}{" "}
-                    {results.length === 1 ? "setting" : "settings"} found.
+                <div className="settings-page-body">
+                  <p role="status" className="sr-only">
+                    {plural(results.length, "setting")} found.
                   </p>
-                  {results.map((entry) => (
-                    <button
-                      type="button"
-                      key={`${entry.section}:${entry.target}`}
-                      onClick={() => openResult(entry)}
-                      className="settings-search-result"
-                    >
-                      <span>
-                        <strong>{entry.label}</strong>
-                        <span className="block settings-row-description">
-                          {SECTION_INFO[entry.section].title} ·{" "}
-                          {entry.description}
-                        </span>
-                      </span>
-                      <span className="settings-search-value">
-                        {entry.value}
-                      </span>
-                    </button>
-                  ))}
+                  {results.length > 0 && (
+                    <div className="settings-search-results ui-list">
+                      {results.map((entry) => (
+                        <ListRow
+                          key={`${entry.section}:${entry.target}`}
+                          title={entry.label}
+                          meta={SECTION_INFO[entry.section].title}
+                          value={entry.value}
+                          onClick={() => openResult(entry)}
+                        />
+                      ))}
+                    </div>
+                  )}
                   {!results.length && (
                     <EmptyState
                       title="No matches."
@@ -410,13 +392,14 @@ export default function SettingsPage({
                     ? WORKFLOW_LINKS
                     : PROVIDER_LINKS
                   ).map((link) => (
-                    <button
-                      type="button"
+                    <Button
                       key={link.id}
+                      size="sm"
+                      variant="quiet"
                       onClick={() => focusSettingsTarget(link.id)}
                     >
                       {link.label}
-                    </button>
+                    </Button>
                   ))}
                 </nav>
               )}
@@ -453,7 +436,6 @@ export default function SettingsPage({
                       the key again.
                     </p>
                   )}
-                  <ReportIssueLink />
                 </Notice>
               )}
               <div className="settings-page-body">
@@ -465,9 +447,6 @@ export default function SettingsPage({
                         onThemeChange={onThemeChange}
                       />
                     </SettingsCard>
-                    <SettingsCard id="editor-settings">
-                      <EditorSettings />
-                    </SettingsCard>
                     <SettingsCard id="startup-settings">
                       <StartupSettings />
                     </SettingsCard>
@@ -477,9 +456,9 @@ export default function SettingsPage({
                   <div id="dashboard-connections" tabIndex={-1}>
                     <Suspense
                       fallback={
-                        <div className="settings-card">
+                        <Card className="settings-card">
                           <Skeleton label="Loading Dashboard sources…" />
-                        </div>
+                        </Card>
                       }
                     >
                       <ConnectionSettings />
@@ -524,19 +503,6 @@ export default function SettingsPage({
                       dependencies={dependencies}
                     />
                     <SettingsCard id="local-provider">
-                      <ProviderHeader
-                        name="Local models"
-                        description="Models on this computer or a server you run."
-                      >
-                        <ConnectionStatus
-                          provider="local"
-                          settings={settings}
-                          catalog={catalogs.local}
-                          loading={catalogLoading.local}
-                          blocked={catalogBlocked.local}
-                          onCheck={() => loadCatalog("local", settings, true)}
-                        />
-                      </ProviderHeader>
                       <LocalProviderSection
                         settings={settings}
                         setSettings={setSettings}
@@ -580,26 +546,7 @@ export default function SettingsPage({
                     <SettingsCard id="pangram-account">
                       <PangramSettings />
                     </SettingsCard>
-                    <SettingsCard id="review-comparison">
-                      <SectionHeader title="Revision comparison" />
-                      <Toggle
-                        label="Compare with the previous report"
-                        description="When this workflow has reviewed the document before, list the concerns that were addressed, remain, or are new. This uses one extra model call."
-                        checked={settings.auto_revision_reconciliation}
-                        onChange={(value) =>
-                          setSettings({
-                            ...settings,
-                            auto_revision_reconciliation: value,
-                          })
-                        }
-                      />
-                      <ReviewSaveFeedback />
-                    </SettingsCard>
                     <SettingsCard id="workflow-history">
-                      <SectionHeader
-                        title="Review history"
-                        description="Limits for completed reviews and their files."
-                      />
                       <RunRetention
                         settings={settings}
                         setSettings={setSettings}
@@ -613,7 +560,6 @@ export default function SettingsPage({
                     <StorageSettings onSavingChange={setStorageSaving} />
                     <DropboxSyncSettings />
                     <WorkspaceResearchDataSettings
-                      expanded
                       onSavingChange={setResearchDataSaving}
                     />
                   </>

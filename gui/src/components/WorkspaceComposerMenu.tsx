@@ -1,9 +1,10 @@
+import { plural } from "../lib/format";
 import { preloadable } from "../lib/preloadable";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import IconButton from "../ui/IconButton";
 import Popover from "../ui/Popover";
 import Skeleton from "../ui/Skeleton";
-import { Menu, MenuItem } from "../ui/Menu";
+import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { Icon } from "../ui/icons";
 import type {
   ConversationSnapshot,
@@ -17,9 +18,13 @@ const WorkspaceAttachmentsPanel = lazy(
   () => import("./WorkspaceAttachmentsPanel"),
 );
 type View = "menu" | "import" | "documents" | null;
-const titles = { import: "Add files", documents: "Add a source" };
+const titles = {
+  import: "Files from this computer",
+  documents: "A document in this project",
+};
 
-/** The composer's attach menu: only things that are added to a message. */
+/** The message box's "+" menu: what to add to a message, then what else to do
+ *  with it than send it now. */
 export default function WorkspaceComposerMenu({
   snapshot,
   disabled,
@@ -31,6 +36,7 @@ export default function WorkspaceComposerMenu({
   pendingFiles,
   resumeView,
   onPendingFilesConsumed,
+  onQueueDraft,
   onTasks,
 }: {
   snapshot: ConversationSnapshot | null;
@@ -48,6 +54,9 @@ export default function WorkspaceComposerMenu({
   pendingFiles?: string[];
   resumeView?: "import" | "documents";
   onPendingFilesConsumed?: () => void;
+  /** Queues the draft until the researcher chooses Send now. Absent while the
+   *  message box is empty or its message can't be queued. */
+  onQueueDraft?: () => void;
   onTasks?: () => void;
 }) {
   const [view, setView] = useState<View>(null);
@@ -71,7 +80,6 @@ export default function WorkspaceComposerMenu({
       <IconButton
         ref={trigger}
         label="Add to message"
-        tooltip="Add files, a source, or an automation"
         aria-haspopup="menu"
         aria-expanded={view !== null}
         disabled={disabled && !busy}
@@ -80,7 +88,7 @@ export default function WorkspaceComposerMenu({
           if (!busy) setView(view ? null : "menu");
         }}
       >
-        <Icon name="plus" className="h-4 w-4" />
+        <Icon name="plus" />
       </IconButton>
       <Menu
         open={view === "menu"}
@@ -89,32 +97,37 @@ export default function WorkspaceComposerMenu({
         label="Add to message"
         side="top"
         align="start"
-        width={300}
+        width={260}
       >
         <MenuItem
           keepOpen
           icon={<Icon name="import" />}
-          description="Documents, data, and research code from your computer"
           onSelect={() => setView("import")}
         >
-          Add files
+          {titles.import}…
         </MenuItem>
         <MenuItem
           keepOpen
           icon={<Icon name="file" />}
-          description="A document already saved in this project"
           onSelect={() => setView("documents")}
         >
-          Add a source from this project
+          {titles.documents}…
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          disabled={!onQueueDraft}
+          icon={<Icon name="clock" />}
+          onSelect={onQueueDraft}
+        >
+          Queue without sending
         </MenuItem>
         {onTasks && (
           <MenuItem
             disabled={!snapshot}
             icon={<Icon name="tasks" />}
-            description="Review, revise, schedule, or wait for input"
             onSelect={onTasks}
           >
-            Run an automation
+            Run an automation…
           </MenuItem>
         )}
       </Menu>
@@ -139,7 +152,7 @@ export default function WorkspaceComposerMenu({
                 disabled={busy}
                 onClick={() => setView("menu")}
               >
-                <Icon name="arrow" className="h-4 w-4 rotate-180" />
+                <Icon name="arrow" className="rotate-180" />
               </IconButton>
               <h2 className="min-w-0 flex-1 truncate text-ui-label font-semibold">
                 {titles[panel]}
@@ -151,7 +164,7 @@ export default function WorkspaceComposerMenu({
                 disabled={busy}
                 onClick={close}
               >
-                <Icon name="close" className="h-4 w-4" />
+                <Icon name="close" />
               </IconButton>
             </div>
             {snapshot?.session.workspaceId ? (
@@ -169,6 +182,7 @@ export default function WorkspaceComposerMenu({
                     setBusy(value);
                     onBusy(value);
                   }}
+                  onAddFiles={() => setView("import")}
                   onClose={close}
                 />
               </Suspense>
@@ -176,8 +190,7 @@ export default function WorkspaceComposerMenu({
               <div className="space-y-3">
                 {pendingFiles?.length ? (
                   <p className="text-ui-meta">
-                    {pendingFiles.length} dropped{" "}
-                    {pendingFiles.length === 1 ? "file" : "files"} ready to add.
+                    {plural(pendingFiles.length, "dropped file")} ready to add.
                   </p>
                 ) : null}
                 <Suspense

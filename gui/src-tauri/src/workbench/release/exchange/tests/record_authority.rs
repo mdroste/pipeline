@@ -251,3 +251,173 @@ fn a_package_lists_a_receipts_declared_inputs_and_says_it_cannot_reproduce_them(
     drop(archive);
     import_new(&store, &path, "import-receipt");
 }
+
+/// Two edits still open on the sender's computer: one that changed a file and
+/// waits for the researcher, and one nobody has checked for changes.
+fn open_edits(store: &Store, ws: &str, root: &Path) -> (String, String) {
+    fs::write(root.join("draft.tex"), "first").unwrap();
+    let mutate = |operation: &str, action: ProjectAction| {
+        serde_json::from_value::<project::ProjectRecord>(
+            project::mutate(
+                store,
+                ProjectMutation {
+                    workspace_id: ws.into(),
+                    operation_id: operation.into(),
+                    action,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let edit = |name: &str| {
+        let task = mutate(
+            &format!("task-{name}"),
+            ProjectAction::CreateTask {
+                objective: format!("Tighten the draft ({name})"),
+                anchor_id: None,
+                expected_outputs: vec![],
+                expected_checks: vec![],
+            },
+        );
+        mutate(
+            &format!("edit-{name}"),
+            ProjectAction::Checkpoint {
+                task_id: task.id,
+                paths: vec!["draft.tex".into()],
+                backend: "copy".into(),
+            },
+        )
+    };
+    let waiting = edit("waiting");
+    let copy = PathBuf::from(waiting.body["taskRoot"].as_str().unwrap());
+    fs::write(copy.join("draft.tex"), "second").unwrap();
+    let waiting = mutate(
+        "check",
+        ProjectAction::CaptureChanges {
+            checkpoint_id: waiting.id,
+        },
+    );
+    assert_eq!(waiting.body["state"], "review");
+    let unchecked = edit("unchecked");
+    assert_eq!(unchecked.body["state"], "isolated");
+    assert_eq!(unchecked.body["proposed"], json!({}));
+    (waiting.id, unchecked.id)
+}
+
+fn edits() -> ExchangeSelection {
+    ExchangeSelection {
+        record_kinds: vec!["task".into(), "checkpoint".into()],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_edit_still_open_at_the_sender_leaves_nothing_to_review_here() {
+    use crate::workbench::project::folders;
+    let (temp, store, ws, root) = fixture();
+    open_edits(&store, &ws, &root);
+    let path = temp.path().join("open.pwex");
+    export_to(&store, &ws, &path, edits());
+    let imported = import_new(&store, &path, "import-1").workspace_id;
+
+    let copies = records(&store, &imported, "checkpoint").unwrap();
+    assert_eq!(copies.len(), 2);
+    for copy in &copies {
+        assert_eq!(copy.body["state"], "imported");
+        assert!(copy.body["importedFrom"].is_string());
+        // What the sender's edit changed, and nothing it did not.
+        let changed = copy.body["base"] != copy.body["proposed"];
+        assert_eq!(copy.body["importedStatus"] == "review", changed);
+    }
+    assert!(copies
+        .iter()
+        .any(|copy| copy.body["importedStatus"] == "isolated"));
+    let waiting = |project: &str| {
+        folders::states(&store, project)
+            .unwrap()
+            .iter()
+            .map(|folder| folder.edits_to_review)
+            .sum::<usize>()
+    };
+    assert_eq!((waiting(&ws), waiting(&imported)), (1, 0));
+    let connection = store.connection().unwrap();
+    assert!(folders::holds_unfinished_work(&connection, &ws).unwrap());
+    assert!(!folders::holds_unfinished_work(&connection, &imported).unwrap());
+
+    let again = import_into(&store, &path, &imported, "import-2");
+    assert_eq!((again.conflicts, again.updated), (0, 0));
+}
+
+#[test]
+fn an_edit_the_sender_settles_later_is_taken_without_a_question() {
+    let (temp, store, ws, root) = fixture();
+    let (waiting, unchecked) = open_edits(&store, &ws, &root);
+    let first = temp.path().join("first.pwex");
+    export_to(&store, &ws, &first, edits());
+    let imported = import_new(&store, &first, "import-1").workspace_id;
+    for (edit, operation) in [(waiting, "reject"), (unchecked, "check-unchanged")] {
+        project::mutate(
+            &store,
+            ProjectMutation {
+                workspace_id: ws.clone(),
+                operation_id: operation.into(),
+                action: if operation == "reject" {
+                    ProjectAction::Reject {
+                        checkpoint_id: edit,
+                    }
+                } else {
+                    ProjectAction::CaptureChanges {
+                        checkpoint_id: edit,
+                    }
+                },
+            },
+        )
+        .unwrap();
+    }
+    let second = temp.path().join("second.pwex");
+    export_to(&store, &ws, &second, edits());
+    let report = import_into(&store, &second, &imported, "import-2");
+    assert_eq!((report.updated, report.conflicts), (2, 0));
+    let copies = records(&store, &imported, "checkpoint").unwrap();
+    let held = |state: &str| copies.iter().find(|copy| copy.body["state"] == state);
+    assert!(held("rejected").is_some());
+    let unchanged = &held("imported").unwrap().body;
+    assert_eq!(unchanged["importedStatus"], "isolated");
+    let content = |files: &str| unchanged[files]["draft.tex"]["hash"].clone();
+    assert!(content("base").is_string());
+    assert_eq!(content("proposed"), content("base"));
+}
+
+#[test]
+fn a_kind_this_version_does_not_know_is_not_counted_as_added() {
+    let (temp, store, ws, root) = fixture();
+    populate(&store, &ws, &root);
+    let path = temp.path().join("origin.pwex");
+    export_to(&store, &ws, &path, selection());
+    let unknown = |text: &[u8]| {
+        String::from_utf8_lossy(text)
+            .replace("\"kind\": \"task\"", "\"kind\": \"hologram\"")
+            .into_bytes()
+    };
+    let changed = rewritten(
+        &path,
+        &temp.path().join("unknown.pwex"),
+        |name, bytes| match name.as_str() {
+            "manifest.json" => (name, unknown(&bytes)),
+            _ => (name.replace("objects/task/", "objects/hologram/"), bytes),
+        },
+    );
+    let recipient = Store::open_at(&temp.path().join("recipient")).unwrap();
+    let target = ExchangeTarget::NewWorkspace {
+        name: "Coauthor copy".into(),
+        root: import_folder(&changed),
+    };
+    let preview = preview_import(&recipient, &changed.to_string_lossy(), &target).unwrap();
+    assert_eq!((preview.decisions.len(), preview.new), (4, 3));
+    let report = import_new(&recipient, &changed, "import");
+    assert_eq!(report.new, 3);
+    assert!(records(&recipient, &report.workspace_id, "task")
+        .unwrap()
+        .is_empty());
+}

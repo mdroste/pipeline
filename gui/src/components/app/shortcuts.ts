@@ -16,6 +16,8 @@ export type ShortcutId =
   | "toggleSidebar"
   | "back"
   | "forward"
+  | "previousFile"
+  | "nextFile"
   | "shortcuts";
 
 /** Each shortcut's keys on a platform, one key cap per entry. */
@@ -29,6 +31,10 @@ export function shortcutKeys(mac = isMac): Record<ShortcutId, string[]> {
     toggleSidebar: mac ? ["⌃", "⌘", "S"] : ["Ctrl", "Alt", "S"],
     back: mac ? ["⌘", "["] : ["Alt", "←"],
     forward: mac ? ["⌘", "]"] : ["Alt", "→"],
+    // In Files (useFileHistory). Option with an arrow moves by word in a Mac's
+    // editor, so these are the keys Xcode uses.
+    previousFile: mac ? ["⌃", "⌘", "←"] : ["Alt", "←"],
+    nextFile: mac ? ["⌃", "⌘", "→"] : ["Alt", "→"],
     shortcuts: [mod, "/"],
   };
 }

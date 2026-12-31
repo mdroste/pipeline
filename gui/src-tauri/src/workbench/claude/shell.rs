@@ -31,7 +31,7 @@ fn denied_reads() -> Vec<String> {
     if cfg!(target_os = "macos") {
         denied.extend(["/Users", "/Volumes"].map(str::to_owned));
     } else {
-        denied.extend(["/home", "/root", "/mnt", "/media"].map(str::to_owned));
+        denied.extend(["/home", "/root", "/mnt", "/media", "/run/media"].map(str::to_owned));
     }
     let stores: [Result<PathBuf, String>; 2] =
         [crate::storage::local_root(), crate::storage::data_root()];

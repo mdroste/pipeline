@@ -118,14 +118,18 @@ pub(in crate::commands) fn load_run_report(run_id: &str) -> Result<PipelineRepor
     load_run_report_in(&crate::runs::runs_dir()?.join(run_id))
 }
 
-/// A run saved before edits were a product still holds their records.
+/// A run saved before edits were a product still holds their records. One
+/// saved before its list said which paragraphs had their sentences checked
+/// still holds the answers that show it.
 pub(in crate::commands) fn ensure_edits(report: &mut PipelineReport, run_dir: &std::path::Path) {
-    if report.products.edits.is_none() {
-        report.products.edits = crate::pipeline::editorial::product::from_outputs(
-            &report.step_outputs,
-            &report.orientation,
-            || read_run_file_in(run_dir, "context/document.md").ok(),
-        );
+    use crate::pipeline::editorial::product::{from_outputs, say_what_was_checked};
+    match &mut report.products.edits {
+        Some(edits) => say_what_was_checked(edits, &report.step_outputs),
+        None => {
+            report.products.edits = from_outputs(&report.step_outputs, &report.orientation, || {
+                read_run_file_in(run_dir, "context/document.md").ok()
+            });
+        }
     }
 }
 
@@ -241,6 +245,93 @@ mod tests {
         // The page is where the passage is, not where the editor said.
         assert_eq!(edits.edits[0].page, Some(2));
         assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_saved_list_from_before_it_said_so_says_which_sentences_were_checked() {
+        let row = |number: u32, verdict: &str| {
+            serde_json::json!({
+                "number": number, "chapter": "Results", "verdict": verdict,
+                "reason": "Says it twice.", "text": "Attendance rises in smaller classes."
+            })
+        };
+        let whole = |number: u32| {
+            serde_json::json!({
+                "id": format!("P{number}"), "location": "Results",
+                "original": "Attendance rises in smaller classes.", "reason": "Says it twice.",
+                "check": "", "versions": [], "paragraph": number, "whole": true
+            })
+        };
+        // As version 1.8.5 saved it: the list is in the report, and no
+        // paragraph says whether a second reader went through its sentences.
+        let edits = serde_json::json!({
+            "schema_version": 2, "source_step_id": "declaude_list",
+            "edits": [whole(1), whole(3)],
+            "reading": {
+                "test": {"finished": true, "passed": true, "human": 24, "human_wrong": 0,
+                    "ai": 24, "ai_missed": 0},
+                "paragraphs": [row(1, "ai"), row(2, "clear"), row(3, "ai")]
+            },
+            "brief": {}
+        });
+        let answer = |paragraph: &str, sentence: u32| {
+            serde_json::json!({
+                "paragraph": paragraph, "sentence": sentence, "habit": "fine",
+                "words": "", "why": "", "says": ""
+            })
+        };
+        // The second reader answered for the first paragraph only, and for
+        // one that doesn't read as AI.
+        let answers = serde_json::json!({
+            "sentences": [answer("P1", 1), answer("P1", 2), answer("P2", 1)]
+        });
+        let saved = serde_json::json!({
+            "products": {"schema_version": 2, "primary_step_id": "declaude_list", "edits": edits},
+            "step_outputs": [{
+                "step_id": "declaude_find_habits/item_001", "step_label": "Name the habits",
+                "phase": "parallel", "agent": "codex", "raw_text": answers.to_string(),
+                "structured_json": true
+            }]
+        })
+        .to_string();
+        let run = tempfile::tempdir().unwrap();
+        let path = run.path().join("report.json");
+        std::fs::write(&path, &saved).unwrap();
+
+        let checked = |report: &PipelineReport| -> Vec<Option<bool>> {
+            let reading = report.products.edits.as_ref().unwrap().reading.as_ref();
+            let rows = &reading.unwrap().paragraphs;
+            rows.iter().map(|row| row.checked).collect()
+        };
+        let report = load_run_report_in(run.path()).unwrap();
+        assert_eq!(checked(&report), [Some(true), None, Some(false)]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+
+        // An export reads the list the same way.
+        let mut exported: PipelineReport = serde_json::from_str(&saved).unwrap();
+        ensure_edits(&mut exported, run.path());
+        assert_eq!(checked(&exported), checked(&report));
+
+        // A run that kept no answers says nothing, and one that says so itself
+        // is left as it is.
+        let mut silent: PipelineReport = serde_json::from_str(&saved).unwrap();
+        silent.step_outputs.clear();
+        ensure_edits(&mut silent, run.path());
+        assert_eq!(checked(&silent), [None; 3]);
+        let mut said: PipelineReport = serde_json::from_str(&saved).unwrap();
+        let rows = &mut said
+            .products
+            .edits
+            .as_mut()
+            .unwrap()
+            .reading
+            .as_mut()
+            .unwrap()
+            .paragraphs;
+        rows[0].checked = Some(false);
+        rows[2].checked = Some(true);
+        ensure_edits(&mut said, run.path());
+        assert_eq!(checked(&said), [Some(false), None, Some(true)]);
     }
 
     #[test]

@@ -23,7 +23,7 @@
 .edit-passage mark.is-quote {
   padding-block: 0.05em;
   border-radius: var(--ui-radius-xs);
-  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+  background: var(--ui-mark);
 }
 .edit-passage mark.is-habit {
   text-decoration: underline 1.5px;
@@ -35,34 +35,11 @@
 /* Why the paragraph reads as AI, and what was found in its sentences, each
    under its own name. The first name sits on the gray of the words the reader
    quoted, and a habit's words are underlined here as they are in the text. */
-.report-content .card-facts {
-  margin: 0 0 0.6em;
-  font-size: var(--ui-text-body);
-  color: var(--ui-muted);
-}
-.card-facts > div {
-  display: flex;
-  align-items: baseline;
-  gap: 1em;
-  padding-block: 0.15em;
-}
-.report-content .card-facts dt {
-  flex: none;
-  width: 6.5em;
-  margin: 0;
-  font-weight: 500;
-  color: var(--ui-text);
-}
-.report-content .card-facts dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .card-facts mark.is-quote {
   padding: 0.05em 0.3em;
   margin-inline: -0.3em;
   border-radius: var(--ui-radius-xs);
-  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+  background: var(--ui-mark);
   color: inherit;
 }
 .card-habit mark.is-habit {
@@ -108,7 +85,7 @@
   color: var(--ui-muted);
 }
 .card-habit strong {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
   color: var(--ui-text);
 }
 .card-habit > button,
@@ -127,10 +104,6 @@
   min-width: 0;
   font-family: var(--edit-passage-font);
   overflow-wrap: anywhere;
-}
-.card-version del {
-  color: var(--ui-muted);
-  text-decoration-color: var(--ui-danger);
 }
 .card-note,
 .card-decision {
@@ -165,7 +138,7 @@
   font-size: var(--ui-text-label);
 }
 .own-keep strong {
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .report-content .own-keep li {
   display: flex;

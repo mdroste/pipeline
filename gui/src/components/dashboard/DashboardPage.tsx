@@ -1,7 +1,7 @@
 /** A lazy, cross-project view. The shell still owns guarded navigation.
  * Only presentation, local time blocks and due dates belong to Dashboard.
- * The page follows the Automations reference: ui/PageHeader with the date,
- * Customize and a "⋯" menu for sources, refresh and new views; the view tabs
+ * The page follows the Automations reference: ui/PageHeader with Customize
+ * and a "⋯" menu for sources, refresh and new views; the view tabs
  * with the project scope beside them; then quiet cards on a grid.
  *
  * Customize arranges a copy of every view, so moving between view tabs keeps
@@ -21,8 +21,9 @@ import WorkspaceMenu from "../WorkspaceMenu";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import useProjectIndex from "../../hooks/useProjectIndex";
 import useToday from "../../hooks/useToday";
+import { plural } from "../../lib/format";
 import { router } from "../../lib/router";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import {
   dashboardKey,
   defaults,
@@ -35,7 +36,7 @@ import {
   type Tile,
 } from "./layout";
 import { useUpdates, useSource } from "./data";
-import { small, quiet } from "./Rows";
+
 import Board from "./Board";
 import Customize, { type PanelFocus, type PanelTab } from "./Customize";
 import type { SectionEnv } from "./Section";
@@ -58,12 +59,12 @@ export default function DashboardPage(props: Navigation) {
   const source = useSource("dashboard-location", attempt, dashboardKey);
   if (!source.data)
     return (
-      <main className="ui-page ui-page--index dash" aria-label="Dashboard">
+      <main className="ui-page dash" aria-label="Dashboard">
         {source.error ? (
           <Notice
             tone="error"
             role="alert"
-            title="Couldn't open the Dashboard."
+            title="Couldn’t open the Dashboard."
             action={
               <Button size="sm" onClick={() => retry(attempt + 1)}>
                 Retry
@@ -123,12 +124,19 @@ function Dashboard({
   // goes back to Customize instead of falling to the page body.
   const customize = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
+  // A section can ask for its sources from far down the page.
+  const sourcesPanel = useRef<HTMLDivElement>(null);
+  const [reveal, setReveal] = useState(0);
+  useEffect(() => {
+    if (reveal) sourcesPanel.current?.scrollIntoView?.({ block: "nearest" });
+  }, [reveal]);
   const editing = draft !== null;
+  // Countdowns and overdue marks turn over at midnight.
+  useToday();
   useEffect(() => {
     if (wasEditing.current && !editing) customize.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
-  const date = useToday();
   const dirty =
     editing && JSON.stringify(draft) !== JSON.stringify(layout ?? null);
   useEffect(() => {
@@ -142,12 +150,12 @@ function Dashboard({
       setError("");
       setDraft(null);
     } catch (e) {
-      setError("Couldn't save your layout. " + workbenchErrorMessage(e));
+      setError(couldnt("save your layout", e));
     }
   }
   if (!layout)
     return (
-      <main className="ui-page ui-page--index dash" aria-label="Dashboard">
+      <main className="ui-page dash" aria-label="Dashboard">
         <Notice
           tone="error"
           role="alert"
@@ -157,7 +165,7 @@ function Dashboard({
             </Button>
           }
         >
-          {error || "Couldn't load your saved views."}
+          {error || "Couldn’t load your saved views."}
         </Notice>
       </main>
     );
@@ -291,6 +299,14 @@ function Dashboard({
     onConversation,
     change,
     setup: (item, session) => start(board.id, item, session),
+    showSources: () => {
+      showSources(true);
+      setReveal((n) => n + 1);
+    },
+    customize: (id) => {
+      begin(layout);
+      setSelected(id);
+    },
   };
   const grid = (
     <Board
@@ -307,11 +323,10 @@ function Dashboard({
     />
   );
   return (
-    <main className="ui-page ui-page--index dash" aria-label="Dashboard">
+    <main className="ui-page dash" aria-label="Dashboard">
       <PageHeader
         variant="compact"
         title="Dashboard"
-        description={date}
         action={
           editing ? (
             <>
@@ -342,7 +357,7 @@ function Dashboard({
               <Button ref={customize} onClick={() => begin(layout)}>
                 Customize
               </Button>
-              <WorkspaceMenu label="Dashboard options">
+              <WorkspaceMenu label="More actions">
                 <MenuItem onSelect={() => showSources(!sources)}>
                   {sources ? "Hide sources" : "Show sources"}
                 </MenuItem>
@@ -372,18 +387,23 @@ function Dashboard({
               variant="quiet"
               onClick={() => addView(blankView(views))}
             >
-              <Icon name="plus" size="md" />
+              <Icon name="plus" />
               New view
             </Button>
           ) : (
             <>
               {failing > 0 && !sources && (
-                <button className={quiet} onClick={() => showSources(true)}>
-                  Sources · {failing}{" "}
-                  {failing === 1 ? "needs attention" : "need attention"}
-                </button>
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => showSources(true)}
+                >
+                  Sources · {plural(failing, "needs", "need")} attention
+                </Button>
               )}
               <Select
+                size="sm"
+                className="max-w-64"
                 label="Dashboard projects"
                 value={scope}
                 options={scopeOptions}
@@ -403,11 +423,13 @@ function Dashboard({
         }
       >
         {sources && !editing && (
-          <Sources
-            connections={connections}
-            projects={projects}
-            close={() => showSources(false)}
-          />
+          <div ref={sourcesPanel}>
+            <Sources
+              connections={connections}
+              projects={projects}
+              close={() => showSources(false)}
+            />
+          </div>
         )}
         {[
           error,
@@ -425,8 +447,8 @@ function Dashboard({
         {recovery}
         {planning.reset && (
           <div>
-            <button
-              className={small}
+            <Button
+              size="sm"
               onClick={async () => {
                 if (
                   await confirmDialog(
@@ -442,7 +464,7 @@ function Dashboard({
               }}
             >
               Reset schedule
-            </button>
+            </Button>
           </div>
         )}
         {missing.length > 0 && !index.loading && (
@@ -458,7 +480,6 @@ function Dashboard({
           !missing.length && (
             <EmptyState
               title="No projects yet."
-              description="Open a project to see its conversations and action items here."
               action={
                 <Button
                   size="sm"

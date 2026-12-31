@@ -7,9 +7,11 @@ import {
 } from "../../lib/automationClient";
 import type { AutomationView } from "../../lib/router";
 import Button from "../../ui/Button";
+import Field from "../../ui/Field";
 import { Icon } from "../../ui/icons";
 import Popover from "../../ui/Popover";
 import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
 import type { Filters } from "./useAutomationFilters";
 
 export default function AutomationFilters({
@@ -73,10 +75,12 @@ export default function AutomationFilters({
   return (
     <>
       <div className="task-filter-tools" role="search" aria-label={label}>
-        <input
+        <TextField
           ref={input}
-          className="ui-input"
-          aria-label={search}
+          label={search}
+          hideLabel
+          className="min-w-0 max-w-80 flex-[1_1_10rem]"
+          inputClassName="ui-input--sm"
           placeholder={search + "…"}
           value={filters.query}
           onChange={(e) => update("query", e.target.value)}
@@ -100,19 +104,23 @@ export default function AutomationFilters({
           className="grid gap-3 p-3 text-ui-label"
         >
           {choices.map(({ key, name, all, options }) => (
-            <div key={key} className="grid min-w-0 gap-1">
-              {name}
-              <Select
-                label={name}
-                size="sm"
-                value={filters[key]}
-                onChange={(value) => update(key, value)}
-                options={[
-                  { value: "", label: all },
-                  ...options.map(({ id, label }) => ({ value: id, label })),
-                ]}
-              />
-            </div>
+            <Field key={key} label={name}>
+              {(field) => (
+                <Select
+                  id={field.id}
+                  label={name}
+                  labelledBy={field.labelId}
+                  size="sm"
+                  className="ui-field-control"
+                  value={filters[key]}
+                  onChange={(value) => update(key, value)}
+                  options={[
+                    { value: "", label: all },
+                    ...options.map(({ id, label }) => ({ value: id, label })),
+                  ]}
+                />
+              )}
+            </Field>
           ))}
         </Popover>
         {filters.query && !applied.length && reset}
@@ -127,6 +135,7 @@ export default function AutomationFilters({
               <Button
                 key={key}
                 size="sm"
+                className="max-w-full"
                 aria-label={`Remove ${name.toLowerCase()} filter, ${value}`}
                 onClick={() => {
                   update(key, "");

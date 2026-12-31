@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { studioClient, type JobStatus } from "../../lib/studioClient";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import Button from "../../ui/Button";
+import SegmentedControl from "../../ui/SegmentedControl";
 
 export const ACTIVE_JOB_STATES = ["queued", "running", "cancelling"];
 /** Why a run that exited normally still failed Pipeline's own checks. Its
@@ -161,18 +161,12 @@ export default function JobLog({
     ended && typeof savedFlag === "boolean" ? savedFlag : shown.limitReached;
   return (
     <>
-      <div className="flex gap-2">
-        {STREAMS.map(([s, label]) => (
-          <Button
-            size="sm"
-            key={s}
-            aria-pressed={stream === s}
-            onClick={() => setStream(s)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+      <SegmentedControl
+        label="Output"
+        value={stream}
+        onChange={setStream}
+        options={STREAMS.map(([value, label]) => ({ value, label }))}
+      />
       <pre
         ref={pre}
         aria-label="Job log"
@@ -182,15 +176,15 @@ export default function JobLog({
             element.scrollHeight - element.scrollTop - element.clientHeight <=
             FOLLOW_SLACK;
         }}
-        className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded border border-line bg-sunken p-3 font-mono text-xs text-ink"
+        className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-ui-xs border border-line bg-sunken p-3 font-mono text-ui-meta text-ink"
       >
         {shown.text || (shown.complete ? "No output." : "No output yet.")}
       </pre>
       {shown.trimmed && (
-        <p className="text-xs">Showing the last 200,000 characters.</p>
+        <p className="text-ui-meta">Showing the last 200,000 characters.</p>
       )}
       {limitReached && (
-        <p className="text-xs">
+        <p className="text-ui-meta">
           Log limit reached. Up to 4 MiB is saved for each output stream.
         </p>
       )}

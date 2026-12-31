@@ -75,16 +75,21 @@ pub(super) fn profile_id_for(name: &str, fallback: &str, dir: &Path) -> Result<S
         base = fallback.to_string();
     }
     validate_profile_id(&base)?;
-    let mut id = base.clone();
-    for counter in 1..=10_000u32 {
-        if !dir.join(format!("{id}.json")).exists() {
-            return Ok(id);
-        }
-        id = format!("{base}-{counter}");
+    free_id(&base, |id| dir.join(format!("{id}.json")).exists()).ok_or_else(|| {
+        format!(
+            "Could not find a free profile ID for '{name}'; rename or delete some saved profiles"
+        )
+    })
+}
+
+/// `base`, or `base-1`, `base-2` and so on: the first that is not taken.
+fn free_id(base: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    if !taken(base) {
+        return Some(base.to_string());
     }
-    Err(format!(
-        "Could not find a free profile ID for '{name}'; rename or delete some saved profiles"
-    ))
+    (1..=10_000u32)
+        .map(|counter| format!("{base}-{counter}"))
+        .find(|id| !taken(id))
 }
 
 /// Sanitize a step ID by replacing characters reserved for internal use.
@@ -115,3 +120,19 @@ pub fn sanitize_step_id(id: &str) -> String {
 // The four pipeline-level prompts (parallel_context, merge, editor_synthesis,
 // validate_feedback) live in prompts/*.md and are loaded through prompts::load_prompt,
 // which lets users override them at ~/.pipeline/prompts/<name>.md.
+
+#[cfg(test)]
+mod tests {
+    use super::free_id;
+
+    #[test]
+    fn every_numbered_id_is_tried_before_giving_up() {
+        assert_eq!(free_id("mine", |_| false).unwrap(), "mine");
+        assert_eq!(free_id("mine", |id| id == "mine").unwrap(), "mine-1");
+        assert_eq!(
+            free_id("mine", |id| id != "mine-10000").unwrap(),
+            "mine-10000"
+        );
+        assert_eq!(free_id("mine", |_| true), None);
+    }
+}

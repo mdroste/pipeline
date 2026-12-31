@@ -15,7 +15,9 @@ import {
 } from "react";
 import { basicSetup } from "codemirror";
 import { createPortal } from "react-dom";
-import { PaneToolbar } from "../../ui";
+import { MenuItem, MenuSeparator, Notice, PaneToolbar } from "../../ui";
+import { Submenu } from "../../ui/Menu";
+import { useViewerMenu } from "./PaneTools";
 import ScriptRunMenu, { type ExecuteScript } from "./ScriptRunMenu";
 import { Annotation, Compartment, EditorState, Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -35,15 +37,14 @@ import {
   REFERENCE_BEING_TYPED,
 } from "../../lib/fileLanguages";
 import { editorHighlight } from "./editorHighlight";
-import Checkbox from "../../ui/Checkbox";
-import Tooltip from "../../ui/Tooltip";
-import Select from "../../ui/Select";
+import {
+  editorPosition,
+  keepLineEndings,
+  sourceOffset,
+  sourceText,
+  takeLineEndings,
+} from "./sourceLineEndings";
 import "./files.css";
-
-const LANGUAGE_OPTIONS = FILE_LANGUAGES.map((l) => ({
-  value: l.id as string,
-  label: l.label,
-}));
 
 // Stata's macro quoting and line/block comments need a dedicated mode.
 const stataMode: StreamParser<{ block: boolean }> = {
@@ -94,8 +95,8 @@ function styleNonce() {
   const style = document.querySelector<HTMLStyleElement>("style[nonce]");
   return style?.nonce || style?.getAttribute("nonce") || "";
 }
-/** Text with the file's own line endings. CodeMirror splits inserted text only
- * on those, so any other ending would stay inside a line. */
+/** Text with the line ending CodeMirror splits inserted text on, so no other
+ * ending stays inside a line. */
 const ownLineBreaks = (text: string, state: EditorState) =>
   text.replace(/\r\n|\r|\n/g, state.lineBreak);
 /** Marks text the owner handed in, which `onChange` must not report back. */
@@ -176,6 +177,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       view,
       readOnly,
       props.onReviewSelection,
+      references?.items,
     );
     const current = useRef(props);
     current.current = props;
@@ -231,12 +233,13 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         state: EditorState.create({
           // Split on every kind of line break: a file edited on Windows and
           // macOS can mix them, and CodeMirror splits a string only on the
-          // separator below. That separator is kept for saving.
+          // separator below. Each line keeps its own ending for saving.
           doc: Text.of(value.split(/\r\n|\r|\n/)),
           extensions: [
             EditorView.cspNonce.of(styleNonce()),
             basicSetup,
             editorHighlight,
+            keepLineEndings(value),
             configuration.lineSeparator.of(
               EditorState.lineSeparator.of(
                 value.match(/\r\n|\r|\n/)?.[0] ?? "\n",
@@ -269,7 +272,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
                   (edit) => edit.docChanged && !edit.annotation(fromOwner),
                 )
               ) {
-                const text = update.state.sliceDoc();
+                const text = sourceText(update.state);
                 echoes.current = [...echoes.current.slice(-63), text];
                 current.current.onChange?.(text);
               }
@@ -281,16 +284,10 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
                   column: s.head - line.from + 1,
                 });
                 current.current.onSelection?.({
-                  text: update.state.sliceDoc(s.from, s.to),
+                  text: sourceText(update.state, s.from, s.to),
                   // Callers consume offsets in the original serialized source.
-                  start:
-                    s.from +
-                    (update.state.doc.lineAt(s.from).number - 1) *
-                      (update.state.lineBreak.length - 1),
-                  end:
-                    s.to +
-                    (update.state.doc.lineAt(s.to).number - 1) *
-                      (update.state.lineBreak.length - 1),
+                  start: sourceOffset(update.state, s.from),
+                  end: sourceOffset(update.state, s.to),
                   line: update.state.doc.lineAt(s.from).number,
                 });
               }
@@ -345,7 +342,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         return;
       }
       echoes.current = [];
-      if (value === editor.state.sliceDoc()) return;
+      if (value === sourceText(editor.state)) return;
       // Another editor on the same file, a reload or a discarded draft changes
       // the value. Replace only the differing span so this editor keeps its
       // scroll position and selection.
@@ -355,19 +352,23 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       );
       const separator =
         value.match(/\r\n|\r|\n/)?.[0] ?? editor.state.lineBreak;
-      if (!change && separator === editor.state.lineBreak) return;
       editor.dispatch({
         annotations: fromOwner.of(true),
         ...(change && {
           changes: { ...change, insert: Text.of(change.insert.split("\n")) },
         }),
-        ...(separator !== editor.state.lineBreak && {
-          effects: configuration.lineSeparator.reconfigure(
-            EditorState.lineSeparator.of(separator),
-          ),
-        }),
+        effects: [
+          takeLineEndings(value, editor.state),
+          ...(separator !== editor.state.lineBreak
+            ? [
+                configuration.lineSeparator.reconfigure(
+                  EditorState.lineSeparator.of(separator),
+                ),
+              ]
+            : []),
+        ],
       });
-    }, [value, path]);
+    }, [value, path, configuration.lineSeparator]);
     useEffect(() => {
       view.current?.dispatch({
         effects: configuration.readonly.reconfigure(
@@ -413,7 +414,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         .catch(() => {
           if (live)
             setLanguageError(
-              "Couldn't load language support. Plain text remains available.",
+              "Couldn’t load language support. Plain text remains available.",
             );
         });
       return () => {
@@ -453,11 +454,8 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       const req = props.reveal,
         v = view.current;
       if (v && req?.start !== undefined && req.end !== undefined) {
-        const serialized = v.state.sliceDoc();
-        const offset = (n: number) =>
-          serialized.slice(0, n).split(v.state.lineBreak).join("\n").length;
-        const from = offset(req.start),
-          to = offset(req.end);
+        const from = editorPosition(v.state, req.start),
+          to = editorPosition(v.state, req.end);
         v.dispatch({
           selection: { anchor: from, head: to },
           effects: req.scroll
@@ -484,7 +482,27 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       value,
       readOnly,
       goToLine,
+      props.scriptSlot === undefined ? "sm" : "xs",
     );
+    useViewerMenu([
+      ...(references
+        ? [...references.items, <MenuSeparator key="line" />]
+        : []),
+      <MenuItem key="wrap" checked={wrap} onSelect={() => setWrap(!wrap)}>
+        Wrap lines
+      </MenuItem>,
+      <Submenu key="language" label="Language">
+        {FILE_LANGUAGES.map(({ id, label }) => (
+          <MenuItem
+            key={id}
+            checked={language === id}
+            onSelect={() => setLanguage(id)}
+          >
+            {label}
+          </MenuItem>
+        ))}
+      </Submenu>,
+    ]);
     return (
       <div
         className="file-source-editor"
@@ -503,9 +521,9 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
             props.scriptSlot && createPortal(tools.controls, props.scriptSlot)
           ))}
         {languageError && (
-          <p role="status" className="file-status">
+          <Notice tone="warning" role="status" className="file-pane-notice">
             {languageError}
-          </p>
+          </Notice>
         )}
         <div
           className="file-editor-host"
@@ -514,9 +532,8 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
           onKeyDownCapture={selectionMenu.onKeyDownCapture}
         />
         {selectionMenu.menu}
-        {references?.controls}
+        {references?.panel}
         <div className="file-statusbar">
-          <Checkbox label="Wrap lines" checked={wrap} onChange={setWrap} />
           {readOnly && <span>Read only</span>}
           <div className="file-statusbar-end">
             <span>
@@ -532,21 +549,6 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
                 if (e.key === "Enter") goToLine(Number(e.currentTarget.value));
               }}
             />
-            {/* Select doesn't take a ref, so the tooltip anchors on a wrapper. */}
-            <Tooltip label="Source language">
-              <span className="file-language-anchor">
-                <Select
-                  label="Source language"
-                  size="sm"
-                  side="top"
-                  align="end"
-                  className="file-language"
-                  value={language}
-                  onChange={setLanguage}
-                  options={LANGUAGE_OPTIONS}
-                />
-              </span>
-            </Tooltip>
           </div>
         </div>
       </div>

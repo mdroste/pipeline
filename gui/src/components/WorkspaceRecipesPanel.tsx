@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { conversationClient } from "../lib/workbench/conversationClient";
-import { executionClient } from "../lib/workbench/executionClient";
 import { recipeClient } from "../lib/workbench/recipeClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { confirmDialog, promptDialog } from "./DialogService";
@@ -13,15 +12,24 @@ import type {
   RecipeRun,
   ResearchRecipe,
 } from "../lib/workbench/releaseTypes";
-import type { ResearchExecution } from "../lib/workbench/executionTypes";
 import Button from "../ui/Button";
 import Checkbox from "../ui/Checkbox";
-import { input } from "../ui/classes";
-import Tag from "../ui/Tag";
+import { Fact, Facts } from "../ui/Facts";
+import Field from "../ui/Field";
+import Fold from "../ui/Fold";
+import SectionHeading from "../ui/SectionHeading";
 import Select from "../ui/Select";
+import TextField from "../ui/TextField";
+import { plainLabel } from "./research-panel/format";
 import { conversationProvider } from "../lib/workspaceProviders";
 import { assistantLabel } from "../lib/secondModel";
 import { accessLabel } from "./workspace/conversationAccess";
+import {
+  ACCESS_LEVELS,
+  FILE_CHANGES_ALLOWED,
+  READ_ONLY_MEANING,
+  type AccessMode,
+} from "../lib/assistantAccess";
 import { plural } from "../lib/format";
 
 function operation(prefix: string) {
@@ -35,30 +43,31 @@ function lines(value: string) {
     .filter(Boolean);
 }
 
-type AccessMode = "inspect" | "edit";
-const ACCESS_OPTIONS: { value: AccessMode; label: string }[] = [
-  { value: "inspect", label: "Read only" },
-  { value: "edit", label: "Allow edits" },
+/** A suggestion only: starting the task asks before it changes the access. */
+const SUGGESTED_ACCESS: { value: AccessMode; label: string }[] = [
+  { value: "inspect", label: ACCESS_LEVELS.read },
+  { value: "edit", label: FILE_CHANGES_ALLOWED },
 ];
 
-/** The recipe form's access choice; the form reads it as "mode". */
+/** The recipe form's access choice, which the form reads as "mode". */
 function SuggestedAccessField({ initial }: { initial: AccessMode }) {
   const [mode, setMode] = useState(initial);
-  const labelId = useId();
   return (
-    <div className="space-y-1 text-ui-label">
-      <span id={labelId} className="block">
-        Suggested access
-      </span>
-      <Select
-        labelledBy={labelId}
-        value={mode}
-        onChange={setMode}
-        className="w-full"
-        options={ACCESS_OPTIONS}
-      />
-      <input type="hidden" name="mode" value={mode} />
-    </div>
+    <Field label="Suggested access">
+      {(field) => (
+        <>
+          <Select
+            id={field.id}
+            labelledBy={field.labelId}
+            value={mode}
+            onChange={setMode}
+            className="w-full"
+            options={SUGGESTED_ACCESS}
+          />
+          <input type="hidden" name="mode" value={mode} />
+        </>
+      )}
+    </Field>
   );
 }
 
@@ -85,7 +94,7 @@ function confirmRecipeAccess(
   return confirmDialog(
     suggested === "edit"
       ? `This guided task works best when assistants can change files. Switch this conversation to ${next}?`
-      : "This guided task works best with Read only. Switch this conversation to Read only? Assistants can then read project files but not change them.",
+      : `This guided task works best with ${ACCESS_LEVELS.read}. ${READ_ONLY_MEANING} Switch this conversation to ${ACCESS_LEVELS.read}?`,
     {
       title: "Change access for this guided task?",
       confirmLabel: `Switch to ${next}`,
@@ -96,7 +105,7 @@ function confirmRecipeAccess(
 
 /**
  * Overrides for a conversation that leaves its recipe. When the recipe set the
- * Access mode and nobody changed it since, the earlier mode comes back.
+ * access mode and nobody changed it since, the earlier mode comes back.
  */
 function withoutRecipe(current: Record<string, unknown>) {
   const {
@@ -114,20 +123,18 @@ function withoutRecipe(current: Record<string, unknown>) {
 
 interface WorkspaceRecipesPanelProps {
   snapshot: ConversationSnapshot;
-  /** The Access mode this conversation resolves to now, when known. */
+  /** The access mode this conversation resolves to now, when known. */
   effectiveMode?: AccessMode;
   onSnapshot: (snapshot: SessionSnapshot) => void;
   onError: (message: string) => void;
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block space-y-1 text-ui-label">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
+/** How a task's run stands. Its checks are the researcher's own record. */
+const RUN_STATUS: Record<string, string> = {
+  active: "In progress",
+  completed: "Complete",
+  incomplete: "Incomplete",
+};
 
 export default function WorkspaceRecipesPanel({
   snapshot,
@@ -138,7 +145,6 @@ export default function WorkspaceRecipesPanel({
   const workspaceId = snapshot.session.workspaceId;
   const [recipes, setRecipes] = useState<ResearchRecipe[]>([]);
   const [runs, setRuns] = useState<RecipeRun[]>([]);
-  const [executions, setExecutions] = useState<ResearchExecution[]>([]);
   const [checks, setChecks] = useState<RecipeInputCheck[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [recordedChecks, setRecordedChecks] = useState<
@@ -148,24 +154,20 @@ export default function WorkspaceRecipesPanel({
     Record<string, string>
   >({});
   const [busy, setBusy] = useState(false);
-  const recipeLabelId = useId();
 
   const load = useCallback(async () => {
     if (!workspaceId) {
       setRecipes([]);
       setRuns([]);
-      setExecutions([]);
       setSelectedId("");
       return;
     }
-    const [nextRecipes, nextRuns, nextExecutions] = await Promise.all([
+    const [nextRecipes, nextRuns] = await Promise.all([
       recipeClient.listRecipes(workspaceId),
       recipeClient.listRecipeRuns(snapshot.session.id),
-      executionClient.listExecutions(workspaceId),
     ]);
     setRecipes(nextRecipes);
     setRuns(nextRuns);
-    setExecutions(nextExecutions);
     const activeRecipe =
       typeof snapshot.session.overrides.recipeId === "string"
         ? snapshot.session.overrides.recipeId
@@ -236,68 +238,58 @@ export default function WorkspaceRecipesPanel({
 
   const selected = recipes.find((recipe) => recipe.id === selectedId);
 
-  if (!workspaceId) {
-    return (
-      <p className="text-xs text-warning">
-        Move this conversation to a project to use research recipes.
-      </p>
-    );
-  }
+  // The panel around this one says to move the conversation to a project.
+  if (!workspaceId) return null;
 
   return (
     <div className="space-y-4">
-      <div>
-        <span id={recipeLabelId} className="text-ui-label font-medium">
-          Guided task
-        </span>
-        <Select
-          labelledBy={recipeLabelId}
-          value={selectedId}
-          onChange={setSelectedId}
-          className="mt-1 w-full"
-          options={recipes.map((recipe) => ({
-            value: recipe.id,
-            label: `${recipe.name} · v${recipe.version}${
-              recipe.builtIn ? "" : " · custom"
-            }`,
-          }))}
-        />
-      </div>
+      <Field label="Guided task">
+        {(field) => (
+          <Select
+            id={field.id}
+            labelledBy={field.labelId}
+            value={selectedId}
+            onChange={setSelectedId}
+            className="w-full"
+            options={recipes.map((recipe) => ({
+              value: recipe.id,
+              label: recipe.name,
+              badge: recipe.builtIn ? undefined : "Custom",
+            }))}
+          />
+        )}
+      </Field>
 
       {selected && (
-        <div className="rounded border bg-surface p-3">
-          <p className="text-xs">{selected.description}</p>
-          <div className="mt-2 flex flex-wrap gap-1">
-            <Tag>
-              Suggested access:{" "}
+        <div className="space-y-2 text-ui-meta">
+          {selected.description && (
+            <p className="text-ui-label text-ink">{selected.description}</p>
+          )}
+          <Facts>
+            <Fact label="Suggested access">
               {accessName(
                 selected.suggestedPermissionMode,
                 snapshot.session.overrides,
               )}
-            </Tag>
-            {selected.expectedChecks.map((check) => (
-              <Tag key={check}>{check.replaceAll("_", " ")}</Tag>
+            </Fact>
+            {selected.expectedChecks.length > 0 && (
+              <Fact label="Expected checks">
+                {selected.expectedChecks.map(plainLabel).join(", ")}
+              </Fact>
+            )}
+            {checks.map((check) => (
+              <Fact key={check.input} label={plainLabel(check.input)}>
+                <span className={check.available ? undefined : "text-warning"}>
+                  {check.available ? "Ready" : "Missing"}
+                </span>
+                {check.detail && (
+                  <span className="block text-ink-muted">{check.detail}</span>
+                )}
+              </Fact>
             ))}
-          </div>
+          </Facts>
         </div>
       )}
-
-      <div className="space-y-1">
-        {checks.map((check) => (
-          <div
-            key={check.input}
-            className={`rounded-ui-sm border border-line p-2 text-ui-label ${check.available ? "text-success" : "text-warning"}`}
-          >
-            <span className="font-medium">
-              {check.available ? "Ready" : "Missing"}:{" "}
-              {check.input.replaceAll("_", " ")}
-            </span>
-            <span className="block text-ui-meta opacity-80">
-              {check.detail}
-            </span>
-          </div>
-        ))}
-      </div>
 
       <div className="flex flex-wrap gap-2">
         <Button
@@ -391,15 +383,12 @@ export default function WorkspaceRecipesPanel({
       </div>
 
       {selected && !selected.builtIn && (
-        <details>
-          <summary className="cursor-pointer text-ui-label font-semibold">
-            Edit custom guided task
-          </summary>
+        <Fold title="Edit custom guided task">
           <form
             // Remount per recipe and revision so uncontrolled fields never
             // carry another recipe's values into this save.
             key={`${selected.id}:${selected.revision}`}
-            className="mt-2 space-y-3"
+            className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
@@ -419,72 +408,65 @@ export default function WorkspaceRecipesPanel({
               });
             }}
           >
-            <Field label="Name">
-              <input
-                name="name"
-                defaultValue={selected.name}
-                className={input}
-              />
-            </Field>
-            <Field label="Description">
-              <textarea
-                name="description"
-                defaultValue={selected.description}
-                rows={2}
-                className={input}
-              />
-            </Field>
-            <Field label="Instructions">
-              <textarea
-                name="instructions"
-                defaultValue={selected.instructions}
-                rows={7}
-                className={input}
-              />
-            </Field>
-            <Field label="Required inputs (one per line)">
-              <textarea
-                name="requiredInputs"
-                defaultValue={selected.requiredInputs.join("\n")}
-                rows={3}
-                className={input}
-              />
-            </Field>
-            <Field label="Required tools (one per line)">
-              <textarea
-                name="requiredTools"
-                defaultValue={selected.requiredTools.join("\n")}
-                rows={3}
-                className={input}
-              />
-            </Field>
-            <Field label="Expected checks (one per line)">
-              <textarea
-                name="expectedChecks"
-                defaultValue={selected.expectedChecks.join("\n")}
-                rows={4}
-                className={input}
-              />
-            </Field>
+            <TextField label="Name" name="name" defaultValue={selected.name} />
+            <TextField
+              multiline
+              label="Description"
+              name="description"
+              defaultValue={selected.description}
+              rows={2}
+            />
+            <TextField
+              multiline
+              label="Instructions"
+              name="instructions"
+              defaultValue={selected.instructions}
+              rows={7}
+            />
+            <TextField
+              multiline
+              label="Required inputs (one per line)"
+              name="requiredInputs"
+              defaultValue={selected.requiredInputs.join("\n")}
+              rows={3}
+            />
+            <TextField
+              multiline
+              label="Required tools (one per line)"
+              name="requiredTools"
+              defaultValue={selected.requiredTools.join("\n")}
+              rows={3}
+            />
+            <TextField
+              multiline
+              label="Expected checks (one per line)"
+              name="expectedChecks"
+              defaultValue={selected.expectedChecks.join("\n")}
+              rows={4}
+            />
             <SuggestedAccessField initial={selected.suggestedPermissionMode} />
             <Button type="submit" variant="primary">
               Save guided task
             </Button>
           </form>
-        </details>
+        </Fold>
       )}
 
       <section>
-        <h3 className="text-ui-label font-semibold text-ink-muted">Progress</h3>
-        <div className="mt-2 space-y-2">
+        <SectionHeading level={3} look="label">
+          Progress
+        </SectionHeading>
+        <ul className="divide-y divide-line">
           {runs.map((run) => (
-            <div key={run.id} className="rounded border bg-surface p-3">
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{run.recipe.name}</span>
+            <li key={run.id} className="py-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="text-ui-label font-medium text-ink">
+                  {run.recipe.name}
+                </span>
                 <span
-                  className={`text-ui-meta ${run.status === "completed" ? "text-success" : run.status === "incomplete" ? "text-warning" : "text-running"}`}
+                  className={`text-ui-meta ${run.status === "incomplete" ? "text-warning" : "text-ink-muted"}`}
                 >
-                  {run.status}
+                  {RUN_STATUS[run.status] ?? plainLabel(run.status)}
                 </span>
               </div>
               <p className="mt-1 text-ui-meta text-ink-muted">
@@ -495,39 +477,46 @@ export default function WorkspaceRecipesPanel({
               </p>
               {run.status === "active" && (
                 <div className="mt-2 space-y-2">
-                  {run.recipe.expectedChecks.map((check) => (
-                    <Checkbox
-                      key={check}
-                      checked={(recordedChecks[run.id] ?? []).includes(check)}
-                      onChange={(checked) =>
-                        setRecordedChecks((current) => {
-                          const prior = current[run.id] ?? [];
-                          return {
-                            ...current,
-                            [run.id]: checked
-                              ? [...prior, check]
-                              : prior.filter((item) => item !== check),
-                          };
-                        })
-                      }
-                      label={`${check.replaceAll("_", " ")} actually checked`}
-                    />
-                  ))}
-                  <label className="block text-ui-label">
-                    Unresolved issues, one per line
-                    <textarea
-                      rows={3}
-                      value={unresolvedIssues[run.id] ?? ""}
-                      onChange={(event) =>
-                        setUnresolvedIssues((current) => ({
-                          ...current,
-                          [run.id]: event.target.value,
-                        }))
-                      }
-                      placeholder="Leave empty if nothing is unresolved."
-                      className="mt-1 w-full rounded border border-line-control bg-surface p-2 text-ui-label"
-                    />
-                  </label>
+                  {run.recipe.expectedChecks.length > 0 && (
+                    <fieldset className="space-y-1.5">
+                      <legend className="mb-1 text-ui-meta text-ink-muted">
+                        Checks you made
+                      </legend>
+                      {run.recipe.expectedChecks.map((check) => (
+                        <Checkbox
+                          key={check}
+                          checked={(recordedChecks[run.id] ?? []).includes(
+                            check,
+                          )}
+                          onChange={(checked) =>
+                            setRecordedChecks((current) => {
+                              const prior = current[run.id] ?? [];
+                              return {
+                                ...current,
+                                [run.id]: checked
+                                  ? [...prior, check]
+                                  : prior.filter((item) => item !== check),
+                              };
+                            })
+                          }
+                          label={plainLabel(check)}
+                        />
+                      ))}
+                    </fieldset>
+                  )}
+                  <TextField
+                    multiline
+                    label="Unresolved issues, one per line"
+                    rows={3}
+                    value={unresolvedIssues[run.id] ?? ""}
+                    onChange={(event) =>
+                      setUnresolvedIssues((current) => ({
+                        ...current,
+                        [run.id]: event.target.value,
+                      }))
+                    }
+                    placeholder="Leave empty if nothing is unresolved."
+                  />
                   <Button
                     size="sm"
                     disabled={busy}
@@ -563,16 +552,6 @@ export default function WorkspaceRecipesPanel({
                         ];
                         await recipeClient.completeRecipe({
                           recipeRunId: run.id,
-                          artifacts: executions
-                            .filter(
-                              (item) =>
-                                item.sessionId === snapshot.session.id &&
-                                item.outcome === "completed",
-                            )
-                            .map((item) => ({
-                              executionId: item.id,
-                              outputManifest: item.outputManifest,
-                            })),
                           checks: checkRecords,
                           unresolvedIssues: unresolved,
                           missingEvidence,
@@ -597,9 +576,9 @@ export default function WorkspaceRecipesPanel({
                   )}
                 </ul>
               )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
     </div>
   );

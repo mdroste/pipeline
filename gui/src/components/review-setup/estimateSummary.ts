@@ -5,9 +5,9 @@
  * estimate is calculated.
  */
 import type { ExecutionPlanEnvelope } from "../../lib/appRunPreparation";
+import { plural } from "../../lib/format";
 import { PROVIDER_LABELS, type Provider } from "../../lib/providers";
 import type { RosterEntry } from "../../lib/reviewModelTypes";
-import { matchingColumns, type ColumnAliases } from "./modelColumns";
 import {
   formatDuration,
   formatTokens,
@@ -117,7 +117,7 @@ export function estimateCaveats(estimate: UsageEstimate): string[] {
     );
   if (estimate.subscriptionCallsHigh > 0)
     notes.push(
-      "Subscription calls count against your plan's limits and are not billed per token.",
+      "Subscription calls count against your plan’s limits and are not billed per token.",
     );
   if (estimate.localCallsHigh)
     notes.push(
@@ -129,7 +129,7 @@ export function estimateCaveats(estimate: UsageEstimate): string[] {
     notes.push(
       `${estimate.unpricedCalls} API ${
         estimate.unpricedCalls === 1 ? "call has" : "calls have"
-      } no bounded price estimate, including native API calls whose internal usage can't be predicted.`,
+      } no bounded price estimate, including native API calls whose internal usage can’t be predicted.`,
     );
   return notes;
 }
@@ -143,31 +143,40 @@ export function overLimit(estimate: UsageEstimate): boolean {
   return estimate.exceedsCostLimit || estimate.exceedsCallLimit;
 }
 
+/** What an estimate warns about, one sentence or two each. Review details shows
+ *  them once: under "Check before starting." or beside the estimate. */
+export function estimateWarnings(estimate: UsageEstimate): string[] {
+  const warnings: string[] = [];
+  if (overLimit(estimate))
+    warnings.push(
+      "This estimate may exceed your limit. At the limit, Pipeline skips steps that have not started and saves completed results as a partial report.",
+    );
+  if (
+    estimate.exceedsCallLimit &&
+    estimate.maxCalls &&
+    (estimate.requestsHigh ?? 0) > estimate.callsHigh
+  )
+    warnings.push(
+      `On an API or local connection, a reviewer sends a request each time it reads or searches, and each one counts toward your limit of ${estimate.maxCalls} model calls. This review may send up to ${estimate.requestsHigh}.`,
+    );
+  if (unpricedStopped(estimate))
+    warnings.push(
+      "Your cost limit will stop unpriced API calls before they start. Choose a priced API connection or remove the cost limit to run them.",
+    );
+  return warnings;
+}
+
 /** Why a prepared start should be confirmed in Review details first. An empty
  *  list starts the review directly from the summary bar. */
 export function confirmationReasons(plans: ExecutionPlanEnvelope[]): string[] {
-  const reasons = new Set<string>();
-  for (const plan of plans) {
-    const estimate = plan.usageEstimate;
-    if (estimate && overLimit(estimate))
-      reasons.add(
-        "This estimate may exceed your limit. At the limit, Pipeline skips steps that have not started and saves completed results as a partial report.",
-      );
-    if (
-      estimate?.exceedsCallLimit &&
-      estimate.maxCalls &&
-      (estimate.requestsHigh ?? 0) > estimate.callsHigh
-    )
-      reasons.add(
-        `On an API or local connection, a reviewer sends a request each time it reads or searches, and each one counts toward your limit of ${estimate.maxCalls} model calls. This review may send up to ${estimate.requestsHigh}.`,
-      );
-    if (estimate && unpricedStopped(estimate))
-      reasons.add(
-        "Your cost limit will stop unpriced API calls before they start.",
-      );
-    for (const notice of plan.inputNotices ?? []) reasons.add(notice);
-  }
-  return [...reasons];
+  return [
+    ...new Set(
+      plans.flatMap((plan) => [
+        ...(plan.usageEstimate ? estimateWarnings(plan.usageEstimate) : []),
+        ...(plan.inputNotices ?? []),
+      ]),
+    ),
+  ];
 }
 
 /** "Document", "LaTeX project", and so on, for an input interpretation. */
@@ -196,39 +205,12 @@ export function planLimits(plan: ExecutionPlanEnvelope): string | null {
   return plan.usageEstimate ? limitSummary(plan.usageEstimate) : null;
 }
 
-/** "ChatGPT gpt-5.2 (high)", the models a prepared plan calls. */
-export function modelSummary(
-  roster?: RosterEntry[],
-  columnAliases?: ColumnAliases,
-): string | null {
-  const calls = (roster ?? []).filter((entry) => entry.stage !== "fallback");
-  if (!calls.length) return null;
-  const models = [
-    ...new Set(
-      calls.flatMap((entry) => {
-        const columns = matchingColumns(entry, columnAliases);
-        if (columns.length) return columns;
-        const name = providerName(entry.provider);
-        const model =
-          entry.model.mode === "pinned" && entry.model.model
-            ? ` ${entry.model.model}`
-            : "";
-        const effort = entry.effort ? ` (${entry.effort})` : "";
-        return `${name}${model}${effort}`;
-      }),
-    ),
-  ];
-  return models.length > 2
-    ? `${models.slice(0, 2).join(" · ")} · ${models.length - 2} more`
-    : models.join(" · ");
-}
-
 /** A batch's headline: documents, total calls, then cost or whose plan. */
 export function batchHeadline(plans: ExecutionPlanEnvelope[]): string {
   const estimates = plans.flatMap((plan) =>
     plan.usageEstimate ? [plan.usageEstimate] : [],
   );
-  const documents = `${plans.length} ${plans.length === 1 ? "document" : "documents"}`;
+  const documents = plural(plans.length, "document");
   if (estimates.length === 0) return documents;
   const sum = (pick: (estimate: UsageEstimate) => number) =>
     estimates.reduce((total, estimate) => total + pick(estimate), 0);

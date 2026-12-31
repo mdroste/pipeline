@@ -1,5 +1,6 @@
 /** Small presentation pieces shared by the Details and Activity log tabs. */
 import type { ReactNode } from "react";
+import SectionHeading from "../../ui/SectionHeading";
 
 /** One headline number with its label, as in the summary rows. */
 export function Stat({
@@ -21,22 +22,6 @@ export function Stat({
   );
 }
 
-/** A label and its value on one ruled line of a definition list. */
-export function FactRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-line py-2 text-ui-label">
-      <dt className="text-ink-muted">{label}</dt>
-      <dd className="min-w-0 text-ink">{children}</dd>
-    </div>
-  );
-}
-
 /** A section heading for the Details tab. */
 export function DetailHeading({
   id,
@@ -46,8 +31,8 @@ export function DetailHeading({
   children: ReactNode;
 }) {
   return (
-    <h3 id={id} className="mb-1.5 text-ui-body font-semibold text-ink">
+    <SectionHeading level={3} id={id} className="mb-1.5">
       {children}
-    </h3>
+    </SectionHeading>
   );
 }

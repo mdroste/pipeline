@@ -1,7 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { Button } from "../../ui";
+import { Button, IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
-import Tooltip from "../../ui/Tooltip";
 import type { IconName } from "../../ui/icons";
 import { useTutorialSpotlight } from "./useTutorialSpotlight";
 
@@ -94,23 +93,18 @@ export default function TutorialCoach({
           className="review-tutorial-completion"
           aria-label={label}
         >
-          <div className="mr-auto">
-            <span className="text-ui-meta text-ink-muted">
-              Tutorial complete
-            </span>
-            <h2
-              ref={title}
-              tabIndex={-1}
-              className="text-ui-label font-semibold"
-            >
-              {completionTitle}
-            </h2>
-          </div>
+          <h2
+            ref={title}
+            tabIndex={-1}
+            className="mr-auto text-ui-label font-semibold"
+          >
+            {completionTitle}
+          </h2>
           <Button variant="link" onClick={onRestart}>
             Restart
           </Button>
           <Button variant="primary" onClick={onClose}>
-            {closeLabel ?? "Finish tutorial"}
+            {closeLabel ?? "Close example"}
           </Button>
         </aside>
       ) : (
@@ -125,22 +119,15 @@ export default function TutorialCoach({
               <Icon name={icon} />
               {label}
             </span>
-            <Tooltip label={closeLabel ?? "Close example"} side="bottom">
-              <button
-                type="button"
-                aria-label={closeLabel ?? "Close example"}
-                onClick={onClose}
-              >
-                <Icon name="close" />
-              </button>
-            </Tooltip>
+            <IconButton
+              size="sm"
+              label={closeLabel ?? "Close example"}
+              tooltipSide="bottom"
+              onClick={onClose}
+            >
+              <Icon name="close" />
+            </IconButton>
           </header>
-          <div
-            className="review-tutorial-meter"
-            aria-label={`Step ${step + 1} of ${steps.length}`}
-          >
-            <span style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
-          </div>
           <h2 ref={title} tabIndex={-1}>
             {guide.title}
           </h2>
@@ -162,20 +149,28 @@ export default function TutorialCoach({
             )}
           </div>
           <footer>
-            <button type="button" onClick={onRestart} disabled={step === 0}>
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={onRestart}
+              disabled={step === 0}
+            >
               Restart
-            </button>
-            {skipLabel ? (
-              <button type="button" onClick={onSkip}>
-                {skipLabel}
-              </button>
-            ) : (
-              <button type="button" onClick={onExplore}>
-                Explore freely
-              </button>
-            )}
+            </Button>
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={skipLabel ? onSkip : onExplore}
+            >
+              {skipLabel ?? "Explore freely"}
+            </Button>
             <span>
-              {step + 1} / {steps.length}
+              <span aria-hidden="true">
+                {step + 1} / {steps.length}
+              </span>
+              <span className="sr-only">
+                Step {step + 1} of {steps.length}
+              </span>
             </span>
           </footer>
         </aside>

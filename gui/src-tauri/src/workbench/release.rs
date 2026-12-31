@@ -61,12 +61,12 @@ mod retention;
 mod workflow_draft;
 pub(in crate::workbench) use archive::stage_archive;
 pub(crate) use archive::transcript_role;
-pub(in crate::workbench) use archive::FoldedPaths;
 pub use archive::{
     import_archive, inspect_archive, missing_backup_files, refresh_retained_blobs,
     ArchiveInspection, ArchiveReport, ExportArchiveRequest, ImportArchiveRequest,
     MissingBackupFile,
 };
+pub(in crate::workbench) use archive::{place_name, FoldedPaths};
 pub use exchange::{
     export_exchange, import_reviewed, inspect_exchange, instance_id, list_conflicts,
     preview_exchange, preview_import, resolve_conflict, ExchangeConflict, ExchangeInspection,

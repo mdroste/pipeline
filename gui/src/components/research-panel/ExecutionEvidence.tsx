@@ -5,6 +5,7 @@ import { declaredFileHashes } from "../../lib/analysisSetup";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 
 export default function ExecutionEvidence({
   workspaceId,
@@ -38,7 +39,7 @@ export default function ExecutionEvidence({
           ? "The saved command, listed inputs, and environment still match. Other dependencies were not checked."
           : changed
             ? "Some listed inputs changed or are unavailable. Review the input details before rerunning."
-            : "Pipeline couldn't confirm that this run matches the current command and environment. Review the details before relying on its output.",
+            : "Pipeline couldn’t confirm that this run matches the current command and environment. Review the details before relying on its output.",
       );
     } catch (cause) {
       setDrift(workbenchErrorMessage(cause));
@@ -47,7 +48,7 @@ export default function ExecutionEvidence({
     }
   };
   return (
-    <div className="space-y-2 text-xs">
+    <div className="space-y-2 text-ui-meta">
       <p>
         Covers listed inputs and outputs. Other data, packages, or notebook
         state may be missing.
@@ -79,8 +80,7 @@ export default function ExecutionEvidence({
           ))}
         </ul>
       )}
-      <details>
-        <summary>Command, inputs, environment, and outputs</summary>
+      <Fold title="Full record" variant="quiet">
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap">
           {JSON.stringify(
             {
@@ -90,12 +90,13 @@ export default function ExecutionEvidence({
               environment: run.validation.authorizedLaunch,
               runtime: run.validation.runtimeIdentity,
               outputs: run.outputManifest,
+              validation: run.validation,
             },
             null,
             2,
           )}
         </pre>
-      </details>
+      </Fold>
     </div>
   );
 }

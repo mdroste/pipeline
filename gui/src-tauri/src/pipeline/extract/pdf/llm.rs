@@ -192,7 +192,7 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
         extraction_requirements(),
         crate::output::text_artifact_output_format(None, "Markdown transcription")
     );
-    let label = format!("LLM PDF extraction (pages {start}-{end})");
+    let label = format!("PDF reading (pages {start}-{end})");
     let mut request = crate::pipeline::call::OwnedRequest::new(
         &app,
         format!("extraction-pages-{start}-{end}"),
@@ -328,11 +328,9 @@ pub(in crate::pipeline::extract) async fn extract_llm(
     let settings = crate::review_run::settings::load();
     let attach = provider_uses_direct_api(&settings);
     if settings.preferred_provider == "local" {
-        return Err(
-            "LLM PDF extraction is not supported by local OpenAI-compatible servers. \
-             Use PaddleOCR-VL or pdftotext extraction instead."
-                .to_string(),
-        );
+        return Err("Your model can’t read PDFs through a local server. \
+             Choose Full Parser or Text layer in Settings → Reviews → PDF reading."
+            .to_string());
     }
     let settings = std::sync::Arc::new(settings);
 
@@ -340,9 +338,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
     // provider CLIs) reads the private copy, never the original path. The
     // in-process copy is covered by the user's file-picker grant, while a
     // child reading the original can be silently denied on macOS (TCC).
-    let provider_input = tempfile::Builder::new()
-        .prefix("pipeline_pdf_provider_input_")
-        .tempdir()
+    let provider_input = crate::private_temp::dir("pipeline_pdf_provider_input_")
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let source = path.to_path_buf();
     let input_root = provider_input.path().to_path_buf();

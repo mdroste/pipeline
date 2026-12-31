@@ -29,6 +29,7 @@ const ROOT: &str = "PIPELINE_COMMAND_VIEW_ROOT";
 
 pub(in crate::workbench::shell) struct View {
     stop: Arc<AtomicBool>,
+    opened: Arc<AtomicBool>,
     worker: Option<JoinHandle<io::Result<()>>>,
 }
 impl View {
@@ -98,6 +99,8 @@ impl View {
         listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
+        let opened = Arc::new(AtomicBool::new(false));
+        let mounted = opened.clone();
         let worker = std::thread::Builder::new()
             .name("pipeline-command-files".into())
             .spawn(move || {
@@ -151,6 +154,7 @@ impl View {
                     }
                 };
                 drop(stream);
+                mounted.store(true, Ordering::SeqCst);
                 serve(fuse, view, &stopping)
             })?;
         // These paths are hidden by the view, including files created later.
@@ -167,8 +171,15 @@ impl View {
         environment.push((ROOT.into(), root.to_string_lossy().into_owned()));
         Ok(Self {
             stop,
+            opened,
             worker: Some(worker),
         })
+    }
+    /// Whether the guard mounted the folder. It enters the folder before it
+    /// starts the command, and needs this server for that, so no command has
+    /// run while this is false.
+    pub(in crate::workbench::shell) fn opened(&self) -> bool {
+        self.opened.load(Ordering::SeqCst)
     }
     pub(in crate::workbench::shell) fn finish(&mut self) -> Result<(), String> {
         self.stop.store(true, Ordering::SeqCst);

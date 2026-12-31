@@ -33,6 +33,10 @@ export interface AppEventMap {
   /** A Revision list decision or note was saved; every open copy applies it. */
   "revision-list-changed": { ledger: ProjectIssueLedger };
   "project-pins-changed": Record<string, never>;
+  /** A review came back from Trash; an open list of reviews reloads. */
+  "reviews-changed": Record<string, never>;
+  /** A review collection came back from Trash; the open page lists it again. */
+  "review-collection-restored": { id: string };
   /** Reveal a project destination tab inside an open workspace. */
   "workspace-destination": { workspaceId: string; tab: string };
   /** Open a project file at a location (from conversation file links). */

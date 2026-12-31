@@ -230,17 +230,26 @@ export function canonicalProblemMessage(
 ): string {
   switch (problem) {
     case "failed-final-step":
-      return "The final report couldn't be created. You can still read each reviewer’s full response in the saved outputs.";
+      return "The step that writes it failed. You can still read each reviewer’s full response in Sources.";
     case "apparent-refusal":
-      return "The model appears to have declined the review. Open the saved outputs to read its response.";
+      return "The model appears to have declined the review. Its response is in Sources.";
     case "no-step-output":
-      return "No reviewer produced a usable report. Open the saved outputs to read the saved responses.";
+      return "No reviewer produced a usable report. The saved responses are in Sources.";
     case "missing-content":
-      return "The report is empty or unavailable. Open the saved outputs for details.";
+      return "The saved responses are in Sources.";
   }
 }
 
-const WITHHELD_IMAGE_TEXT_NOTE = "Image text withheld as unverified";
+/**
+ * How the notes start that say how a document was read, not that part of it
+ * was lost. is_informational_extraction_note in output/quality.rs must list
+ * the same openings.
+ */
+const INFORMATIONAL_EXTRACTION_NOTES = [
+  "Blank pages with nothing to read: ",
+  "Image text withheld as unverified",
+  "Main TeX file: ",
+];
 
 /**
  * The status to show once the report text has been checked. A stored `done` or
@@ -272,7 +281,7 @@ export function reportStatusDisplay(
 } {
   if (status === "done")
     return {
-      label: "Completed",
+      label: "Finished",
       heading: runStatusLabel(status),
       tone: "good",
       notes: [],
@@ -296,7 +305,8 @@ export function reportStatusDisplay(
 
   // Without the quality record there is no way to rule out a coverage problem.
   const readingLimited = (quality?.extraction_notes ?? []).some(
-    (note) => !note.startsWith(WITHHELD_IMAGE_TEXT_NOTE),
+    (note) =>
+      !INFORMATIONAL_EXTRACTION_NOTES.some((start) => note.startsWith(start)),
   );
   const inputSkipped = (quality?.coverage_notes ?? []).length > 0;
   const limited = !quality || readingLimited || inputSkipped;
@@ -316,13 +326,13 @@ export function reportStatusDisplay(
   ];
   return limited
     ? {
-        label: "Completed with limitations",
+        label: "Finished with limitations",
         heading: "Finished with limitations",
         tone: "caution",
         notes,
       }
     : {
-        label: "Completed",
+        label: "Finished",
         heading: runStatusLabel(status),
         tone: "good",
         notes,
@@ -330,11 +340,11 @@ export function reportStatusDisplay(
 }
 
 const STATUS_SENTENCES: Record<string, string> = {
-  done: "The review completed.",
+  done: "The review finished.",
   partial: "This report is incomplete.",
   interrupted: "The review was interrupted before it finished.",
   failed: "The review failed.",
-  cancelled: "The review was cancelled.",
+  cancelled: "The review was stopped.",
   unsaved: "This report was not saved.",
 };
 
@@ -349,7 +359,7 @@ export function reportStatusSentence(
   if (status === "degraded")
     return display.tone === "good"
       ? STATUS_SENTENCES.done
-      : "The review completed with limitations.";
+      : "The review finished with limitations.";
   return STATUS_SENTENCES[status] ?? `${display.label} report.`;
 }
 

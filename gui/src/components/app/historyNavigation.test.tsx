@@ -57,7 +57,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("steps from the keyboard and the mouse's side buttons", () => {
+it("steps from the keyboard and the mouse’s side buttons", () => {
   render(<Shortcuts />);
   const press = fireEvent.keyDown(document.body, {
     key: "ArrowLeft",

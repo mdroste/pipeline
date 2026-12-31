@@ -19,7 +19,7 @@ import {
   keepNewerSession,
   mergeSessionSnapshot,
 } from "../../lib/workspaceSessionState";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt, workbenchErrorMessage } from "../../lib/workbenchError";
 import { createDraftStore } from "./draftStore";
 import { createStreamBuffer, createStreamStore } from "./streamStore";
 import { readPendingRequests } from "./pendingRequests";
@@ -357,7 +357,10 @@ function useConversationState(
         .catch((cause) => {
           if (current())
             setError(
-              `Could not refresh the conversation. Showing the saved transcript: ${workbenchErrorMessage(cause)}`,
+              couldnt(
+                "refresh the conversation. Showing the saved transcript",
+                cause,
+              ),
             );
         })
         .then((changed) => {

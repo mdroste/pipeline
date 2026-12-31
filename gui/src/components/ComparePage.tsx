@@ -1,22 +1,28 @@
 import ComparisonModelControl, {
   type ComparisonModel,
 } from "./ComparisonModelControl";
-import "../ui/page.css";
-import Button from "../ui/Button";
-import Checkbox from "../ui/Checkbox";
-import IconButton from "../ui/IconButton";
-import { Menu, MenuItem } from "../ui/Menu";
-import Notice from "../ui/Notice";
+import {
+  Button,
+  Card,
+  Checkbox,
+  ContextMenu,
+  EmptyState,
+  Fact,
+  Facts,
+  Fold,
+  Notice,
+  Popover,
+  SectionHeading,
+  Spinner,
+  useContextMenu,
+} from "../ui";
 import PageHeader from "../ui/PageHeader";
-import Popover from "../ui/Popover";
-import Spinner from "../ui/Spinner";
 import { dateTimeLabel } from "../lib/time";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import { reportExportClient } from "../lib/reportExportClient";
 import { artifactClient } from "../lib/artifactClient";
-import { Icon } from "../ui/icons";
 import {
   useState,
   useEffect,
@@ -29,8 +35,8 @@ import { lineDiff, type DiffOp } from "../lib/diff";
 import type { PipelineReport, StepOutput } from "../lib/reviewTypes";
 import type { RunManifest } from "./ArtifactExplorer";
 import CompactMarkdown from "./report-viewer/CompactMarkdown";
+import { ReportLocation } from "./report-workspace/ReportHeader";
 import RunMenuItems from "./RunMenuItems";
-import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 
 interface Props {
   runA: string;
@@ -65,36 +71,31 @@ function ReportCard({
     manifest?.created ? dateTimeLabel(manifest.created) : "",
   ].filter(Boolean);
   return (
-    <section
-      onContextMenu={onContextMenu}
-      className="rounded-lg border border-line bg-surface p-3"
-    >
-      <h3 className="text-ui-meta font-medium text-ink-muted">{label}</h3>
-      <p className="mt-1 text-sm font-medium text-ink">{title}</p>
+    <Card onContextMenu={onContextMenu}>
+      <SectionHeading level={2} look="label">
+        {label}
+      </SectionHeading>
+      <p className="mt-1 text-ui-body font-medium text-ink">{title}</p>
       {facts.length > 0 && (
         <p className="mt-0.5 text-ui-meta text-ink-muted">
           {facts.join(" · ")}
         </p>
       )}
-      <details className="mt-2 text-ui-meta">
-        <summary className="cursor-pointer text-ink-muted">
-          Report details
-        </summary>
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <dt className="text-ink-muted">Model service</dt>
-          <dd>
+      <Fold title="Details" className="mt-3">
+        <Facts>
+          <Fact label="Model service">
             {(manifest?.provider &&
               (PROVIDER_LABELS[manifest.provider as Provider] ??
                 manifest.provider)) ||
               "Unknown"}
-          </dd>
-          <dt className="text-ink-muted">Saved files</dt>
-          <dd>{manifest?.artifacts.length ?? 0}</dd>
-          <dt className="text-ink-muted">Review ID</dt>
-          <dd className="break-all font-mono">{id}</dd>
-        </dl>
-      </details>
-    </section>
+          </Fact>
+          <Fact label="Saved files">{manifest?.artifacts.length ?? 0}</Fact>
+          <Fact label="Review ID">
+            <span className="break-all font-mono">{id}</span>
+          </Fact>
+        </Facts>
+      </Fold>
+    </Card>
   );
 }
 
@@ -126,15 +127,15 @@ function fenceFor(content: string): string {
 
 function DiffBlock({ ops }: { ops: DiffOp[] }) {
   return (
-    <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed overflow-x-auto">
+    <pre className="text-ui-meta font-mono whitespace-pre-wrap leading-relaxed overflow-x-auto">
       {ops.map((op, i) => (
         <span
           key={i}
           className={`block ${
             op.type === "add"
-              ? "bg-success-soft text-success"
+              ? "bg-diff-add text-ink"
               : op.type === "del"
-                ? "bg-danger-soft text-danger"
+                ? "bg-diff-del text-ink"
                 : "text-ink-muted"
           }`}
         >
@@ -160,7 +161,8 @@ export default function ComparePage(props: Props) {
   );
 }
 function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
-  const disclosureId = useId();
+  const pageId = useId();
+  const stepId = (key: string) => `${pageId}-${encodeURIComponent(key)}`;
   const cardMenu = useContextMenu<string>();
   const [comparisonModel, setComparisonModel] =
     useState<ComparisonModel | null>(null);
@@ -171,8 +173,6 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
   const [error, setError] = useState<{ title: string; detail: string } | null>(
     null,
   );
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreAnchor = useRef<HTMLButtonElement>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const aiAnchor = useRef<HTMLButtonElement>(null);
   const fail = (title: string) => (cause: unknown) =>
@@ -201,7 +201,7 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
         setManifestB(bManifest);
         setError(null);
       })
-      .catch(fail("Couldn't open both reports."))
+      .catch(fail("Couldn’t open both reports."))
       .finally(() => setLoading(false));
   }, [runA, runB]);
 
@@ -246,7 +246,8 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
     setExpanded((old) => new Set([...old, key]));
     requestAnimationFrame(() =>
       document
-        .getElementById(`${disclosureId}-trigger-${encodeURIComponent(key)}`)
+        .getElementById(stepId(key))
+        ?.querySelector<HTMLElement>("summary")
         ?.focus(),
     );
   };
@@ -306,7 +307,7 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
         suggestedName: `pipeline-diff-${runA.slice(0, 8)}-${runB.slice(0, 8)}.md`,
       });
     } catch (caught) {
-      fail("Couldn't export the comparison.")(caught);
+      fail("Couldn’t export the comparison.")(caught);
     }
   };
 
@@ -322,32 +323,30 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
       });
       setReconcile(md);
     } catch (e) {
-      fail("Couldn't compare the findings.")(e);
+      fail("Couldn’t compare the findings.")(e);
     } finally {
       setReconciling(false);
     }
   };
 
-  const toggle = (k: string) =>
+  const setOpen = (key: string, open: boolean) =>
     setExpanded((prev) => {
+      if (prev.has(key) === open) return prev;
       const next = new Set(prev);
-      next.has(k) ? next.delete(k) : next.add(k);
+      if (open) next.add(key);
+      else next.delete(key);
       return next;
     });
 
   return (
     <div className="ui-layout-workspace flex flex-col h-full text-ink">
-      <div className="shrink-0 border-b border-line px-5 pt-3">
+      <div className="report-header">
         <PageHeader
-          variant="compact"
+          variant="workspace"
           title="Compare reports"
-          context={
-            <Button variant="link" size="sm" onClick={onBack}>
-              Back to Review history
-            </Button>
-          }
+          context={<ReportLocation onBack={onBack} />}
           action={
-            <>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button
                 ref={aiAnchor}
                 size="sm"
@@ -373,7 +372,7 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
                 className="space-y-3 p-3"
               >
                 <p className="text-ui-label text-ink">
-                  Ask AI which concerns were addressed, which remain, and which
+                  Ask AI which findings were addressed, which remain, and which
                   are new.
                 </p>
                 <ComparisonModelControl
@@ -394,34 +393,19 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
                   </Button>
                 </div>
               </Popover>
-              <IconButton
-                ref={moreAnchor}
-                label="More actions"
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                onClick={() => setMoreOpen((open) => !open)}
+              <Button
+                size="sm"
+                disabled={loading || !canExport}
+                onClick={() => void exportDiff()}
               >
-                <Icon name="more" />
-              </IconButton>
-              <Menu
-                open={moreOpen}
-                onClose={() => setMoreOpen(false)}
-                anchorRef={moreAnchor}
-                label="More actions"
-              >
-                <MenuItem
-                  disabled={loading || !canExport}
-                  onSelect={() => void exportDiff()}
-                >
-                  Export diff…
-                </MenuItem>
-              </Menu>
-            </>
+                Export differences…
+              </Button>
+            </div>
           }
         />
       </div>
 
-      <div className="flex-1 overflow-auto p-4 space-y-3">
+      <div className="flex-1 space-y-4 overflow-auto px-[var(--ui-page-gutter)] py-4">
         {error && (
           <Notice tone="error" role="alert" title={error.title}>
             <p>{error.detail}</p>
@@ -431,10 +415,10 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
           <Spinner label="Loading both reports…" />
         ) : !reportsLoaded ? (
           error ? null : (
-            <p className="text-sm text-ink-muted px-2">
-              These reports can't be compared because one of them couldn't be
-              opened.
-            </p>
+            <EmptyState
+              title="These reports can’t be compared."
+              description="One of them couldn’t be opened."
+            />
           )
         ) : (
           <>
@@ -465,52 +449,50 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
               </ContextMenu>
             </div>
             {reconcile && (
-              <section
-                aria-label="Findings compared with AI"
-                className="border border-line rounded-lg p-4 bg-surface"
-              >
+              <Card aria-label="Findings compared with AI">
                 <div className="report-content !max-w-none !p-0">
                   <CompactMarkdown markdown={reconcile} />
                 </div>
-              </section>
+              </Card>
             )}
 
-            <section aria-label="Saved differences" className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-ui-body font-semibold">
-                  Saved reviewer responses
-                </h2>
-                {changedKeys.length > 0 && (
-                  <div
-                    className="flex items-center gap-2"
-                    role="group"
-                    aria-label="Comparison navigation"
-                  >
-                    {changedKeys.length > 1 && (
-                      <Button
-                        size="sm"
-                        variant="quiet"
-                        onClick={() => moveChange(-1)}
-                      >
-                        Previous change
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => moveChange(1)}
+            <section
+              aria-labelledby={`${pageId}-responses`}
+              className="space-y-2"
+            >
+              <SectionHeading
+                level={2}
+                id={`${pageId}-responses`}
+                action={
+                  changedKeys.length > 0 && (
+                    <div
+                      className="flex items-center gap-2"
+                      role="group"
+                      aria-label="Comparison navigation"
                     >
-                      Next change
-                    </Button>
-                  </div>
-                )}
-              </div>
+                      {changedKeys.length > 1 && (
+                        <Button
+                          size="sm"
+                          variant="quiet"
+                          onClick={() => moveChange(-1)}
+                        >
+                          Previous change
+                        </Button>
+                      )}
+                      <Button size="sm" onClick={() => moveChange(1)}>
+                        Next change
+                      </Button>
+                    </div>
+                  )
+                }
+              >
+                Saved reviewer responses
+              </SectionHeading>
               {!stepKeys.length ? (
-                <p className="text-ui-label text-ink-muted">
-                  Neither report saved reviewer responses. There is no
-                  difference to show or export. You can still compare the
-                  findings with AI.
-                </p>
+                <EmptyState
+                  title="Neither report saved reviewer responses."
+                  description="There is no difference to show or export. You can still compare the findings with AI."
+                />
               ) : (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui-label text-ink-muted">
                   <p>
@@ -546,61 +528,38 @@ function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
                   )}
                 </div>
               )}
-            </section>
-            {(showUnchanged ? stepKeys : changedKeys).map((k) => {
-              const a = mapA.get(k);
-              const b = mapB.get(k);
-              const label = b?.step_label || a?.step_label || k;
-              const before = a?.raw_text ?? "";
-              const after = b?.raw_text ?? "";
-              const changed = before !== after;
-              const isOpen = expanded.has(k);
-              return (
-                <div
-                  key={k}
-                  className="border border-line rounded-lg bg-surface"
-                >
-                  <button
-                    id={`${disclosureId}-trigger-${encodeURIComponent(k)}`}
-                    onClick={() => toggle(k)}
-                    aria-label={`${label} · ${!a ? "Only in newer" : !b ? "Only in older" : changed ? "Changed" : "Unchanged"}`}
-                    aria-expanded={isOpen}
-                    aria-controls={`${disclosureId}-${encodeURIComponent(k)}`}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-left"
-                  >
-                    <span className="text-sm font-medium text-ink">
-                      {label}
-                    </span>
-                    {!a && (
-                      <span className="text-ui-meta text-ink-muted">
-                        only in newer
-                      </span>
-                    )}
-                    {!b && (
-                      <span className="text-ui-meta text-ink-muted">
-                        only in older
-                      </span>
-                    )}
-                    <span
-                      className={`ml-auto text-xs ${changed ? "text-ink" : "text-ink-muted"}`}
+              <div>
+                {(showUnchanged ? stepKeys : changedKeys).map((k) => {
+                  const a = mapA.get(k);
+                  const b = mapB.get(k);
+                  const before = a?.raw_text ?? "";
+                  const after = b?.raw_text ?? "";
+                  const isOpen = expanded.has(k);
+                  return (
+                    <Fold
+                      key={k}
+                      id={stepId(k)}
+                      title={b?.step_label || a?.step_label || k}
+                      detail={
+                        !a
+                          ? "Only in the newer report"
+                          : !b
+                            ? "Only in the older report"
+                            : before !== after
+                              ? "Changed"
+                              : "Unchanged"
+                      }
+                      open={isOpen}
+                      onToggle={(open) => setOpen(k, open)}
                     >
-                      {changed ? "changed" : "unchanged"}
-                    </span>
-                    <Icon
-                      name="chevron-right"
-                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${isOpen ? "rotate-90" : ""}`}
-                    />
-                  </button>
-                  <div
-                    hidden={!isOpen}
-                    id={`${disclosureId}-${encodeURIComponent(k)}`}
-                    className="px-3 pb-3 border-t border-line pt-2"
-                  >
-                    {isOpen && <LazyDiffBlock before={before} after={after} />}
-                  </div>
-                </div>
-              );
-            })}
+                      {isOpen && (
+                        <LazyDiffBlock before={before} after={after} />
+                      )}
+                    </Fold>
+                  );
+                })}
+              </div>
+            </section>
           </>
         )}
       </div>

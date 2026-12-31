@@ -51,9 +51,8 @@ const options: { id: Kind; title: string; description: string }[] = [
   },
   {
     id: "discovery",
-    title: "Discover research projects",
-    description:
-      "Explore a topic, compare proposals, and develop selected papers.",
+    title: "Discover research ideas",
+    description: "Explore a topic, compare ideas, and develop selected papers.",
   },
   {
     id: "input",
@@ -64,7 +63,7 @@ const options: { id: Kind; title: string; description: string }[] = [
     id: "blank",
     title: "Custom steps",
     description:
-      "Build your own sequence of assistant work, reviews, and checks.",
+      "Build your own sequence of assistant work, reviews, and commands.",
   },
 ];
 
@@ -188,10 +187,7 @@ export default function NewAutomation({
                 aria-describedby={`${describe}-${option.id}`}
                 onClick={() => setChoice(option.id)}
               >
-                <strong>
-                  {option.title}
-                  <span aria-hidden="true">→</span>
-                </strong>
+                <strong>{option.title}</strong>
                 <span id={`${describe}-${option.id}`}>
                   {option.description}
                 </span>
@@ -206,6 +202,8 @@ export default function NewAutomation({
               initialSessionId={sessionId}
               onDirtyChange={changeDirty}
               onStarted={onMissionStarted}
+              background={background}
+              onBackgroundSetup={onBackgroundSetup}
               onClose={onClose}
               onChooseType={chooseType}
             />
@@ -215,6 +213,8 @@ export default function NewAutomation({
               initialMode="supervised"
               onDirtyChange={changeDirty}
               onStarted={onDiscoveryStarted}
+              background={background}
+              onBackgroundSetup={onBackgroundSetup}
               onClose={onClose}
               onChooseType={chooseType}
             />

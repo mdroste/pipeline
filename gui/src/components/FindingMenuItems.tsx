@@ -7,7 +7,7 @@ import { MenuGroups, MenuItem, MenuLabel } from "../ui";
 
 export interface FindingDecision {
   label: string;
-  /** Present for a one-of-many choice, such as Open or Addressed. */
+  /** Present for a one-of-many choice, such as Undecided or Addressed. */
   checked?: boolean;
   run: () => void;
 }
@@ -18,7 +18,7 @@ export interface FindingMenuActions {
   /** Open the first page or file it cites; the description says which. */
   viewEvidence?: { description: string; run: () => void };
   decisions?: FindingDecision[];
-  /** A heading for the decisions, such as "Lifecycle". */
+  /** A heading for the decisions, such as "Decision". */
   decisionsLabel?: string;
   /** Why the decisions are unavailable right now. */
   decisionsBlocked?: string;
@@ -69,7 +69,7 @@ export default function FindingMenuItems({
               onSelect={viewEvidence.run}
               description={viewEvidence.description}
             >
-              View evidence
+              Show in document
             </MenuItem>
           ),
         ],

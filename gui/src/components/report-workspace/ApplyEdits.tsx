@@ -1,4 +1,4 @@
-// Puts a prose edit's accepted changes into a project's LaTeX as an assistant
+// Puts a prose edit's chosen changes into a project's LaTeX as an assistant
 // edit. The dialog plans them first: which paper, how many go in, which are
 // left to make by hand, and what a paragraph the author wrote no longer has.
 // Nothing in the project changes until the researcher accepts the assistant
@@ -239,7 +239,7 @@ function ApplyDialog({
       {!start ? (
         !error && <Spinner label="Loading projects…" />
       ) : !start.accepted.length ? (
-        <p>Accept the edits you want first.</p>
+        <p>Choose the edits you want first.</p>
       ) : (
         <>
           <LatexPaperFields
@@ -263,10 +263,10 @@ function ApplyDialog({
               {placed
                 ? `${plural(placed, "change")} in ${plural(plan.files.length, "file")}. Your files change only when you accept them in the project.`
                 : !plan.done
-                  ? "None of the accepted edits could be found in this paper."
+                  ? "None of the chosen edits could be found in this paper."
                   : left.length
                     ? `This paper already has ${plural(plan.done, "change")}.`
-                    : "This paper already has all the edits you accepted."}
+                    : "This paper already has all the edits you chose."}
             </p>
           )}
           <Rows heading="Left to make by hand" rows={left} />

@@ -1,5 +1,5 @@
 import { conversationProvider } from "../lib/workspaceProviders";
-import { presetDescription } from "./harness-editor/harnessCopy";
+import { presetDescription, STARTS_FRESH } from "./harness-editor/harnessCopy";
 import useContainerWidth from "../hooks/useContainerWidth";
 // Lazy two-pane harness editor for one Workspace conversation. The left
 // navigator lists presets and the conversation-level Access and Preview
@@ -11,6 +11,7 @@ import SidebarPanel, { SidebarHeader } from "./SidebarPanel";
 import AgentProfileDialog from "./harness-editor/AgentProfileDialog";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 import { confirmDialog } from "./DialogService";
+import { confirmDiscard } from "./confirmDiscard";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { harnessClient } from "../lib/workbench/harnessClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
@@ -37,14 +38,15 @@ import {
   describePreset,
   modulesForCopy,
 } from "./harness-editor/harnessHelpers";
-import ReportIssueLink from "./ReportIssueLink";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
+import IconButton from "../ui/IconButton";
 import Notice from "../ui/Notice";
 import Select from "../ui/Select";
 import Spinner from "../ui/Spinner";
 import Tag from "../ui/Tag";
 import TextField from "../ui/TextField";
+import { Icon } from "../ui/icons";
 
 type Selection =
   { kind: "preset"; id: string } | { kind: "access" } | { kind: "preview" };
@@ -73,6 +75,12 @@ function sameDraft(a: PresetDraft, b: PresetDraft) {
     a.modules.every((id, index) => id === b.modules[index])
   );
 }
+
+/** The two entries under "This conversation". */
+const SECTIONS = {
+  access: "Access",
+  preview: "What the assistant receives",
+} as const;
 
 const sectionHeader =
   "ui-section-label sticky top-0 z-ui-sticky bg-sunken px-4 py-1.5";
@@ -113,11 +121,12 @@ export default function WorkspaceHarnessEditor({
   const [workspaceConfig, setWorkspaceConfig] =
     useState<WorkspaceConfig | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
-  // The draft is keyed by preset id + revision so a save, restore, or
-  // selection change reads fresh values on the very next render; no effect
-  // can leave a stale draft on screen for one frame.
+  // The draft keeps the profile it started from. A save or restore here ends
+  // it in the render that shows the new values, so a stale draft is never on
+  // screen for a frame. A change made elsewhere doesn't: the edits stay, and
+  // a notice says what saving them does.
   const [draftState, setDraftState] = useState<{
-    key: string;
+    source: HarnessPreset;
     draft: PresetDraft;
   } | null>(null);
   const [naming, setNaming] = useState<{
@@ -163,16 +172,19 @@ export default function WorkspaceHarnessEditor({
     [catalog, selection],
   );
 
-  const draftKey = selectedPreset
-    ? `${selectedPreset.id}:${selectedPreset.revision}`
-    : "";
+  const edits =
+    draftState &&
+    draftState.source.id === selectedPreset?.id &&
+    !sameDraft(draftState.draft, draftFrom(draftState.source))
+      ? draftState
+      : null;
   const draft = selectedPreset
-    ? draftState?.key === draftKey
-      ? draftState.draft
-      : draftFrom(selectedPreset)
+    ? (edits?.draft ?? draftFrom(selectedPreset))
     : null;
-  const setDraft = (next: PresetDraft) =>
-    setDraftState({ key: draftKey, draft: next });
+  const setDraft = (next: PresetDraft) => {
+    if (selectedPreset)
+      setDraftState({ source: edits?.source ?? selectedPreset, draft: next });
+  };
 
   const dirty = Boolean(
     selectedPreset &&
@@ -180,14 +192,14 @@ export default function WorkspaceHarnessEditor({
     !selectedPreset.builtIn &&
     !sameDraft(draft, draftFrom(selectedPreset)),
   );
+  const changedElsewhere =
+    dirty && edits?.source.revision !== selectedPreset?.revision;
 
   const guardDirty = async () =>
     !dirty ||
-    confirmDialog("Your edits to this profile haven't been saved.", {
-      title: `Discard changes to "${selectedPreset?.name ?? "this profile"}"?`,
-      confirmLabel: "Discard changes",
-      destructive: true,
-    });
+    confirmDiscard(
+      selectedPreset ? `“${selectedPreset.name}”` : "this profile",
+    );
 
   const navigate = async (next: Selection) => {
     if (!(await guardDirty())) return;
@@ -210,6 +222,20 @@ export default function WorkspaceHarnessEditor({
       setBusy(false);
       onBusy?.(false);
     }
+  };
+
+  /** Shows a profile as it was just saved, in place of the draft. */
+  const showSaved = (saved: HarnessPreset) => {
+    setCatalog(
+      (old) =>
+        old && {
+          ...old,
+          presets: old.presets.map((preset) =>
+            preset.id === saved.id ? saved : preset,
+          ),
+        },
+    );
+    setDraftState(null);
   };
 
   const patchSession = async (values: {
@@ -250,7 +276,7 @@ export default function WorkspaceHarnessEditor({
         throw new Error(
           scope === "workspace"
             ? "Move this conversation to a project to use project defaults."
-            : "Global defaults are still loading.",
+            : "The settings for all projects are still loading.",
         );
       const body = { ...config.body };
       if (value === undefined) delete body[key];
@@ -266,7 +292,7 @@ export default function WorkspaceHarnessEditor({
   const savePreset = () =>
     void act(async () => {
       if (!selectedPreset || !draft) return;
-      await harnessClient.updatePreset({
+      const saved = await harnessClient.updatePreset({
         presetId: selectedPreset.id,
         expectedRevision: selectedPreset.revision,
         name: draft.name.trim(),
@@ -279,6 +305,7 @@ export default function WorkspaceHarnessEditor({
         modules: draft.modules,
         operationId: operation("edit-preset"),
       });
+      showSaved(saved);
     });
 
   const restorePreset = () =>
@@ -290,15 +317,15 @@ export default function WorkspaceHarnessEditor({
       if (!source)
         throw new Error("The source profile is no longer available.");
       const confirmed = await confirmDialog(
-        `This replaces the profile's description, instructions, and modules with the current values of "${source.name}". The name is kept and your edits are lost.`,
+        `This replaces the profile’s description, instructions, sources, and tools with the current ones of “${source.name}”. The name is kept and your edits are lost.`,
         {
-          title: `Restore "${selectedPreset.name}" from "${source.name}"?`,
+          title: `Restore “${selectedPreset.name}” from “${source.name}”?`,
           confirmLabel: "Restore profile",
           destructive: true,
         },
       );
       if (!confirmed) return;
-      await harnessClient.updatePreset({
+      const saved = await harnessClient.updatePreset({
         presetId: selectedPreset.id,
         expectedRevision: selectedPreset.revision,
         name: selectedPreset.name,
@@ -311,6 +338,7 @@ export default function WorkspaceHarnessEditor({
         modules: modulesForCopy(catalog, source),
         operationId: operation("restore-preset"),
       });
+      showSaved(saved);
     });
 
   const clonePreset = (name: string, targetWorkspaceId: string | null) =>
@@ -381,7 +409,7 @@ export default function WorkspaceHarnessEditor({
       >
         <span className="flex items-center justify-between gap-2">
           <span className="min-w-0">
-            <span className="block truncate text-sm font-medium text-ink">
+            <span className="block truncate text-ui-body font-medium text-ink">
               {preset.name}
             </span>
             <span className="block truncate text-ui-meta text-ink-muted">
@@ -413,7 +441,7 @@ export default function WorkspaceHarnessEditor({
         onClick={() => void navigate({ kind })}
         className={rowClass(selected)}
       >
-        <span className="block text-sm font-medium text-ink">{label}</span>
+        <span className="block text-ui-body font-medium text-ink">{label}</span>
         <span className="block truncate text-ui-meta text-ink-muted">
           {detail}
         </span>
@@ -428,10 +456,7 @@ export default function WorkspaceHarnessEditor({
       data-testid="workspace-harness-editor"
     >
       {compact && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken p-2 text-xs text-ink">
-          <Button size="sm" onClick={requestClose}>
-            Close editor
-          </Button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken p-2 text-ui-meta text-ink">
           <Button
             size="sm"
             disabled={busy || disabled || !catalog}
@@ -457,12 +482,12 @@ export default function WorkspaceHarnessEditor({
               })),
               {
                 value: "access",
-                label: "Access & inheritance",
+                label: SECTIONS.access,
                 group: "This conversation",
               },
               {
                 value: "preview",
-                label: "Effective preview",
+                label: SECTIONS.preview,
                 group: "This conversation",
               },
             ]}
@@ -474,6 +499,13 @@ export default function WorkspaceHarnessEditor({
               )
             }
           />
+          <IconButton
+            label="Close assistant profiles"
+            size="sm"
+            onClick={requestClose}
+          >
+            <Icon name="close" />
+          </IconButton>
         </div>
       )}
       {!compact && (
@@ -486,18 +518,21 @@ export default function WorkspaceHarnessEditor({
           onResize={setPanelWidth}
           resizeLabel="Resize assistant profile panel"
         >
-          <SidebarHeader title="Assistant profiles">
-            <p className="mt-2 truncate text-xs text-ink-muted">
+          <SidebarHeader
+            title="Assistant profiles"
+            actions={
+              <IconButton
+                label="Close assistant profiles"
+                size="sm"
+                onClick={requestClose}
+              >
+                <Icon name="close" />
+              </IconButton>
+            }
+          >
+            <p className="mt-2 truncate text-ui-meta text-ink-muted">
               {snapshot.session.title}
             </p>
-            <Button
-              variant="quiet"
-              size="sm"
-              onClick={requestClose}
-              className="mt-2 -ml-2.5"
-            >
-              Close editor
-            </Button>
             <Button
               variant="primary"
               size="sm"
@@ -518,12 +553,6 @@ export default function WorkspaceHarnessEditor({
               className="mt-3"
             />
           </SidebarHeader>
-          {successor && (
-            <Notice className="m-2 text-ui-meta">
-              Your next message starts a new assistant session using the saved
-              project context. Earlier messages remain visible.
-            </Notice>
-          )}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className={sectionHeader}>Profiles</div>
             <div className="px-4 pt-2 text-ui-meta text-ink-muted">
@@ -540,11 +569,7 @@ export default function WorkspaceHarnessEditor({
               !catalog.presets.some((preset) => !preset.builtIn) &&
               !query && (
                 <div className="px-3 py-1">
-                  <EmptyState
-                    compact
-                    title="No profiles of your own yet."
-                    description="Create one, or duplicate a built-in profile."
-                  />
+                  <EmptyState compact title="No profiles of your own yet." />
                 </div>
               )}
             {query && filtered.length === 0 && (
@@ -567,12 +592,12 @@ export default function WorkspaceHarnessEditor({
             <div className={sectionHeader}>This conversation</div>
             {entryRow(
               "access",
-              "Access & inheritance",
+              SECTIONS.access,
               effective ? compactAccessSummary(effective) : "Loading access…",
             )}
             {entryRow(
               "preview",
-              "Effective preview",
+              SECTIONS.preview,
               effective ? compactModuleSummary(effective) : "Loading preview…",
             )}
           </div>
@@ -580,6 +605,9 @@ export default function WorkspaceHarnessEditor({
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+        {successor && (
+          <Notice className="m-3 text-ui-meta">{STARTS_FRESH}</Notice>
+        )}
         {error && (
           <Notice
             tone="error"
@@ -587,8 +615,8 @@ export default function WorkspaceHarnessEditor({
             className="m-3"
             title={
               !catalog || !effective
-                ? "Couldn't load assistant profiles."
-                : "Couldn't update the assistant profile."
+                ? "Couldn’t load assistant profiles."
+                : "Couldn’t update the assistant profile."
             }
             action={
               !catalog || !effective ? (
@@ -607,7 +635,12 @@ export default function WorkspaceHarnessEditor({
             }
           >
             {error}
-            <ReportIssueLink />
+          </Notice>
+        )}
+        {changedElsewhere && (
+          <Notice tone="warning" role="status" className="m-3">
+            This profile changed elsewhere while you were editing it. Saving
+            your edits replaces that change.
           </Notice>
         )}
         {!catalog || !effective ? (
@@ -642,13 +675,13 @@ export default function WorkspaceHarnessEditor({
             }
             onRestore={restorePreset}
             onSave={savePreset}
-            onDiscard={() => setDraft(draftFrom(selectedPreset))}
+            onDiscard={() => setDraftState(null)}
             onSwitchToEdit={() => setAccess("conversation", "mode", "edit")}
           />
         ) : selection?.kind === "access" ? (
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            <h2 className="text-base font-semibold text-ink">
-              Access &amp; inheritance
+            <h2 className="text-ui-title font-semibold text-ink">
+              {SECTIONS.access}
             </h2>
             <div className="mt-3">
               <HarnessAccessTable
@@ -657,18 +690,16 @@ export default function WorkspaceHarnessEditor({
                 workspaceBody={
                   workspaceId ? (workspaceConfig?.body ?? {}) : null
                 }
-                workspaceName={snapshot.workspace?.name ?? null}
                 conversationOverrides={snapshot.session.overrides}
                 busy={busy || disabled}
-                successor={compact && successor}
                 onSet={setAccess}
               />
             </div>
           </div>
         ) : selection?.kind === "preview" ? (
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            <h2 className="text-base font-semibold text-ink">
-              Effective preview
+            <h2 className="text-ui-title font-semibold text-ink">
+              {SECTIONS.preview}
             </h2>
             <div className="mt-3">
               <HarnessPreviewPanel

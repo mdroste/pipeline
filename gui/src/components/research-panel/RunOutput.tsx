@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { executionClient } from "../../lib/workbench/executionClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
-import ReportIssueLink from "../ReportIssueLink";
 import { EmptyState, Notice, Spinner } from "../../ui";
 
 const streams = [
@@ -44,7 +43,6 @@ export default function RunOutput({
     return (
       <Notice tone="error" role="alert">
         Couldn&rsquo;t load the output. {error}
-        <ReportIssueLink />
       </Notice>
     );
   if (!output) return <Spinner inline label="Loading output…" />;
@@ -70,7 +68,7 @@ export default function RunOutput({
           <p className="font-medium text-ink-muted">{label}</p>
           <pre
             aria-label={label}
-            className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sunken p-2"
+            className="max-h-40 overflow-auto whitespace-pre-wrap rounded-ui-xs bg-sunken p-2"
           >
             {output[stream]}
           </pre>

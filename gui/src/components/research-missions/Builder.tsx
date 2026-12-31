@@ -1,6 +1,6 @@
-/** Investigation setup in the shared builder shell: Where, What, When,
- * Limits, then tools and review under What. "Review automation" prepares a
- * draft and shows its plan and permissions; the review screen starts it. */
+/** Investigation setup in the shared builder shell: Where, What with tools
+ * and review inside it, and Limits. "Check setup" prepares a draft and shows
+ * its plan and permissions; the check's own screen starts it. */
 import useAction from "../../hooks/useAction";
 import {
   clearAutomationDraft,
@@ -24,15 +24,20 @@ import {
 import { BudgetFields, ToolFields } from "./BuilderOptions";
 import MissionPlan from "./MissionPlan";
 import SelectField from "../tasks/SelectField";
+import Fold from "../../ui/Fold";
+import Spinner from "../../ui/Spinner";
+import TextField from "../../ui/TextField";
+import Well from "../../ui/Well";
 import {
+  BuilderBlocked,
   BuilderError,
   BuilderFooter,
   BuilderHeading,
   BuilderSection,
   DraftStatus,
   PICKER_LABEL,
+  revealField,
   ReviewScreen,
-  STARTS_ON_START,
 } from "../tasks/BuilderShell";
 import "./Builder.css";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -102,13 +107,19 @@ export default function MissionBuilder({
   onDirtyChange,
   onStarted,
   onClose,
+  background = null,
+  onBackgroundSetup,
 }: {
   initialSessionId?: string | null;
   onChooseType?: (edited: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onStarted: (m: Mission) => void;
   onClose: () => void;
+  /** Whether Pipeline keeps running with its window closed, for the check. */
+  background?: boolean | null;
+  onBackgroundSetup?: () => void;
 }) {
+  const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   // The draft prepared for review, reused while the setup is unchanged.
@@ -129,6 +140,8 @@ export default function MissionBuilder({
   const { busy, error, setError, run } = useAction();
   const choiceVersion = useRef(0);
   const blockedId = useId();
+  /** Whether "Check setup" was pressed, after which setup says what it needs. */
+  const [attempted, setAttempted] = useState(false);
   useEffect(() => {
     const target = reviewing ? reviewHeading : heading;
     target.current?.focus({ preventScroll: true });
@@ -188,23 +201,67 @@ export default function MissionBuilder({
     }));
   }
   const d = draft.definition;
+  const example = newMission(d.mode);
+  const written =
+    Boolean(d.background.trim()) ||
+    (Boolean(d.objective.trim()) && d.objective !== example.objective) ||
+    (d.criteria.some((c) => c.trim()) &&
+      d.criteria.join("\n") !== example.criteria.join("\n"));
   // Criteria keep their raw lines while typing; blank lines are not criteria.
   const criteria = d.criteria.map((c) => c.trim()).filter(Boolean);
+  const loading = Boolean(draft.sessionId) && !choices && !error;
   const blocked = !draft.sessionId
-    ? "Choose a project conversation."
+    ? {
+        field: "automation-session",
+        message: "Choose a project conversation.",
+      }
     : !choices
-      ? error
-        ? "The conversation’s project settings could not be loaded."
-        : "Loading the conversation’s project settings…"
+      ? {
+          field: "automation-session",
+          message: "The conversation’s project settings could not be loaded.",
+        }
       : !d.name.trim()
-        ? "Name the automation."
+        ? { field: "automation-name", message: "Name the automation." }
         : !d.objective.trim()
-          ? "Describe the research question and scope."
+          ? {
+              field: "automation-question",
+              message: "Describe the research question and scope.",
+            }
           : !criteria.length
-            ? "Add at least one completion criterion."
-            : "";
+            ? {
+                field: "automation-criteria",
+                message: "Add at least one completion criterion.",
+              }
+            : null;
+  const needed = attempted && !loading ? blocked : null;
+  const describedBy = (field: string) =>
+    needed?.field === field ? blockedId : undefined;
+  /** What a text field takes while setup waits for it. */
+  const field = (id: string) => ({
+    id,
+    "aria-invalid": needed?.field === id || undefined,
+    "aria-describedby": describedBy(id),
+  });
   async function prepare() {
-    if (blocked || busy) return;
+    if (busy || loading) return;
+    setAttempted(true);
+    if (blocked) {
+      requestAnimationFrame(() =>
+        revealField(document.getElementById(blocked.field)),
+      );
+      return;
+    }
+    // A limit outside its range. The browser says what the range is.
+    const invalid = form.current?.querySelector<HTMLInputElement>(
+      "input:invalid, select:invalid, textarea:invalid",
+    );
+    if (invalid) {
+      requestAnimationFrame(() => {
+        revealField(invalid);
+        invalid.reportValidity();
+      });
+      return;
+    }
     if (prepared?.operation === draft.operationId) {
       setReviewing(true);
       return;
@@ -236,42 +293,32 @@ export default function MissionBuilder({
     return (
       <ReviewScreen
         type="Investigation"
+        name={prepared.mission.definition.name}
         headingRef={reviewHeading}
         error={starting.error}
         busy={starting.busy}
-        note="Keep Pipeline running and this computer awake while it works."
+        background={background}
+        onBackgroundSetup={onBackgroundSetup}
         onEdit={() => setReviewing(false)}
         onStart={() => void start()}
       >
         <p className="whitespace-pre-wrap break-words">
           {prepared.mission.definition.objective}
         </p>
-        <MissionPlan mission={prepared.mission} heading={false} />
+        <Well>
+          <MissionPlan mission={prepared.mission} />
+        </Well>
       </ReviewScreen>
     );
   return (
     <form
+      ref={form}
       className="mission-builder automation-shell"
       noValidate
       aria-label="New investigation"
       onChangeCapture={() => setEdited(true)}
       onSubmit={(e) => {
         e.preventDefault();
-        // Reveal an invalid field before asking the browser to focus it.
-        const invalid = e.currentTarget.querySelector<HTMLInputElement>(
-          "input:invalid, select:invalid, textarea:invalid",
-        );
-        if (invalid) {
-          for (let open: HTMLElement | null = invalid; open;) {
-            if (open instanceof HTMLDetailsElement) open.open = true;
-            open = open.parentElement;
-          }
-          requestAnimationFrame(() => {
-            invalid.focus();
-            invalid.reportValidity();
-          });
-          return;
-        }
         void prepare();
       }}
     >
@@ -285,6 +332,7 @@ export default function MissionBuilder({
       <DraftStatus
         shown={edited}
         recovered={initial.recovered}
+        written={written}
         error={draftError}
         onDiscard={() => {
           clearAutomationDraft(draftKey);
@@ -295,8 +343,10 @@ export default function MissionBuilder({
       <fieldset disabled={busy} className="automation-builder-fields">
         <BuilderSection title="Where">
           <SelectField
+            id="automation-session"
             label={PICKER_LABEL}
             placeholder="Choose a project conversation"
+            describedBy={describedBy("automation-session")}
             value={draft.sessionId}
             onChange={(sessionId) => {
               setError("");
@@ -311,15 +361,13 @@ export default function MissionBuilder({
         </BuilderSection>
         <BuilderSection title="What">
           <div className="automation-step-row">
-            <label className="task-field">
-              Automation name
-              <input
-                className="ui-input"
-                maxLength={160}
-                value={d.name}
-                onChange={(e) => patch({ name: e.target.value })}
-              />
-            </label>
+            <TextField
+              {...field("automation-name")}
+              label="Automation name"
+              maxLength={160}
+              value={d.name}
+              onChange={(e) => patch({ name: e.target.value })}
+            />
             <SelectField<MissionMode>
               label="Starting point"
               value={d.mode}
@@ -330,82 +378,72 @@ export default function MissionBuilder({
                 { value: "empirical", label: "Empirical investigation" },
                 { value: "quantitative", label: "Quantitative model" },
                 { value: "literature", label: "Literature investigation" },
-                { value: "discovery", label: "Idea generation" },
+                { value: "discovery", label: "Generate ideas within a topic" },
                 { value: "maintenance", label: "Project maintenance" },
               ]}
             />
           </div>
-          <label className="task-field">
-            Research question and scope
-            <textarea
-              className="ui-input"
-              rows={4}
-              value={d.objective}
-              onChange={(e) => patch({ objective: e.target.value })}
-              maxLength={8000}
-            />
-          </label>
-          <label className="task-field">
-            Current understanding
-            <textarea
-              className="ui-input"
-              rows={2}
-              value={d.background}
-              onChange={(e) => patch({ background: e.target.value })}
-              placeholder="What is known, what has failed, and any important constraints"
-              maxLength={16000}
-            />
-          </label>
-          <label className="task-field">
-            <span>
-              Completion criteria{" "}
-              <span className="task-muted">One per line</span>
-            </span>
-            <textarea
-              className="ui-input"
-              rows={5}
-              value={d.criteria.join("\n")}
-              onChange={(e) => patch({ criteria: e.target.value.split("\n") })}
-            />
-          </label>
-          <details className="task-disclosure" data-builder-section="tools">
-            <summary>Tools and review</summary>
+          <TextField
+            multiline
+            {...field("automation-question")}
+            label="Research question and scope"
+            rows={4}
+            value={d.objective}
+            onChange={(e) => patch({ objective: e.target.value })}
+            maxLength={8000}
+          />
+          <TextField
+            multiline
+            label="Current understanding"
+            rows={2}
+            value={d.background}
+            onChange={(e) => patch({ background: e.target.value })}
+            placeholder="What is known, what has failed, and any important constraints"
+            maxLength={16000}
+          />
+          <TextField
+            multiline
+            {...field("automation-criteria")}
+            label="Completion criteria"
+            rows={5}
+            placeholder="One per line"
+            value={d.criteria.join("\n")}
+            onChange={(e) => patch({ criteria: e.target.value.split("\n") })}
+          />
+          <Fold title="Tools and review" data-builder-section="tools">
             <ToolFields
               definition={d}
               onChange={patch}
+              chosen={Boolean(draft.sessionId)}
               choices={choices}
               methods={methods}
               profiles={profiles}
             />
-          </details>
-        </BuilderSection>
-        <BuilderSection title="When">
-          <p className="task-muted">{STARTS_ON_START}</p>
+          </Fold>
         </BuilderSection>
         <BuilderSection title="Limits">
-          <div data-builder-section="limits">
+          <div className="mission-limits" data-builder-section="limits">
             <BudgetFields definition={d} onChange={patch} />
           </div>
         </BuilderSection>
       </fieldset>
       <BuilderFooter
         busy={busy}
-        disabled={Boolean(blocked)}
-        describedBy={blocked ? blockedId : undefined}
+        disabled={loading}
+        describedBy={needed ? blockedId : undefined}
       >
         <BuilderError
-          title="Couldn't prepare the investigation."
+          title="Couldn’t prepare the investigation."
           error={error}
         />
-        {blocked ? (
-          <p id={blockedId} className="task-muted">
-            {blocked}
-          </p>
-        ) : (
-          <p className="task-muted">
-            {d.budget.maxRounds} rounds · {d.budget.maxActions} actions ·{" "}
-            {d.budget.activeSeconds / 3600} active hours
-          </p>
+        {loading && (
+          <Spinner
+            inline
+            label="Loading the conversation’s project settings…"
+          />
+        )}
+        {needed && (
+          <BuilderBlocked id={blockedId}>{needed.message}</BuilderBlocked>
         )}
       </BuilderFooter>
     </form>

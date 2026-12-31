@@ -25,6 +25,7 @@
 //!   under a tenth of the largest, like a leftover template. Names are
 //!   compared in sorted order, never in directory-listing order.
 use super::{ext_eq, latex, read_latex_capped, staged, MAX_LATEX_SIZE};
+use crate::output::MAIN_TEX_FILE_NOTE;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -55,7 +56,7 @@ impl MainTex {
     /// LaTeX review read.
     pub(crate) fn note(&self) -> String {
         if self.others.is_empty() {
-            return format!("Main TeX file: {}", self.name);
+            return format!("{MAIN_TEX_FILE_NOTE}{}", self.name);
         }
         let mut listed = self
             .others
@@ -68,7 +69,7 @@ impl MainTex {
         if unlisted > 0 {
             listed.push_str(&format!(" and {unlisted} more"));
         }
-        format!("Main TeX file: {} (also found: {listed})", self.name)
+        format!("{MAIN_TEX_FILE_NOTE}{} (also found: {listed})", self.name)
     }
 }
 
@@ -449,6 +450,10 @@ mod tests {
             choice.note(),
             "Main TeX file: paper_final.tex (also found: fig1.tex)"
         );
+        // The note says what was read, so it never marks a review as limited.
+        assert!(crate::output::is_informational_extraction_note(
+            &choice.note()
+        ));
         assert!(!staged_root.join("fig1.tex").exists());
 
         write(dir, "paper_draft.tex", &article(390));

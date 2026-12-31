@@ -9,9 +9,14 @@ import {
   type RefObject,
 } from "react";
 import { confirmDialog } from "../../components/DialogService";
-import { confirmDiscardSettings } from "../../components/settings/discardChanges";
+import { confirmDiscard } from "../../components/confirmDiscard";
 import type { AppPage } from "../../components/NavRail";
+import type { AppRoute } from "../../lib/router";
 import { forgetWorkflowDraft } from "../../lib/workflowDraftRecovery";
+
+/** The project page's own check before it is left. It is told the route being
+ *  opened, because another place in the same project keeps the page's views. */
+export type WorkspaceLeaveHandler = (next?: AppRoute) => Promise<boolean>;
 
 /** `navigationSequence` counts attempts to leave, so an answer that comes after
  *  a newer attempt is not acted on. */
@@ -19,9 +24,9 @@ export function useUnsavedWork(
   pageRef: RefObject<AppPage>,
   navigationSequence: MutableRefObject<number>,
 ) {
-  const workspaceSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const workspaceSaveRef = useRef<WorkspaceLeaveHandler | null>(null);
   const registerWorkspaceSave = useCallback(
-    (save: (() => Promise<boolean>) | null) => {
+    (save: WorkspaceLeaveHandler | null) => {
       workspaceSaveRef.current = save;
     },
     [],
@@ -61,17 +66,19 @@ export function useUnsavedWork(
     [],
   );
   const confirmLeaveCurrentPage = useCallback(
-    async (nextPage: AppPage) => {
+    async (nextPage: AppPage, next?: AppRoute) => {
       const sequence = ++navigationSequence.current;
       const currentPage = pageRef.current;
       // Automation drafts are saved on this device as they change, so this asks
-      // only when a draft could not be saved or is still being prepared.
+      // only when a draft could not be saved or is still being prepared. It may
+      // still be on this device, so this never says the draft is discarded.
       if (currentPage === "tasks" && tasksDirtyRef.current) {
         const allowed = await confirmDialog(
-          "Your automation changes are not saved yet. Leave anyway?",
+          "Your changes to this automation haven’t been saved.",
           {
             title: "Leave without saving?",
             confirmLabel: "Leave without saving",
+            cancelLabel: "Keep editing",
             destructive: true,
           },
         );
@@ -79,7 +86,7 @@ export function useUnsavedWork(
       }
       if (nextPage === currentPage && currentPage !== "workspace") return true;
       if (currentPage === "workspace" && workspaceSaveRef.current) {
-        const saved = await workspaceSaveRef.current();
+        const saved = await workspaceSaveRef.current(next);
         return saved && sequence === navigationSequence.current;
       }
       if (currentPage === "projects" && projectSaveRef.current) {
@@ -88,31 +95,17 @@ export function useUnsavedWork(
       }
       const unsaved = unsavedRef.current;
       if (currentPage === "pipeline" && unsaved.workflowDirty) {
-        const allowed = await confirmDialog(
-          "You have unsaved review changes. Leave and discard them?",
-          {
-            title: "Discard unsaved changes?",
-            confirmLabel: "Discard and leave",
-            destructive: true,
-          },
-        );
+        const allowed = await confirmDiscard("this workflow");
         if (!allowed || sequence !== navigationSequence.current) return false;
         if (editedWorkflow.current) forgetWorkflowDraft(editedWorkflow.current);
         return true;
       }
       if (currentPage === "dashboard" && unsaved.dashboardDirty) {
-        const allowed = await confirmDialog(
-          "You have unsaved changes to your Dashboard layout. Leave and discard them?",
-          {
-            title: "Discard unsaved changes?",
-            confirmLabel: "Discard and leave",
-            destructive: true,
-          },
-        );
+        const allowed = await confirmDiscard("your Dashboard layout");
         return allowed && sequence === navigationSequence.current;
       }
       if (currentPage === "settings" && unsaved.settingsDirty) {
-        const allowed = await confirmDiscardSettings();
+        const allowed = await confirmDiscard("Settings");
         return allowed && sequence === navigationSequence.current;
       }
       return true;

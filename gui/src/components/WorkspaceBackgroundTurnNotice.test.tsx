@@ -23,7 +23,7 @@ it("links a running automation to Automations, where it can be stopped", () => {
   expect(onOpen).not.toHaveBeenCalled();
 });
 
-it("sends an automation's approval to its conversation, where it can be answered", () => {
+it("sends an automation’s approval to its conversation, where it can be answered", () => {
   const onOpen = vi.fn();
   render(
     <WorkspaceBackgroundTurnNotice
@@ -35,7 +35,7 @@ it("sends an automation's approval to its conversation, where it can be answered
   );
   expect(
     screen.getByText(
-      "A response in “Tariff paper” is waiting for your approval.",
+      "An answer in “Tariff paper” is waiting for your approval.",
     ),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));

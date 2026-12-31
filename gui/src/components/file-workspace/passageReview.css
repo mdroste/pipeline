@@ -14,14 +14,14 @@
   min-width: 0;
 }
 .passage-review h3 {
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   overflow-wrap: anywhere;
 }
 .passage-review label:not(.ui-choice-label),
 .passage-review .review-field {
   display: grid;
   gap: var(--ui-space-1);
-  font-weight: 500;
+  font-weight: var(--ui-weight-medium);
 }
 .passage-review input[list],
 .passage-review textarea {
@@ -47,7 +47,6 @@
   margin: 0;
   border-inline-start: 2px solid var(--ui-border);
 }
-.review-path,
 .review-comment strong,
 .review-match small {
   font-size: var(--ui-text-label);
@@ -70,9 +69,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.passage-review p[role="alert"] {
-  color: var(--ui-danger);
-}
 /* Portal into the owning reader. A resize only changes layout, so pending
    wording, matches and the cursor stay in one mounted editor. */
 :is(.manuscript, .file-pane, .pdf-reader):has(> .passage-host) {
@@ -83,16 +79,6 @@
   position: absolute;
   inset: 0;
   z-index: var(--ui-z-pane-overlay);
-}
-.passage-review .review-path {
-  font-size: var(--ui-text-label);
-  font-weight: 600;
-  color: var(--ui-text);
-}
-.back-to-passage {
-  justify-self: start;
-  color: var(--ui-selection);
-  text-decoration: underline;
 }
 .passage-review blockquote {
   max-height: 5rem;
@@ -114,12 +100,12 @@
     width: 26rem;
   }
   .passage-host [role="dialog"] {
-    width: 100% !important;
+    /* Over the width that Sheet sets on the element. */
+    min-width: 100%;
     box-shadow: none;
     animation: none;
   }
-  .passage-host .ui-sheet-scrim,
-  .passage-host .back-to-passage {
+  .passage-host .ui-sheet-scrim {
     display: none;
   }
 }

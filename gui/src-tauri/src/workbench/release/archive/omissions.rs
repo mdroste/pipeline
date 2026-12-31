@@ -15,9 +15,9 @@
 //! is only ever compared with stored text in the extracted database, so it can
 //! clear a reference and do nothing more.
 
-use super::export::collect_files;
 use super::format::{ArchiveManifest, MAX_ARCHIVE_ENTRIES};
 use super::safe_archive_name;
+use super::saved_files::files_in_use;
 use crate::workbench::store::{
     is_left_out_reference, left_out_reference, portable_reference, Store, WorkbenchError,
     WorkbenchResult,
@@ -186,8 +186,9 @@ pub(super) fn missing_files(
 /// The records a backup can't cover right now, for the researcher to review.
 pub fn missing_backup_files(store: &Store) -> WorkbenchResult<Vec<MissingBackupFile>> {
     let blob_root = store.root_path().join("blobs");
-    let archived = archived_references(&blob_root, collect_files(&blob_root)?.iter())?;
-    missing_files(&store.connection()?, &archived)
+    let connection = store.connection()?;
+    let files = files_in_use(&connection, store.root_path())?;
+    missing_files(&connection, &archived_references(&blob_root, files.iter())?)
 }
 
 pub(super) fn missing_files_error(missing: &[MissingBackupFile]) -> WorkbenchError {
@@ -207,7 +208,7 @@ pub(super) fn missing_files_error(missing: &[MissingBackupFile]) -> WorkbenchErr
         (format!("{count} saved items"), "have")
     };
     WorkbenchError::invalid(format!(
-        "No backup was saved, because {items} {verb} no file in this research data folder, so the backup could not be restored: {names}. Choose Export research backup again to review them and back up everything else."
+        "No backup was saved, because {items} {verb} no file in this research data folder, so the backup could not be restored: {names}. Choose Back up research data again to review them and back up everything else."
     ))
 }
 

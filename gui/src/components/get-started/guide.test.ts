@@ -25,7 +25,7 @@ const dep = (overrides: Partial<DepStatus>): DepStatus => ({
 const report = (deps: DepStatus[]): DepsReport => ({ deps, ready: true });
 
 describe("connection rows", () => {
-  it("describes each connection's state and what it is for", () => {
+  it("describes each connection’s state and what it is for", () => {
     const settings = { ...makeSettings(), openai_api_key: "sk-test" };
     const rows = connectionRows({
       dependencies: report([
@@ -167,25 +167,25 @@ describe("connection rows", () => {
       api({ checking: false, verified: [], failed: ["Anthropic"] }),
     ).toMatchObject({
       state: "problem",
-      detail: expect.stringMatching(/^Couldn't verify Anthropic\./),
+      detail: expect.stringMatching(/^Couldn’t verify Anthropic\./),
     });
     expect(
-      api({ checking: false, verified: ["Google"], failed: ["Anthropic"] }),
+      api({ checking: false, verified: ["Gemini"], failed: ["Anthropic"] }),
     ).toMatchObject({
       state: "connected",
-      detail: "Verified: Google. Couldn't verify Anthropic.",
+      detail: "Verified: Gemini. Couldn’t verify Anthropic.",
     });
     expect(
       setupSummary({
         ...inputs,
         apiCheck: {
           checking: false,
-          verified: ["Google"],
+          verified: ["Gemini"],
           failed: ["Anthropic"],
         },
       }).model,
     ).toMatchObject({
-      status: "Google API",
+      status: "Gemini API key",
       detail: "Couldn’t verify Anthropic.",
     });
   });
@@ -249,7 +249,7 @@ describe("PDF reading", () => {
     });
     expect(summary.model.tone).toBe("error");
     expect(summary.model.detail).toMatch(
-      /Check your ChatGPT connection. Saved: Google/,
+      /Check your ChatGPT connection. Saved: Gemini/,
     );
     expect(summary.summaryTone).toBe("error");
   });
@@ -280,10 +280,10 @@ describe("PDF reading", () => {
     });
     const model = pdfMethodStatus({ settings: auto, parserInstalled: false });
     expect(model).toMatchObject({
-      method: "your selected model",
+      method: "your model",
       tone: "idle",
     });
-    expect(model.detail).toMatch(/sent to your model's provider/);
+    expect(model.detail).toMatch(/sent to your model’s provider/);
     expect(model.detail).toMatch(/Install the Full Parser/);
     // A damaged parser is still the method, so nothing is sent to a model.
     const damaged = pdfMethodStatus({
@@ -297,12 +297,13 @@ describe("PDF reading", () => {
     });
     expect(damaged.detail).toMatch(/stop with an error until you repair it/);
     // A local server can't read PDFs, so Automatic without the parser fails.
-    expect(
-      pdfMethodStatus({
-        settings: { ...auto, preferred_provider: "local" },
-        parserInstalled: false,
-      }).tone,
-    ).toBe("attention");
+    const local = pdfMethodStatus({
+      settings: { ...auto, preferred_provider: "local" },
+      parserInstalled: false,
+    });
+    expect(local.tone).toBe("attention");
+    // One of the two ways out has a limit of its own.
+    expect(local.detail).toContain("Text layer can’t read scanned pages");
     expect(
       pdfMethodStatus({ settings: auto, parserInstalled: undefined }).checking,
     ).toBe(true);
@@ -324,11 +325,11 @@ describe("PDF reading", () => {
     expect(missing.detail).toMatch(/stop with an error/);
     expect(
       pdfMethodStatus({ settings: chosen("llm"), parserInstalled: true }),
-    ).toMatchObject({ method: "your selected model", tone: "ok" });
+    ).toMatchObject({ method: "your model", tone: "ok" });
     expect(
       pdfMethodStatus({ settings: chosen("pdftotext"), parserInstalled: true })
         .method,
-    ).toBe("pdftotext");
+    ).toBe("the PDF’s text layer");
     expect(
       pdfMethodStatus({ settings: chosen("mystery"), parserInstalled: true })
         .tone,

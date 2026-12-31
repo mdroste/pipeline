@@ -6,7 +6,9 @@ import type {
 } from "../../../lib/project-map/catchup";
 import { catchUpPrompt } from "../../../lib/project-map/catchup";
 import type { OverviewAction } from "../../../lib/project-overview/types";
+import { plural } from "../../../lib/format";
 import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
 
 const GROUP_ICON: Record<CatchUpGroup["kind"], IconName> = {
   coauthor: "project",
@@ -49,7 +51,11 @@ function SinceGroup({
         <p className="map-since-text">{group.text}</p>
       </div>
       {group.action && (
-        <Button size="sm" onClick={() => onAction(group.action!)}>
+        <Button
+          size="sm"
+          className="self-center"
+          onClick={() => onAction(group.action!)}
+        >
           {group.action.label}
         </Button>
       )}
@@ -78,7 +84,11 @@ function SinceItem({
         </p>
         {item.detail && <p className="map-since-text">{item.detail}</p>}
       </div>
-      <Button size="sm" onClick={() => onAction(item.action)}>
+      <Button
+        size="sm"
+        className="self-center"
+        onClick={() => onAction(item.action)}
+      >
         {item.action.label}
       </Button>
     </li>
@@ -125,10 +135,8 @@ export function CatchUpPane({
       {incoming && (
         <section className="map-catchup-incoming" aria-label="Not merged yet">
           <h3>
-            {incoming.commits === 1
-              ? "1 commit"
-              : `${incoming.commits} commits`}{" "}
-            by {incoming.authors.join(", ")} on {incoming.upstream}, not merged
+            {plural(incoming.commits, "commit")} by{" "}
+            {incoming.authors.join(", ")} on {incoming.upstream}, not merged
             here
           </h3>
           {incoming.items.length > 0 && (
@@ -166,7 +174,7 @@ export function CatchUpPane({
             ))}
           </ul>
         ) : (
-          <p className="overview-meta">No files changed.</p>
+          <EmptyState compact title="No files changed." />
         )}
         <MoreItems
           count={catchUp.more}
@@ -174,9 +182,7 @@ export function CatchUpPane({
           onAction={onAction}
         />
         {catchUp.truncated && (
-          <p className="overview-meta">
-            The history was long; only the latest changes are listed.
-          </p>
+          <p className="overview-meta">Only the latest changes are listed.</p>
         )}
       </section>
       {catchUp.groups.length > 0 && (
@@ -189,7 +195,7 @@ export function CatchUpPane({
           </ul>
         </section>
       )}
-      <div className="overview-actions map-catchup-actions">
+      <div className="overview-actions">
         <Button
           onClick={() =>
             onAction({

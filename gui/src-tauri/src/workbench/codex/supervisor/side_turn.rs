@@ -9,9 +9,15 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-/// Temporary side homes carry this prefix, so leftovers from an app exit
-/// before the guard's cleanup ran can be recognized and removed later.
+/// Temporary side homes carry this prefix, so those that earlier versions left
+/// in the system temporary folder can be recognized and removed.
 const SIDE_HOME_PREFIX: &str = "pipeline-codex-side-";
+
+/// The home of one side process. A thread that will be forked keeps its record
+/// in it, with the brief and the answers, so it is the app's own content.
+fn side_home() -> std::io::Result<tempfile::TempDir> {
+    crate::private_temp::dir(SIDE_HOME_PREFIX)
+}
 
 fn validate_side_text(text: &str) -> Result<(), RequestError> {
     if text.is_empty() || text.len() > MAX_SIDE_TURN_TEXT_BYTES {
@@ -22,8 +28,8 @@ fn validate_side_text(text: &str) -> Result<(), RequestError> {
     Ok(())
 }
 
-/// Removes side homes a previous run left behind. Only homes untouched for a
-/// day are removed, so another open Pipeline window keeps the ones it uses.
+/// Removes side homes an earlier version left behind. Only homes untouched for a
+/// day are removed, so one still open keeps the ones it uses.
 fn remove_stale_side_homes(root: &Path, older_than: Duration) {
     let cutoff = std::time::SystemTime::now()
         .checked_sub(older_than)
@@ -75,10 +81,7 @@ impl AppServerSupervisor {
         })?;
         // Before the launch: a sign-in that works closes every App Server.
         let permit = account.hold().await.map_err(RequestError::unavailable)?;
-        let home = tempfile::Builder::new()
-            .prefix(SIDE_HOME_PREFIX)
-            .tempdir()
-            .map_err(|e| RequestError::unavailable(e.to_string()))?;
+        let home = side_home().map_err(|e| RequestError::unavailable(e.to_string()))?;
         let mut side = Self::launch_with_codex_home(self.epoch, home.path().join("codex")).await?;
         let guard = SideAccountUse {
             permit: Some(permit),
@@ -261,6 +264,14 @@ impl AppServerSupervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_home_is_out_of_reach_of_conversation_commands() {
+        let home = side_home().unwrap();
+        assert!(home
+            .path()
+            .starts_with(crate::storage::local_root().unwrap()));
+    }
 
     #[test]
     fn only_old_side_homes_are_swept() {

@@ -2,7 +2,11 @@ import { useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { appEvents } from "../../lib/appEvents";
 import { displayPath } from "../../lib/displayPath";
-import { folderClient, type ProjectFolder } from "../../lib/projectFolders";
+import {
+  folderClient,
+  NOT_SET_UP_HERE,
+  type ProjectFolder,
+} from "../../lib/projectFolders";
 import { projectClient } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
@@ -14,7 +18,7 @@ import { MenuItem } from "../../ui/Menu";
 import FolderScope, { locateFolder } from "./FolderScope";
 import { Card, muted, type SurfaceApi } from "./shared";
 
-/** The project's folders. The main one is changed in Folder & exclusions. */
+/** The project's folders. The main one is changed in Folder and exclusions. */
 export default function ProjectFolders({
   api,
   folders,
@@ -68,7 +72,7 @@ export default function ProjectFolders({
       await confirmDialog(
         "Its files stay where they are. Conversations that work in it return to the main folder. With Dropbox sync, it is removed from this project on your other computers too.",
         {
-          title: `Remove ${folder.name} from this project?`,
+          title: `Remove “${folder.name}” from this project?`,
           confirmLabel: "Remove folder",
         },
       )
@@ -88,7 +92,7 @@ export default function ProjectFolders({
       }
     >
       {error && (
-        <Notice tone="error" role="alert" title="Couldn't change the folders.">
+        <Notice tone="error" role="alert" title="Couldn’t change the folders.">
           {error}
         </Notice>
       )}
@@ -134,9 +138,7 @@ export default function ProjectFolders({
                       )}
                     </p>
                     <p className={`break-all ${muted}`}>
-                      {folder.root
-                        ? displayPath(folder.root)
-                        : "Not set up on this computer"}
+                      {folder.root ? displayPath(folder.root) : NOT_SET_UP_HERE}
                     </p>
                   </>
                 )}

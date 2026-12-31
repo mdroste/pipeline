@@ -175,9 +175,7 @@ it("restores the original draft hash and does not resurrect a discarded draft", 
   fireEvent.click(
     screen.getByRole("button", { name: "More manuscript actions" }),
   );
-  fireEvent.click(
-    screen.getByRole("menuitem", { name: "Discard unsaved draft" }),
-  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discard draft…" }));
   await waitFor(() =>
     expect(localStorage.getItem("pipeline.manuscriptDraft.ws")).toBeNull(),
   );
@@ -197,7 +195,7 @@ it("restores the original draft hash and does not resurrect a discarded draft", 
     "Old text",
   );
 });
-it("reads no Workflow state until the bridge and run selection are requested", async () => {
+it("reads the finished reviews only when review findings are chosen", async () => {
   render(
     <Responses
       workspaceId="ws"
@@ -209,9 +207,10 @@ it("reads no Workflow state until the bridge and run selection are requested", a
   await waitFor(() => expect(mocks.records).toHaveBeenCalled());
   expect(mocks.invoke).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Review findings" }));
   expect(mocks.invoke).not.toHaveBeenCalled();
   mocks.invoke.mockResolvedValue([]);
-  fireEvent.click(screen.getByText("Choose a completed review"));
+  fireEvent.click(screen.getByRole("radio", { name: "Review findings" }));
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("list_runs"));
+  expect(await screen.findByText("No finished reviews yet.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Show findings" })).toBeDisabled();
 });

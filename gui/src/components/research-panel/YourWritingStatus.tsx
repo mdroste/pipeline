@@ -76,7 +76,7 @@ export default function YourWritingStatus({
       About you
     </button>
   );
-  const line = "text-xs text-ink-muted";
+  const line = "text-ui-meta text-ink-muted";
   if (turnedOff)
     return (
       <p data-testid="your-writing-status" className={line}>
@@ -113,7 +113,7 @@ export default function YourWritingStatus({
           setHidden(true);
         }}
       >
-        <Icon name="close" className="h-3.5 w-3.5" />
+        <Icon name="close" />
       </IconButton>
     </p>
   );

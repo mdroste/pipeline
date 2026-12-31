@@ -163,7 +163,7 @@ export default function useLatexSource(
   const followed = useRef<string | null>(null);
   useEffect(() => {
     if (!runId || !origin || !chooseFor) return;
-    const edit = set?.edits.find((item) => item.whole && item.id === chooseFor);
+    const edit = set?.edits.find((item) => item.id === chooseFor);
     if (!edit) return;
     const target = JSON.stringify([runId, edit.id]);
     if (followed.current === target) return;

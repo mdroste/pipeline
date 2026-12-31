@@ -2,9 +2,8 @@ import { displayPath } from "../lib/displayPath";
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import Dialog from "../ui/Dialog";
-import { Button, Notice } from "../ui";
-import ReportIssueLink from "./ReportIssueLink";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { Button, Notice, TextField } from "../ui";
+import { couldnt } from "../lib/workbenchError";
 
 export type RootMappings = Record<string, string | null>;
 
@@ -36,9 +35,7 @@ export default function WorkspaceRestoreRootsDialog({
       const picked = await open({ directory: true, multiple: false });
       if (typeof picked === "string") setPath(index, picked);
     } catch (cause) {
-      setError(
-        `Couldn’t open the folder picker: ${workbenchErrorMessage(cause)}`,
-      );
+      setError(couldnt("open the folder picker", cause));
     }
   };
 
@@ -81,12 +78,13 @@ export default function WorkspaceRestoreRootsDialog({
             {displayPath(root)}
           </p>
           <div className="flex gap-2">
-            <input
-              aria-label={`Folder on this computer for ${displayPath(root)}`}
+            <TextField
+              hideLabel
+              label={`Folder on this computer for ${displayPath(root)}`}
               value={paths[index]}
               onChange={(event) => setPath(index, event.target.value)}
               placeholder="No linked folder"
-              className="ui-input min-w-0 flex-1"
+              className="min-w-0 flex-1"
             />
             <Button
               aria-label={`Choose folder for ${displayPath(root)}`}
@@ -101,7 +99,6 @@ export default function WorkspaceRestoreRootsDialog({
       {error && (
         <Notice tone="error" role="alert">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
     </Dialog>

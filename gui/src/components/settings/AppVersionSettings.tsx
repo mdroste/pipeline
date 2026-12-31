@@ -6,9 +6,10 @@ import { open } from "@tauri-apps/plugin-shell";
 import type { UpdateInfo, UpdateStatus } from "../../lib/updateTypes";
 import { dateTimeLabel } from "../../lib/time";
 import Button from "../../ui/Button";
+import ExternalLink from "../../ui/ExternalLink";
+import { IssuesLink } from "../ReportIssueLink";
 import Notice from "../../ui/Notice";
 import { SectionHeader, SettingsCard, Toggle } from "./controls";
-import ReportIssueLink from "../ReportIssueLink";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const REPOSITORY = "https://github.com/mdroste/pipeline";
@@ -84,7 +85,7 @@ export default function AppVersionSettings() {
   return (
     <SettingsCard id="app-version">
       <SectionHeader
-        title="Version & updates"
+        title="Version and updates"
         description={
           versionLoading
             ? "Loading version…"
@@ -124,7 +125,6 @@ export default function AppVersionSettings() {
             Couldn’t read your update setting, so automatic checks are off. Use
             the switch above to set it again.
           </p>
-          <ReportIssueLink />
         </Notice>
       )}
       <div className="settings-actions mt-4">
@@ -170,7 +170,7 @@ export default function AppVersionSettings() {
         )}
       </div>
       {(update || known?.update_available) && (
-        <p role="status" className="settings-inline-status">
+        <p role="status" className="ui-muted mt-2">
           {known?.update_available
             ? `Version ${known.latest} is available.`
             : "You’re up to date."}
@@ -183,28 +183,15 @@ export default function AppVersionSettings() {
       )}
       <p className="settings-row-description mt-3">
         Pipeline by Michael Droste · MIT license ·{" "}
-        <button
-          type="button"
-          className="underline hover:text-ink"
-          onClick={() =>
-            openPage(`${REPOSITORY}/blob/main/THIRD_PARTY_LICENSES.md`)
-          }
-        >
-          Third-party licenses <span aria-hidden="true">↗</span>
-        </button>{" "}
-        ·{" "}
-        <button
-          type="button"
-          className="underline hover:text-ink"
-          onClick={() => openPage(REPOSITORY)}
-        >
-          Source code <span aria-hidden="true">↗</span>
-        </button>
+        <ExternalLink url={`${REPOSITORY}/blob/main/THIRD_PARTY_LICENSES.md`}>
+          Third-party licenses
+        </ExternalLink>{" "}
+        · <ExternalLink url={REPOSITORY}>Source code</ExternalLink> ·{" "}
+        <IssuesLink>Report a problem</IssuesLink>
       </p>
       {error && (
         <Notice tone="error" role="alert">
           <p>{error}</p>
-          <ReportIssueLink />
         </Notice>
       )}
     </SettingsCard>

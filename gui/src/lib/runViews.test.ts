@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyPass,
   applyStage,
+  applyUsage,
   emptyRunView,
   syncWithQueue,
   limitRunLogs,
@@ -85,7 +86,7 @@ describe("syncWithQueue", () => {
     expect(view.runStartedAt).toBe(42);
   });
 
-  it("restores a reloaded run's stages and reviewers, then follows its events", () => {
+  it("restores a reloaded run’s stages and reviewers, then follows its events", () => {
     const reviewRouting = {
       primaryDomain: "Economics",
       subject: "Public finance",
@@ -150,6 +151,40 @@ describe("syncWithQueue", () => {
     expect(failed.stageHistory).toMatchObject([
       { id: "wave-1-parallel", status: "failed" },
     ]);
+  });
+});
+
+describe("tokens used so far", () => {
+  const used = (view: ReturnType<typeof emptyRunView>) => [
+    view.usage.total.input,
+    view.usage.total.output,
+  ];
+  const call = { session: 4, input_tokens: 500, output_tokens: 20 };
+  const usage = { input_tokens: 12_000, output_tokens: 900 };
+
+  it("go on from the queue's count after a window reload", () => {
+    const restored = syncWithQueue(
+      undefined,
+      queuedRun("draft", "running", { stage: "dispatching", usage }),
+    );
+    expect(used(restored)).toEqual([12_000, 900]);
+    expect(used(applyUsage(restored, call))).toEqual([12_500, 920]);
+    // A run that stopped before the reload keeps its count too.
+    const stopped = syncWithQueue(
+      undefined,
+      queuedRun("draft", "cancelled", { startedAt: 1, usage }),
+    );
+    expect(used(stopped)).toEqual([12_000, 900]);
+  });
+
+  it("are not counted twice in a window that was open throughout", () => {
+    let view = applyUsage(emptyRunView(), { session: 1, ...usage });
+    view = syncWithQueue(
+      view,
+      queuedRun("draft", "running", { stage: "dispatching", usage }),
+    );
+    expect(used(view)).toEqual([12_000, 900]);
+    expect(view.usage.bySession[1].input).toBe(12_000);
   });
 });
 

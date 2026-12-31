@@ -129,6 +129,8 @@ mod acceptance_tests;
 mod assistant_files_tests;
 #[cfg(test)]
 mod concurrent_edit_tests;
+#[cfg(all(test, unix))]
+mod drive_tests;
 #[cfg(test)]
 mod folders_tests;
 #[cfg(test)]

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import Checkbox from "../../ui/Checkbox";
 import Notice from "../../ui/Notice";
+import Radio from "../../ui/Radio";
 import Spinner from "../../ui/Spinner";
 import {
   listAnalyzers,
   standsAlone,
   type AnalyzerInfo,
 } from "../../lib/analyzers";
-import ReportIssueLink from "../ReportIssueLink";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface AnalyzerSelection {
@@ -66,8 +66,7 @@ export default function AnalyzerChoice({
   if (error) {
     return (
       <Notice tone="error" role="alert">
-        Couldn't load Pipeline checks. {error}
-        <ReportIssueLink />
+        Couldn’t load Pipeline checks. {error}
       </Notice>
     );
   }
@@ -76,44 +75,37 @@ export default function AnalyzerChoice({
   }
   return (
     <div className="space-y-3">
-      <p className="text-xs leading-5 text-ink-muted">
+      <p className="text-ui-meta leading-5 text-ink-muted">
         Pipeline checks run on this computer and make no model call. Their
-        results can feed later steps or serve as this Review&apos;s findings.
+        results can feed later steps or serve as this Review’s findings.
       </p>
-      <div role="radiogroup" aria-label="Pipeline check" className="space-y-2">
+      <div
+        role="radiogroup"
+        aria-label="Pipeline check"
+        className="space-y-2.5"
+      >
         {analyzers.map((info) => {
-          const checked =
-            value?.info.id === info.id && value.info.version === info.version;
+          const id = `${info.id}@${info.version}`;
           return (
-            <label
-              key={`${info.id}@${info.version}`}
-              className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 ${
-                checked
-                  ? "border-ink bg-sunken"
-                  : "border-line hover:border-line-strong"
-              }`}
-            >
-              <input
-                type="radio"
-                name="pipeline-check"
-                checked={checked}
-                onChange={() =>
-                  onChange({ info, network: value?.network ?? false })
-                }
-                className="mt-0.5"
-              />
-              <span>
-                <span className="block text-xs font-medium text-ink">
-                  {info.label}
-                </span>
-                <span className="mt-0.5 block text-ui-meta leading-relaxed text-ink-muted">
+            <Radio
+              key={id}
+              name="pipeline-check"
+              value={id}
+              checked={
+                value?.info.id === info.id &&
+                value.info.version === info.version
+              }
+              onChange={() =>
+                onChange({ info, network: value?.network ?? false })
+              }
+              label={info.label}
+              description={
+                <>
                   {info.description}
-                </span>
-                <span className="mt-1 block text-ui-meta text-ink-muted">
-                  Reads: {info.reads.join("; ")}
-                </span>
-              </span>
-            </label>
+                  <span className="block">Reads: {info.reads.join("; ")}</span>
+                </>
+              }
+            />
           );
         })}
       </div>

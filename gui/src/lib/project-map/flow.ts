@@ -15,7 +15,7 @@ export type FlowLane = "data" | "code" | "exhibits" | "paper";
 export const FLOW_LANES: { id: FlowLane; label: string }[] = [
   { id: "data", label: "Data" },
   { id: "code", label: "Code" },
-  { id: "exhibits", label: "Tables & figures" },
+  { id: "exhibits", label: "Tables and figures" },
   { id: "paper", label: "Paper" },
 ];
 export interface FlowNode {

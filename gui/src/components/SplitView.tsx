@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import ResizeHandle from "./ResizeHandle";
+import Button from "../ui/Button";
 import { MenuGroups, MenuItem, MenuLabel } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import Select from "../ui/Select";
@@ -141,30 +142,30 @@ export default function SplitView({
             options={ARRANGEMENTS}
           />
         </div>
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-controls={`${id}-first`}
-          aria-pressed={shown === "first"}
+          pressed={shown === "first"}
           onClick={() => setFocus("first")}
         >
           {firstLabel}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           aria-controls={`${id}-second`}
-          aria-pressed={shown === "second"}
+          pressed={shown === "second"}
           onClick={() => setFocus("second")}
         >
           {secondLabel}
-        </button>
+        </Button>
         {fits && (
-          <button
-            type="button"
-            aria-pressed={shown === "both"}
+          <Button
+            size="sm"
+            pressed={shown === "both"}
             onClick={() => setFocus("both")}
           >
             Both panes
-          </button>
+          </Button>
         )}
       </div>
       <ContextMenu

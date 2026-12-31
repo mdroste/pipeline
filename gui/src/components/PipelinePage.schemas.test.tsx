@@ -6,7 +6,9 @@ import {
   invoke,
   makeConfig,
   mockLoad,
+  openSchemas,
   useAdvancedEditor,
+  workflowAction,
   resetPipelinePageMocks,
 } from "./PipelinePage.test-support";
 import PipelinePage from "./PipelinePage";
@@ -33,7 +35,7 @@ describe("PipelinePage schemas", () => {
 
     await user.click(screen.getByRole("button", { name: "Identify content" }));
     await user.click(
-      screen.getByRole("button", { name: "Insert generic survey" }),
+      screen.getByRole("button", { name: "Insert the general prompt" }),
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -54,17 +56,17 @@ describe("PipelinePage schemas", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    expect(screen.getByText("Review overview")).toBeInTheDocument();
+    expect(screen.getByText("Workflow overview")).toBeInTheDocument();
     expect(screen.queryByText("Select a step to edit")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Extract" })).toBeInTheDocument();
 
     // Selecting a stage from the overview opens its editor in place.
     await user.click(screen.getAllByText("Technical")[0]);
     expect(await screen.findByLabelText("Step label")).toHaveValue("Technical");
-    expect(screen.queryByText("Review overview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Workflow overview")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Back to overview" }));
-    expect(screen.getByText("Review overview")).toBeInTheDocument();
+    expect(screen.getByText("Workflow overview")).toBeInTheDocument();
   });
 
   it("keeps effective artifact schemas visible in a dedicated low-clutter view", async () => {
@@ -74,7 +76,7 @@ describe("PipelinePage schemas", () => {
     await screen.findAllByText("Technical");
     await useAdvancedEditor(user);
 
-    await user.click(screen.getByRole("button", { name: "Schemas" }));
+    await openSchemas(user);
     expect(
       screen.getByRole("navigation", { name: "Schema stages" }),
     ).toBeVisible();
@@ -102,7 +104,7 @@ describe("PipelinePage schemas", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /stores only its content field as the step’s Markdown report/i,
+        /saves only the content field, as the step’s Markdown report/,
       ),
     ).toBeInTheDocument();
     expect(
@@ -127,9 +129,9 @@ describe("PipelinePage schemas", () => {
           '{"type":"object","required":["score"],"properties":{"score":{"type":"number"}}}',
       },
     });
-    expect(
-      screen.getByText("Valid portable Pipeline artifact schema."),
-    ).toBeInTheDocument();
+    // A valid schema says nothing.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(editor).not.toHaveAttribute("aria-invalid");
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
@@ -157,7 +159,7 @@ describe("PipelinePage schemas", () => {
     await screen.findAllByText("Technical");
     await useAdvancedEditor(user);
 
-    await user.click(screen.getByRole("button", { name: "Schemas" }));
+    await openSchemas(user);
     await user.click(
       screen.getByRole("button", { name: "Technical output schema" }),
     );
@@ -175,6 +177,7 @@ describe("PipelinePage schemas", () => {
       target: { value: '{"type":"object","additionalProperties":false}' },
     });
     expect(screen.getByRole("alert")).toHaveTextContent("unsupported keyword");
+    expect(editor).toHaveAccessibleDescription(/unsupported keyword/);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.change(editor, {
       target: { value: '{"type":"array","items":{"type":"string"}}' },
@@ -191,9 +194,6 @@ describe("PipelinePage schemas", () => {
     expect(
       screen.queryByRole("textbox", { name: "Output JSON schema" }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Define result formats in Schemas/),
-    ).toBeInTheDocument();
   });
 
   it("shows and saves the undone schema after Undo in the schema editor", async () => {
@@ -208,7 +208,7 @@ describe("PipelinePage schemas", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
     await useAdvancedEditor(user);
-    await user.click(screen.getByRole("button", { name: "Schemas" }));
+    await openSchemas(user);
     await user.click(
       screen.getByRole("button", { name: "Technical output schema" }),
     );
@@ -223,13 +223,13 @@ describe("PipelinePage schemas", () => {
     });
     expect(editor.value).toContain('"score"');
 
-    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await workflowAction(user, /^Undo/);
     expect(editor.value).toContain('"result"');
     expect(editor.value).not.toContain('"score"');
 
-    await user.click(screen.getByRole("button", { name: "Redo" }));
+    await workflowAction(user, /^Redo/);
     expect(editor.value).toContain('"score"');
-    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await workflowAction(user, /^Undo/);
     // Undo leaves nothing to save; make an unrelated edit to enable Save.
     await user.click(screen.getByRole("button", { name: "Edit stage" }));
     await user.type(screen.getByLabelText("Step label"), " proofs");
@@ -258,7 +258,7 @@ describe("PipelinePage schemas", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
     await useAdvancedEditor(user);
-    await user.click(screen.getByRole("button", { name: "Schemas" }));
+    await openSchemas(user);
     await user.click(
       screen.getByRole("button", { name: "Technical output schema" }),
     );

@@ -374,12 +374,12 @@ fn publish_recovered(
 ) -> Result<(), String> {
     if !has_markdown(dir)? {
         let settings = crate::review_run::settings::load();
-        let markdown = crate::output::render_markdown(
+        let markdown = crate::output::render_recovered_markdown(
             report,
             &manifest.profile_name,
-            None,
             std::time::Duration::from_secs(manifest.duration_secs),
             &settings,
+            &manifest.usage,
         );
         write_text_atomic(dir, "report.md", markdown.as_bytes())?;
         // A removed Markdown file may have been indexed by an earlier run.

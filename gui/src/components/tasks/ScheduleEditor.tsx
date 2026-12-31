@@ -8,6 +8,7 @@ import type { Schedule, SessionChoice } from "../../lib/taskTypes";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
 import AfterFailureField from "./AfterFailure";
 import { BuilderSection } from "./BuilderShell";
 import LimitFields from "./LimitFields";
@@ -91,18 +92,15 @@ export default function ScheduleEditor({
     >
       <fieldset disabled={busy} className="automation-builder-fields">
         <BuilderSection title="What">
-          <label className="task-field">
-            Automation name
-            <input
-              className="ui-input"
-              autoFocus
-              required
-              value={chain.name}
-              onChange={(event) =>
-                setChain({ ...chain, name: event.target.value })
-              }
-            />
-          </label>
+          <TextField
+            label="Automation name"
+            autoFocus
+            required
+            value={chain.name}
+            onChange={(event) =>
+              setChain({ ...chain, name: event.target.value })
+            }
+          />
           <OutlineEditor
             chain={chain}
             onChange={setChain}
@@ -128,11 +126,11 @@ export default function ScheduleEditor({
         </BuilderSection>
       </fieldset>
       {error && (
-        <Notice tone="error" role="alert" title="Couldn't save the schedule.">
+        <Notice tone="error" role="alert" title="Couldn’t save the schedule.">
           {error}
         </Notice>
       )}
-      <div className="task-actions">
+      <div className="ui-actions">
         <Button
           type="submit"
           variant="primary"

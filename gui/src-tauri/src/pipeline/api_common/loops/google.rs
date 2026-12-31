@@ -10,6 +10,47 @@ use super::{
     DEFAULT_STEP_MAX_OUTPUT_TOKENS, GOOGLE_MEDIA_POLICY, MAX_API_ERROR_BYTES,
     MAX_API_RESPONSE_BYTES, MAX_TOOL_ARGUMENT_BYTES, TOOL_BUDGET_EXHAUSTED,
 };
+use crate::pipeline::provider_error::API_REFUSAL_MARKER;
+
+/// Finish reasons that the same prompt would get again. `RECITATION` is not one
+/// of them: Google raises it on some attempts and not on others.
+const REFUSALS: [&str; 4] = ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"];
+
+/// Why a reply without candidates fails the call.
+fn no_candidates(body: &GoogleResponse, label: &str) -> String {
+    let feedback = body.prompt_feedback.as_ref();
+    match feedback.and_then(|feedback| feedback["blockReason"].as_str()) {
+        Some(reason) => format!(
+            "{API_REFUSAL_MARKER} Google declined the prompt of {label} (block reason: {reason})"
+        ),
+        None => "Google returned no candidates".into(),
+    }
+}
+
+/// Why a reply that ended for `reason` fails the call.
+fn stop_error(reason: Option<&str>, label: &str) -> String {
+    let reason = reason.unwrap_or("unknown");
+    if REFUSALS.contains(&reason) {
+        format!(
+            "{API_REFUSAL_MARKER} Google declined to complete {label} (finish reason: {reason})"
+        )
+    } else {
+        format!("Google did not complete {label} (finish reason: {reason})")
+    }
+}
+
+/// Google's usage record with its prompt and reply tokens, if it gives both. A
+/// blocked prompt has no reply to count.
+fn counted(body: &GoogleResponse) -> Option<(&serde_json::Value, u64, u64)> {
+    let usage = body.usage_metadata.as_ref()?;
+    let replied = body.candidates.as_ref().is_some_and(|c| !c.is_empty());
+    let reply = usage["candidatesTokenCount"].as_u64();
+    Some((
+        usage,
+        usage["promptTokenCount"].as_u64()?,
+        if replied { reply? } else { reply.unwrap_or(0) },
+    ))
+}
 
 /// Run the tool-use loop for Google. Returns (text, usage).
 pub async fn google_tool_loop(
@@ -89,13 +130,7 @@ pub async fn google_tool_loop(
         }
 
         // Google returns usageMetadata at the top level
-        if let Some((um, prompt, candidates)) = body.usage_metadata.as_ref().and_then(|u| {
-            Some((
-                u,
-                u["promptTokenCount"].as_u64()?,
-                u["candidatesTokenCount"].as_u64()?,
-            ))
-        }) {
+        if let Some((um, prompt, candidates)) = counted(&body) {
             let tool_prompt = um
                 .get("toolUsePromptTokenCount")
                 .and_then(|v| v.as_u64())
@@ -126,7 +161,7 @@ pub async fn google_tool_loop(
             .candidates
             .as_ref()
             .and_then(|c| c.first())
-            .ok_or("Google returned no candidates")?;
+            .ok_or_else(|| no_candidates(&body, label))?;
         let hosted_web_searches = google_hosted_search_count(candidate);
         if hosted_web_searches > 0 {
             usage
@@ -154,10 +189,7 @@ pub async fn google_tool_loop(
             candidate.finish_reason.as_deref(),
             accept_output_cap && function_calls.is_empty(),
         ) {
-            return Err(format!(
-                "Google did not complete {label} (finish reason: {})",
-                candidate.finish_reason.as_deref().unwrap_or("unknown")
-            ));
+            return Err(stop_error(candidate.finish_reason.as_deref(), label));
         }
 
         if !function_calls.is_empty() {
@@ -232,5 +264,54 @@ pub async fn google_tool_loop(
             .join("");
 
         return Ok((text, usage.usage.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pipeline::provider_error::is_non_retryable_error;
+    use serde_json::json;
+
+    fn reply(body: serde_json::Value) -> GoogleResponse {
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn a_blocked_prompt_names_the_reason_and_is_not_sent_again() {
+        let blocked = reply(json!({
+            "promptFeedback": {"blockReason": "PROHIBITED_CONTENT"},
+            "usageMetadata": {"promptTokenCount": 1200, "totalTokenCount": 1200}
+        }));
+        let error = no_candidates(&blocked, "Methods review");
+        assert!(error.contains("PROHIBITED_CONTENT") && error.contains("Methods review"));
+        assert!(is_non_retryable_error(&error));
+        // Its tokens are known, so the step's allowance is settled with them.
+        let (_, prompt, answer) = counted(&blocked).unwrap();
+        assert_eq!((prompt, answer), (1200, 0));
+        // Nothing said why, so another try may work.
+        let empty = reply(json!({"candidates": []}));
+        assert!(!is_non_retryable_error(&no_candidates(&empty, "Review")));
+    }
+
+    #[test]
+    fn a_blocked_reply_is_final_but_a_recitation_or_a_cut_one_is_not() {
+        for reason in REFUSALS {
+            let error = stop_error(Some(reason), "Methods review");
+            assert!(error.contains(reason) && is_non_retryable_error(&error));
+        }
+        for reason in ["RECITATION", "MAX_TOKENS", "MALFORMED_FUNCTION_CALL"] {
+            let error = stop_error(Some(reason), "Methods review");
+            assert!(error.contains(reason) && !is_non_retryable_error(&error));
+        }
+    }
+
+    #[test]
+    fn a_reply_without_its_own_count_keeps_the_estimate() {
+        let partial = reply(json!({
+            "candidates": [{"finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 1200}
+        }));
+        assert!(counted(&partial).is_none());
     }
 }

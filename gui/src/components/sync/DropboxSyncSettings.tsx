@@ -23,16 +23,19 @@ import {
 import { flushDrafts } from "../../lib/flushDrafts";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { displayPath } from "../../lib/displayPath";
+import { plural } from "../../lib/format";
 import { router } from "../../lib/router";
 import { confirmDialog } from "../DialogService";
+import { SectionHeader, SettingsCard } from "../settings/controls";
 import SyncConflicts from "./SyncConflicts";
 import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 import Notice from "../../ui/Notice";
+import SectionHeading from "../../ui/SectionHeading";
 import TextField from "../../ui/TextField";
-import Tooltip from "../../ui/Tooltip";
 import { dateTimeLabel } from "../../lib/time";
 
-const changes = (count: number) => `${count} change${count === 1 ? "" : "s"}`;
+const changes = (count: number) => plural(count, "change");
 
 /** How current another computer is, from its own last report. */
 function currency(computer: SyncComputer) {
@@ -41,7 +44,7 @@ function currency(computer: SyncComputer) {
     return `${changes(computer.arriving)} still arriving. Last synced ${synced}.`;
   return `Up to date as of ${synced}.${
     computer.outstanding
-      ? ` It hasn't received ${changes(computer.outstanding)} from this computer.`
+      ? ` It hasn’t received ${changes(computer.outstanding)} from this computer.`
       : ""
   }`;
 }
@@ -96,7 +99,7 @@ export default function DropboxSyncSettings() {
           !(await confirmDialog(
             reconnect
               ? "This folder has a different library identity but shares verified revisions with this computer. If two computers upgraded the same library separately, confirm that this is your own library to reconnect and merge your changes."
-              : "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer's projects and conversations will merge with everything in it, and the other computers will see them. To share a project with a coauthor, use Git or Share project in the project's settings.",
+              : "This folder already holds a Pipeline sync library. Join it only if it is your own, from another of your computers: this computer’s projects and conversations will merge with everything in it, and the other computers will see them. To share a project with a coauthor, use Git or Share project in the project’s settings.",
             {
               title: reconnect
                 ? "Reconnect this sync library?"
@@ -130,7 +133,7 @@ export default function DropboxSyncSettings() {
       if (
         await confirmDialog(
           "Use this for a computer you no longer sync. What it sent stays here. If it syncs again, it returns to the list.",
-          { title: `Forget ${name}?`, confirmLabel: "Forget" },
+          { title: `Forget “${name}”?`, confirmLabel: "Forget computer" },
         )
       )
         await forgetSyncComputer(id);
@@ -139,9 +142,17 @@ export default function DropboxSyncSettings() {
     if (
       !(await confirmDialog(
         device
-          ? `Resume the open files, conversation tabs, and project layout from ${device.deviceName}? Your current layout will be saved so you can undo this.`
-          : "Restore the workspace layout that was on this computer before your last resume?",
-        { title: "Resume workspace", confirmLabel: "Resume" },
+          ? "Opens the files, conversation tabs and window layout from that computer. You can undo this."
+          : "Brings back the files, conversation tabs and layout this computer had before.",
+        device
+          ? {
+              title: `Resume where you left off on “${device.deviceName}”?`,
+              confirmLabel: "Resume",
+            }
+          : {
+              title: "Restore the previous window layout?",
+              confirmLabel: "Restore layout",
+            },
       ))
     )
       return;
@@ -151,7 +162,7 @@ export default function DropboxSyncSettings() {
       if (device) {
         const layout = await dropboxSyncClient.version(device.versionId);
         // Settings closed while the layout was loading: don't change a
-        // workspace the user has already moved on to.
+        // window the user has already moved on to.
         if (!mounted.current) return;
         restoreSyncLayout(layout);
       } else undoSyncLayout();
@@ -191,58 +202,63 @@ export default function DropboxSyncSettings() {
         layout: device,
       })),
   ];
-  return (
-    <section
-      id="dropbox-sync"
-      tabIndex={-1}
-      className="settings-card settings-anchor"
-      aria-labelledby="dropbox-sync-heading"
+  // Shown wherever a folder is chosen: enabling, and Reconnect folder.
+  const coauthorWarning = (
+    <p className="text-ui-meta text-warning">
+      Don’t share this folder with a coauthor. It holds your whole library.
+    </p>
+  );
+  const nameField = (
+    <TextField
+      label="This computer’s name"
+      value={name}
+      maxLength={120}
+      onChange={(event) => setName(event.target.value)}
+      placeholder="e.g. Office desktop"
+      disabled={disabled}
+    />
+  );
+  const howItWorks = (
+    <Button
+      variant="link"
+      onClick={() => void router.navigate({ page: "help", section: "backup" })}
     >
-      <h2 id="dropbox-sync-heading" className="text-base font-semibold">
-        Dropbox sync
-      </h2>
-      <p className="mt-1 text-sm text-ink-muted">
-        Keep projects, saved documents, notes, conversations, and workspace
-        layouts available on your other computers. Choose the same Dropbox
-        folder on each computer. Pipeline creates a separate “Pipeline Sync”
-        folder inside it. If another computer already syncs, wait until Dropbox
-        shows that folder on this one.
-      </p>
-      <p className="mt-2 text-sm text-ink-muted">
-        Sync is for your own computers. It shares your whole library, so don't
-        share its folder with a coauthor; use Git or Share project instead.
-      </p>
-      <p className="mt-2 text-xs text-ink-muted">
-        Use the Dropbox desktop app and make the sync folder available offline.
-        Sign-ins, permissions, running jobs, unsent messages, and unsaved file
-        buffers stay on this computer. Sync files contain your research and
-        conversation text.
-      </p>
-      <div className="mt-4 space-y-3">
-        <TextField
-          label="This computer's name"
-          value={name}
-          maxLength={120}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Office desktop"
-          disabled={disabled}
-          inputClassName="w-full"
-        />
-        {config && (
-          <p className="break-all text-xs text-ink-muted">
-            Folder: {displayPath(config.folder)}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {!config ? (
-            <Button
-              disabled={disabled || !name.trim() || !status}
-              onClick={() => void choose()}
-            >
-              Enable Dropbox sync…
-            </Button>
-          ) : (
-            <>
+      How sync works
+    </Button>
+  );
+  return (
+    <SettingsCard id="dropbox-sync">
+      <SectionHeader
+        title="Dropbox sync"
+        description={
+          config
+            ? undefined
+            : "Keeps projects, notes and conversations current on your other computers. Choose the same Dropbox folder on each one."
+        }
+      />
+      <div className="mt-3 space-y-3 text-ui-label">
+        {config ? (
+          <>
+            <div className="space-y-1">
+              <p role="status">
+                {config.enabled
+                  ? "Sync is on."
+                  : "Sync is paused on this computer."}{" "}
+                {config.lastSyncAt
+                  ? `Last synced ${dateTimeLabel(config.lastSyncAt)}.`
+                  : "Not synced yet."}
+              </p>
+              <p className="break-all text-ui-meta text-ink-muted">
+                Folder: {displayPath(config.folder)}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={disabled || !config.enabled}
+                onClick={() => void attempt(() => runDropboxSync())}
+              >
+                {busy ? "Syncing…" : "Sync now"}
+              </Button>
               <Button
                 disabled={disabled}
                 onClick={() =>
@@ -258,65 +274,52 @@ export default function DropboxSyncSettings() {
               >
                 {config.enabled ? "Pause sync" : "Resume sync"}
               </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            {nameField}
+            {coauthorWarning}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Button
-                disabled={disabled || !config.enabled}
-                onClick={() => void attempt(() => runDropboxSync())}
+                disabled={disabled || !name.trim() || !status}
+                onClick={() => void choose()}
               >
-                {busy ? "Syncing…" : "Sync now"}
+                Enable Dropbox sync…
               </Button>
-              <Tooltip label="Use this if you moved or renamed your Dropbox folder">
-                <Button disabled={disabled} onClick={() => void choose(true)}>
-                  Reconnect folder…
-                </Button>
-              </Tooltip>
-              <Button disabled={disabled} onClick={() => void stop()}>
-                Stop syncing on this computer…
-              </Button>
-              {name.trim() && name.trim() !== config.deviceName && (
-                <Button
-                  disabled={disabled}
-                  onClick={() =>
-                    void attempt(() =>
-                      configureDropboxSync({
-                        folder: null,
-                        deviceName: name.trim(),
-                        enabled: config.enabled,
-                      }),
-                    )
-                  }
-                >
-                  Save device name
-                </Button>
-              )}
-            </>
-          )}
-          <Button disabled={disabled} onClick={() => void refreshDropboxSync()}>
-            Refresh status
-          </Button>
-        </div>
-        {config && (
-          <p role="status" className="text-xs text-ink-muted">
-            {!config.enabled && "Sync is paused on this computer. "}
-            {config.lastSyncAt &&
-              `Last synced ${dateTimeLabel(config.lastSyncAt)}. `}
-            Check in Dropbox that uploads have finished before you switch
-            computers.
-          </p>
+              {howItWorks}
+            </div>
+          </>
         )}
         {(localError || error) && (
-          <Notice tone="error" role="alert" title="Couldn't sync with Dropbox.">
+          <Notice
+            tone="error"
+            role="alert"
+            title="Couldn’t sync with Dropbox."
+            action={
+              !config && (
+                <Button
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => void refreshDropboxSync()}
+                >
+                  Refresh status
+                </Button>
+              )
+            }
+          >
             <p>{localError || error}</p>
           </Notice>
         )}
         {!!status?.unpublished && (
-          <p className="text-sm">
+          <p>
             {busy
               ? `Writing changes to Dropbox: ${status.unpublished} left.`
               : `${changes(status.unpublished)} saved on this computer and not yet written to Dropbox. Choose Sync now when the folder is available.`}
           </p>
         )}
         {!!status?.progress?.length && (
-          <div role="status" className="space-y-1 text-sm">
+          <div role="status" className="space-y-1">
             <p>
               Sync is still catching up. The next syncs continue where this one
               stopped.
@@ -329,25 +332,28 @@ export default function DropboxSyncSettings() {
           </div>
         )}
         {!!status?.pending.length && (
-          <div role="status" className="space-y-1 text-sm">
-            <p>
+          <div className="space-y-2">
+            <p role="status">
               Some records are waiting for complete files or linked records.
               Your current data is kept.
             </p>
-            <details>
-              <summary className="cursor-pointer">Show pending records</summary>
+            <Fold
+              title="Pending records"
+              detail={status.pending.length.toLocaleString()}
+            >
               <ul className="list-inside list-disc">
                 {status.pending.map((message, index) => (
                   <li key={index}>{message}</li>
                 ))}
               </ul>
-            </details>
+            </Fold>
           </div>
         )}
         {status && (
           <SyncConflicts
             conflicts={status.conflicts}
             count={status.conflictCount}
+            deviceId={config?.deviceId}
             disabled={disabled || !config?.enabled}
             onResolve={(resolution) => runDropboxSync(resolution)}
             onDeleted={() => runDropboxSync()}
@@ -358,28 +364,33 @@ export default function DropboxSyncSettings() {
             className="space-y-2 border-t border-line pt-4"
             aria-labelledby="dropbox-sync-computers"
           >
-            <h3 id="dropbox-sync-computers" className="text-sm font-semibold">
+            <SectionHeading level={3} look="label" id="dropbox-sync-computers">
               Your other computers
-            </h3>
+            </SectionHeading>
             {others.map(({ id, name, detail, layout }) => (
               <div
                 key={id}
-                className="flex items-center justify-between gap-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
               >
                 <span className="min-w-0">
-                  <span className="break-words">{name}</span>
-                  <span className="block text-xs text-ink-muted">{detail}</span>
+                  <span className="break-words font-medium">{name}</span>
+                  <span className="block text-ui-meta text-ink-muted">
+                    {detail}
+                  </span>
                 </span>
-                <span className="flex shrink-0 gap-2">
+                <span className="flex flex-wrap gap-2">
                   {layout && (
                     <Button
+                      size="sm"
                       disabled={disabled}
+                      aria-label={`Resume where you left off on ${name}`}
                       onClick={() => void attempt(() => resumeLayout(layout))}
                     >
-                      Resume workspace
+                      Resume where you left off
                     </Button>
                   )}
                   <Button
+                    size="sm"
                     disabled={disabled || !config.enabled}
                     aria-label={`Forget ${name}`}
                     onClick={() => void forget(id, name)}
@@ -396,46 +407,83 @@ export default function DropboxSyncSettings() {
             disabled={disabled}
             onClick={() => void attempt(() => resumeLayout())}
           >
-            Undo workspace resume
+            Restore previous window layout
           </Button>
         )}
-        <details className="text-xs leading-5 text-ink-muted">
-          <summary className="cursor-pointer">
-            Project folders and what sync includes
-          </summary>
-          <p className="mt-2">
-            Pipeline sync carries project metadata, saved document contents,
-            notes, action items, bibliography records, assistant file locks,
-            completed conversation history, and per-device workspace layouts.
-            Comments on passages and PDFs, claims and evidence, command results
-            and their figures, each project's Field and conventions, assistant
-            profiles, About you, and files made in conversations without a
-            project stay on the computer where you made them. Keep your editable
-            source files in ordinary Dropbox project folders and attach each
-            local copy in Project settings. Project folders, Git repositories,
-            review working copies, executable profiles, approvals, automations,
-            and provider sessions are not copied by this feature. Continuing a
-            synced chat starts a local provider session.
-          </p>
-          <p className="mt-2">
-            Changes to different parts of the same record combine. Changes to
-            the same part are kept for you to review, and so are permanent
-            deletions. To hide something everywhere, delete the project (it
-            moves to Deleted projects) or archive the conversation. Wait for
-            Dropbox to finish uploading before switching computers. Saved
-            documents and LaTeX source folders up to 256 MiB per file are
-            supported. A record that can't be copied, or a damaged file in the
-            Dropbox folder, is listed under pending records while everything
-            else keeps syncing.
-          </p>
-          <p className="mt-2">
-            If you move or rename your Dropbox folder, choose Reconnect folder
-            and pick its new location. Pipeline checks that it holds this
-            library before using it. Use the same version of Pipeline on every
-            computer that shares a sync folder.
-          </p>
-        </details>
+        <div>
+          {config && (
+            <Fold title="Manage sync">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-48 flex-1">{nameField}</div>
+                {name.trim() && name.trim() !== config.deviceName && (
+                  <Button
+                    disabled={disabled}
+                    onClick={() =>
+                      void attempt(() =>
+                        configureDropboxSync({
+                          folder: null,
+                          deviceName: name.trim(),
+                          enabled: config.enabled,
+                        }),
+                      )
+                    }
+                  >
+                    Save name
+                  </Button>
+                )}
+              </div>
+              {coauthorWarning}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={disabled}
+                  tooltip="Use this if you moved or renamed your Dropbox folder"
+                  onClick={() => void choose(true)}
+                >
+                  Reconnect folder…
+                </Button>
+                <Button disabled={disabled} onClick={() => void stop()}>
+                  Stop syncing on this computer…
+                </Button>
+                <Button
+                  disabled={disabled}
+                  onClick={() => void refreshDropboxSync()}
+                >
+                  Refresh status
+                </Button>
+              </div>
+            </Fold>
+          )}
+          <Fold title="What sync includes">
+            <div className="text-ink-muted">
+              <h3 className="font-medium text-ink">Syncs</h3>
+              <ul className="list-inside list-disc">
+                <li>Projects, documents, notes and action items</li>
+                <li>References and assistant locks</li>
+                <li>Finished conversations</li>
+                <li>Window layout</li>
+              </ul>
+            </div>
+            <div className="text-ink-muted">
+              <h3 className="font-medium text-ink">Stays on this computer</h3>
+              <ul className="list-inside list-disc">
+                <li>Project folders and Git repositories</li>
+                <li>Reviews and automations</li>
+                <li>Comments on documents, claims and evidence</li>
+                <li>Command results and their figures</li>
+                <li>Each project’s field and conventions</li>
+                <li>Assistant profiles, saved commands and About you</li>
+                <li>Files from conversations without a project</li>
+                <li>Sign-ins, permissions and unsent messages</li>
+              </ul>
+            </div>
+            <p>
+              Check in Dropbox that uploads have finished before you switch
+              computers.
+            </p>
+            {config && howItWorks}
+          </Fold>
+        </div>
       </div>
-    </section>
+    </SettingsCard>
   );
 }

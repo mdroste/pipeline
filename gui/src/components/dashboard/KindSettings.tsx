@@ -1,8 +1,9 @@
 /** Settings that only some kinds of section have, shown in Customize →
  * Section under Projects. Each value is a small field on the tile. The
  * Zotero choice lists the desktop app's collections when it is running. */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button from "../../ui/Button";
+import Field from "../../ui/Field";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
 import useDraftText from "../../hooks/useDraftText";
@@ -89,7 +90,6 @@ function ZoteroChoice({
   value: string | undefined;
   change: (patch: Partial<Tile>) => void;
 }) {
-  const id = useId();
   const [collections, setCollections] = useState<
     { key: string; name: string }[]
   >([]);
@@ -112,7 +112,7 @@ function ZoteroChoice({
     };
   }, []);
   const options = [
-    { value: "off", label: "Don't show Zotero" },
+    { value: "off", label: "Don’t show Zotero" },
     { value: "library", label: "Whole Zotero library" },
     ...collections.map((c) => ({ value: c.key, label: c.name })),
   ];
@@ -121,21 +121,26 @@ function ZoteroChoice({
   if (!options.some((o) => o.value === current))
     options.push({ value: current, label: "Zotero collection" });
   return (
-    <div className="ui-field">
-      <span className="ui-field-label" id={id}>
-        Zotero
-      </span>
-      <Select
-        labelledBy={id}
-        value={current}
-        options={options}
-        onChange={(choice) =>
-          change({
-            zotero:
-              choice === "off" ? undefined : choice === "library" ? "" : choice,
-          })
-        }
-      />
-    </div>
+    <Field label="Zotero">
+      {(field) => (
+        <Select
+          className="w-full"
+          id={field.id}
+          labelledBy={field.labelId}
+          value={current}
+          options={options}
+          onChange={(choice) =>
+            change({
+              zotero:
+                choice === "off"
+                  ? undefined
+                  : choice === "library"
+                    ? ""
+                    : choice,
+            })
+          }
+        />
+      )}
+    </Field>
   );
 }

@@ -1,40 +1,11 @@
-/* What happens around the messages: failures with a way forward, approvals
-   at the end of the transcript, continuous loading, starting points, the
-   queue above the message box, and message actions that stay quiet. */
+/* What happens around the messages: approvals at the end of the transcript,
+   continuous loading, starting points, the queue above the message box, and
+   message actions that stay quiet. */
 
 /* The message box column. */
 .workspace-composer-column {
   max-width: var(--conversation-column);
   margin-inline: auto;
-}
-
-/* A response that failed: icon, the reason, then what to do. */
-.workspace-turn-failure {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--ui-space-2-5);
-  min-width: 0;
-  padding: var(--ui-space-2-5) var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-  font-size: var(--ui-text-label);
-  line-height: var(--ui-leading-relaxed);
-  overflow-wrap: anywhere;
-}
-.workspace-turn-failure-icon {
-  flex: none;
-  margin-top: 0.1875rem;
-  color: var(--ui-danger);
-}
-.workspace-turn-failure-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-2);
-  margin-top: var(--ui-space-2);
-}
-.workspace-turn-failure-actions:empty {
-  display: none;
 }
 
 /* Approvals sit under the message that asked. */
@@ -54,26 +25,6 @@
   justify-content: center;
   padding: var(--ui-space-1) var(--ui-space-4) 0;
 }
-.workspace-approval-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-1-5);
-  height: 1.75rem;
-  padding: 0 var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  background: var(--ui-raised);
-  box-shadow: var(--ui-shadow-2);
-  color: var(--ui-text);
-  font-size: var(--ui-text-label);
-}
-.workspace-approval-pill:hover {
-  background: var(--ui-sunken);
-}
-.workspace-approval-pill:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
 
 /* Continuous loading at either end of the window. */
 .workspace-transcript-pager {
@@ -86,33 +37,11 @@
 }
 
 /* Starting points in an empty conversation fill the message box. */
-.workspace-chat-empty-project {
-  margin-bottom: var(--ui-space-1) !important;
-  color: var(--ui-text);
-  font-weight: 500;
-}
 .workspace-starters {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--ui-space-2);
-  margin-top: var(--ui-space-5);
-}
-.workspace-starter {
-  min-height: 1.75rem;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  font-size: var(--ui-text-label);
-}
-.workspace-starter:hover {
-  background: var(--ui-sunken);
-}
-.workspace-starter:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
 }
 @container transcript (height < 18rem) {
   .workspace-starters {
@@ -195,7 +124,7 @@
     position: absolute;
     right: var(--ui-space-2);
     bottom: 0;
-    z-index: 1;
+    z-index: var(--ui-z-raised);
     width: max-content;
     max-width: 20rem;
     margin: 0;

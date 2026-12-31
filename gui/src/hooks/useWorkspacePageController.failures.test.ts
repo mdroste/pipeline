@@ -2,7 +2,9 @@ import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
+import { useUnsavedText } from "../lib/unsavedText";
 import { createWorkspacePageFixture } from "../test/workspacePageFixture";
+import type { Workspace } from "../lib/workbench/sessionTypes";
 
 const mocks = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
@@ -144,7 +146,7 @@ it("does not let one failed model save block Send afterwards", async () => {
   act(() => result.current.persistence.saveSelection("chosen", "high"));
   await waitFor(() =>
     expect(result.current.conversation.error).toContain(
-      "Couldn't save the model selection",
+      "Couldn’t save the model selection",
     ),
   );
   await open(result, "B");
@@ -165,7 +167,7 @@ it("does not let a failed draft autosave block Send", async () => {
   type(result, "Question");
   await waitFor(() =>
     expect(result.current.conversation.error).toContain(
-      "Draft could not be saved",
+      "Couldn’t save your draft",
     ),
   );
   await act(async () => {
@@ -310,13 +312,13 @@ it("names the reason a turn failed", async () => {
   });
   await waitFor(() =>
     expect(result.current.conversation.error).toBe(
-      "The response failed: You have reached your usage limit.",
+      "The answer failed: You have reached your usage limit.",
     ),
   );
   unmount();
 });
 
-it("still says the response failed when no reason came with it", async () => {
+it("still says the answer failed when no reason came with it", async () => {
   const { result, unmount } = await mount();
   await send(result);
   await emit({
@@ -327,7 +329,7 @@ it("still says the response failed when no reason came with it", async () => {
     status: "failed",
     turn: { id: "turn-1", status: "failed", error: null },
   });
-  expect(result.current.conversation.error).toBe("The response failed.");
+  expect(result.current.conversation.error).toBe("The answer failed.");
   unmount();
 });
 
@@ -411,7 +413,7 @@ it("reports an accepted turn that fails after the researcher left", async () => 
       error: { message: "You have reached your usage limit" },
     },
   });
-  const problem = "The response failed: You have reached your usage limit.";
+  const problem = "The answer failed: You have reached your usage limit.";
   await waitFor(() =>
     expect(mocks.notify).toHaveBeenCalledWith(
       problem,
@@ -438,7 +440,7 @@ it("does not let a later warning replace a waiting failure", async () => {
     status: "failed",
     turn: { id: "turn-1", status: "failed", error: { message: "It stopped" } },
   });
-  const problem = "The response failed: It stopped.";
+  const problem = "The answer failed: It stopped.";
   await waitFor(() =>
     expect(mocks.notify).toHaveBeenCalledWith(
       problem,
@@ -546,6 +548,69 @@ describe("changing another conversation", () => {
   });
 });
 
+describe("with text in the project's views that is not saved", () => {
+  const typed = async () => {
+    const hook = await mount();
+    const text = renderHook(() => useUnsavedText("note", true));
+    mocks.confirmDialog.mockReset();
+    mocks.moveSession.mockReset().mockResolvedValue(undefined);
+    const move = (id: string) =>
+      act(async () => {
+        await hook.result.current.mutations.moveSession(
+          make(id).session as any,
+          "project",
+        );
+      });
+    const close = () => {
+      text.unmount();
+      hook.unmount();
+    };
+    return { ...hook, move, close };
+  };
+
+  it("asks before the open conversation takes the page to another project", async () => {
+    const { result, move, close } = await typed();
+    mocks.confirmDialog.mockResolvedValueOnce(false);
+    await move("A");
+    expect(mocks.confirmDialog).toHaveBeenCalledExactlyOnceWith(
+      "Your changes to this note haven't been saved and will be lost.",
+      expect.objectContaining({ confirmLabel: "Discard changes" }),
+    );
+    expect(mocks.moveSession).not.toHaveBeenCalled();
+    expect(result.current.selection.workspaceId).toBeNull();
+
+    mocks.confirmDialog.mockResolvedValueOnce(true);
+    await move("A");
+    expect(mocks.moveSession).toHaveBeenCalledOnce();
+    expect(result.current.selection.workspaceId).toBe("project");
+    close();
+  });
+
+  it("moves a conversation that is not open without asking", async () => {
+    const { move, close } = await typed();
+    await move("B");
+    expect(mocks.moveSession).toHaveBeenCalledOnce();
+    expect(mocks.confirmDialog).not.toHaveBeenCalled();
+    close();
+  });
+
+  it("lists a new project without opening it when the text is kept", async () => {
+    const { result, close } = await typed();
+    const created = { id: "new", name: "New" } as Workspace;
+    mocks.confirmDialog.mockResolvedValueOnce(false);
+    await act(() => result.current.navigation.projectCreated(created));
+    expect(mocks.confirmDialog).toHaveBeenCalledOnce();
+    expect(result.current.selection.workspaces).toContainEqual(created);
+    expect(result.current.selection.workspaceId).toBeNull();
+    expect(result.current.chrome.projectDialog).toBe(false);
+
+    mocks.confirmDialog.mockResolvedValueOnce(true);
+    await act(() => result.current.navigation.projectCreated(created));
+    expect(result.current.selection.workspaceId).toBe("new");
+    close();
+  });
+});
+
 describe("changing a conversation with none open", () => {
   const closed = async () => {
     const hook = await mount();
@@ -604,6 +669,7 @@ it("reports a delete whose local files remain as a completed delete", async () =
   );
   expect(mocks.notify).toHaveBeenCalledWith(
     "The conversation was deleted, but its working folder is in use.",
+    "error",
   );
   unmount();
 });

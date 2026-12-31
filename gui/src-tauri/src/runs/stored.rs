@@ -114,8 +114,11 @@ pub(crate) fn locate(run_dir: &Path, rel: &str) -> Option<StoredFile> {
             .filter(|resolved| resolved.starts_with(run_dir))
     };
     let plain = run_dir.join(rel);
-    if fs::symlink_metadata(&plain).is_ok() {
-        return inside(plain).map(StoredFile::Plain);
+    let found = inside(plain.clone());
+    // One that is there but not inside the run is refused. Compaction may
+    // also have retired it just now, and then a copy is there.
+    if found.is_some() || fs::symlink_metadata(&plain).is_ok() {
+        return found.map(StoredFile::Plain);
     }
     // A manifest that lists `rel` never lists `rel.gz` once compaction made
     // it, so a missing file with a `.gz` beside it is always the compressed
@@ -128,6 +131,19 @@ pub(crate) fn locate(run_dir: &Path, rel: &str) -> Option<StoredFile> {
     let page = pages.page_of(rel)?;
     let pdf = inside(run_dir.join(&pages.pdf))?;
     Some(StoredFile::Page { pdf, page })
+}
+
+/// Reads a file where it was `found`. Compaction can retire it between that
+/// and the read, so a read that fails looks once more for where it is now.
+pub(super) fn read_found<T>(
+    found: StoredFile,
+    find_again: impl FnOnce() -> Option<StoredFile>,
+    mut read: impl FnMut(&StoredFile) -> Result<T, String>,
+) -> Result<T, String> {
+    read(&found).or_else(|error| match find_again() {
+        Some(now) if now != found => read(&now),
+        _ => Err(error),
+    })
 }
 
 /// Whether the run has `rel` in any stored form.
@@ -174,9 +190,7 @@ impl StoredFile {
                 read_limited(flate2::read::GzDecoder::new(file), limit)
             }
             Self::Page { pdf, page } => {
-                let directory = tempfile::Builder::new()
-                    .prefix("pipeline-page-")
-                    .tempdir()
+                let directory = crate::private_temp::dir("pipeline-page-")
                     .map_err(|error| format!("Cannot prepare a page image: {error}"))?;
                 let rendered = crate::pipeline::extract::render_retained_pdf_page(
                     pdf,
@@ -236,7 +250,11 @@ pub(crate) fn read_run_file_bytes(
     let Some(stored) = locate(&run_dir, rel) else {
         return Ok(None);
     };
-    let (bytes, more) = stored.read_at_most(limit)?;
+    let (bytes, more) = read_found(
+        stored,
+        || locate(&run_dir, rel),
+        |stored| stored.read_at_most(limit),
+    )?;
     if more {
         return Err(format!("{rel} exceeds its {limit}-byte read limit"));
     }
@@ -407,9 +425,7 @@ impl RebuiltPages {
             .filter(|path| path.starts_with(&run_dir))
             .ok_or("The PDF for this run's page images is missing")?;
         verify_captured_pdf(&run_dir, &pages.pdf, &pdf)?;
-        let directory = tempfile::Builder::new()
-            .prefix("pipeline-pages-")
-            .tempdir()
+        let directory = crate::private_temp::dir("pipeline-pages-")
             .map_err(|error| format!("Cannot prepare page images: {error}"))?;
         let count = u32::try_from(pages.paths.len()).map_err(|_| "Too many page images")?;
         let rendered =

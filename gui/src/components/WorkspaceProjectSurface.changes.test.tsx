@@ -165,7 +165,7 @@ it("opens a Search hit at its saved place with nothing selected", async () => {
   );
 });
 
-it("opens a paper from the Overview without the last passage's selection", async () => {
+it("opens a paper from the Overview without the last passage’s selection", async () => {
   const passage = {
     id: "anchor",
     body: {

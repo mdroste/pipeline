@@ -12,9 +12,9 @@ import {
   connectionDescription,
   providerFamilies,
   reviewConnectionId,
-  reviewConnectionLabel,
+  reviewConnectionService,
 } from "./connections";
-import { nearestLevel } from "./thinkingLevels";
+import { effortLabel, nearestLevel } from "./thinkingLevels";
 import type {
   ModelCatalog,
   ModelSelection,
@@ -26,9 +26,6 @@ import { localModelLabel } from "./localModels";
 
 /** What older builds store in place of a model when the CLI chose it. */
 const UNRECORDED_MODEL = "Provider default";
-
-const capitalize = (value: string) =>
-  value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 
 export function modelDisplayName(
   catalog: ModelCatalog | undefined,
@@ -51,7 +48,7 @@ function connectionFor(settings: Settings, provider: string) {
 function modelChooser(settings: Settings, provider: string): string {
   if (provider === "local") return "Local server";
   const connection = connectionFor(settings, provider);
-  return connection.access === "api" ? "Pipeline" : connection.label;
+  return connection.access === "api" ? "Pipeline" : connection.service;
 }
 
 export interface UnsetModel {
@@ -116,12 +113,12 @@ export function unsetModelOption(
     return `Local server: ${model.name ?? "no model selected"}`;
   if (model.source === "default") return `${model.name} (default)`;
   if (model.name) return `${model.name} (auto)`;
-  return `${model.chooser}'s choice${loading ? " (checking…)" : ""}`;
+  return `${model.chooser}’s choice${loading ? " (checking…)" : ""}`;
 }
 
 /**
  * A summary of an unset model: the model first, as in
- * "Opus 5.5 (Claude Code's choice)".
+ * "Opus 5.5 (Claude Code’s choice)".
  */
 export function unsetModelSummary(
   settings: Settings,
@@ -132,8 +129,8 @@ export function unsetModelSummary(
   if (model.source === "local") return model.name ?? "No local model selected";
   if (model.source === "default") return `${model.name} (default model)`;
   return model.name
-    ? `${model.name} (${model.chooser}'s choice)`
-    : `${model.chooser}'s choice`;
+    ? `${model.name} (${model.chooser}’s choice)`
+    : `${model.chooser}’s choice`;
 }
 
 /** Resolve the model whose capabilities/defaults apply to this selection. */
@@ -184,7 +181,7 @@ export function unsetEffortOption(
   selection?: ModelSelection,
 ): string {
   const effort = unsetEffortValue(settings, provider, catalog, selection);
-  return effort ? `${capitalize(effort)} (default)` : "Provider default";
+  return effort ? `${effortLabel(effort)} (default)` : "Provider default";
 }
 
 /** The thinking level used when a stage or step sets none. */
@@ -195,13 +192,13 @@ export function unsetEffortLabel(
   selection?: ModelSelection,
 ): string {
   if (provider === settings.preferred_provider && settings.default_effort)
-    return `Default thinking: ${capitalize(settings.default_effort)}`;
+    return `Default thinking: ${effortLabel(settings.default_effort)}`;
   const who =
     provider === "local"
       ? "Local server"
-      : connectionFor(settings, provider).label;
+      : connectionFor(settings, provider).service;
   const effort = unsetEffortValue(settings, provider, catalog, selection);
-  return `${who} default thinking${effort ? `: ${capitalize(effort)}` : ""}`;
+  return `${who} default thinking${effort ? `: ${effortLabel(effort)}` : ""}`;
 }
 
 /**
@@ -245,7 +242,7 @@ export function stageModelDetails(
     provider: family,
     model,
     effort: effort
-      ? capitalize(effort)
+      ? effortLabel(effort)
       : unsetEffortLabel(settings, provider, catalog, selected),
   };
 }
@@ -298,7 +295,7 @@ export function reviewModelText(
   return {
     name: model ? full : (unsetModel(bare, provider, catalog).name ?? full),
     full,
-    thinking: effort ? capitalize(effort) : "",
+    thinking: effort ? effortLabel(effort) : "",
   };
 }
 
@@ -329,7 +326,7 @@ function recordedChooser(provider: string, transport: string): string {
   const family = provider.trim().toLowerCase();
   if (!family) return "Provider";
   if (family === "local") return "Local server";
-  return reviewConnectionLabel(family, transport || "cli");
+  return reviewConnectionService(family, transport || "cli");
 }
 
 /**
@@ -344,7 +341,7 @@ export function recordedModelLabel(
 ): string {
   const value = model?.trim() ?? "";
   if (!value || value === UNRECORDED_MODEL || value.startsWith("Automatic"))
-    return `${recordedChooser(provider, transport)}'s choice (not recorded)`;
+    return `${recordedChooser(provider, transport)}’s choice (not recorded)`;
   return basis === "expected" ? `${value} (expected)` : value;
 }
 
@@ -362,5 +359,5 @@ export function recordedEffortLabel(
 
 /** True for a recorded model label that names no model. */
 export function isUnrecordedModelLabel(label: string): boolean {
-  return label.endsWith("'s choice (not recorded)");
+  return label.endsWith("’s choice (not recorded)");
 }

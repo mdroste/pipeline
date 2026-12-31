@@ -3,6 +3,8 @@ import type {
   SignalSource,
 } from "../../lib/project-overview/types";
 import { dateTimeLabel } from "../../lib/time";
+import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 const labels: Record<SignalSource, string> = {
   builds: "Builds",
   reviews: "Reviews",
@@ -13,24 +15,16 @@ const labels: Record<SignalSource, string> = {
 export default function OverviewSources({
   signals,
   onRefresh,
-  tasksPartial,
 }: {
   signals: ProjectSignals;
   onRefresh: (source: SignalSource) => void;
-  tasksPartial: boolean;
 }) {
   return (
-    <details className="mt-3 text-xs">
-      <summary>Sources and freshness</summary>
-      {tasksPartial && (
-        <p className="my-2">
-          More action items may be available in All action items.
-        </p>
-      )}
+    <Fold title="Sources and freshness" className="mt-3 text-ui-meta">
       {(Object.keys(labels) as SignalSource[]).map((key) => {
         const source = signals.sources?.[key];
         return (
-          <div className="my-3" key={key}>
+          <div key={key}>
             <div className="overview-actions">
               <strong>{labels[key]}</strong>
               <span>
@@ -46,17 +40,19 @@ export default function OverviewSources({
                           ? "Loaded"
                           : "Partial"}
               </span>
-              <button
-                type="button"
-                className="project-home-link"
+              <Button
+                size="sm"
+                variant="link"
+                className="-my-1"
+                aria-label={`Refresh ${labels[key]}`}
                 disabled={
                   source?.state === "loading" ||
                   source?.state === "not-applicable"
                 }
                 onClick={() => onRefresh(key)}
               >
-                Refresh {labels[key]}
-              </button>
+                Refresh
+              </Button>
             </div>
             {source && (
               <p>
@@ -73,6 +69,6 @@ export default function OverviewSources({
           </div>
         );
       })}
-    </details>
+    </Fold>
   );
 }

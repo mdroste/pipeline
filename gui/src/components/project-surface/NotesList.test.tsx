@@ -17,6 +17,11 @@ import {
 import { router } from "../../lib/router";
 import { researchClient } from "../../lib/workbench/researchClient";
 import { projectClient } from "../../lib/projectClient";
+import {
+  defaultProjectEnvironment,
+  ProjectEnvironment,
+} from "../../lib/projectEnvironment";
+import { unsavedText } from "../../lib/unsavedText";
 import { makeProjectHome } from "../../test/projectSurfaceFixtures";
 import type { ResearchNote } from "../../lib/workbench/researchTypes";
 import type { SurfaceApi } from "./shared";
@@ -105,7 +110,7 @@ it("shows the same note again when it is asked for a second time", async () => {
     <NotesList {...props} selectedNoteId="note-5" selectedNoteRequest={1} />,
   );
   expect(selectValue(filter())).toBe("all");
-  await showNotes("In brief");
+  await showNotes("In context");
   expect(selectValue(filter())).toBe("brief");
   view.rerender(
     <NotesList {...props} selectedNoteId="note-5" selectedNoteRequest={2} />,
@@ -152,10 +157,10 @@ it("uses the same filters, add button and state words in both places", async () 
     /proposed|retired|rejected|next_step|reviewed note/,
   );
   view.unmount();
-  // The compact list adds the brief, and nothing else.
+  // The compact list adds the notes in the project context, and nothing else.
   render(<NotesList {...api(data)} compact />);
   expect(await options()).toEqual([
-    "In brief",
+    "In context",
     "Current",
     "Suggested",
     "All",
@@ -207,7 +212,7 @@ it("uses the same commands for a saved note from its button, keyboard and right-
     screen.getByRole("heading", { name: "Suggestions · 1" }),
   ).toBeVisible();
   expect(screen.getByText("· Hidden from assistant")).toBeVisible();
-  expect(screen.getByText("· In project brief")).toBeVisible();
+  expect(screen.getByText("· In project context")).toBeVisible();
   expect(screen.getByRole("button", { name: "Accept" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
   expect(screen.queryByRole("checkbox")).toBeNull();
@@ -224,7 +229,7 @@ it("uses the same commands for a saved note from its button, keyboard and right-
     "Edit note",
     "Mark no longer current",
     "Copy note text",
-    "Unpin from project brief",
+    "Remove from project context",
     "Show to the assistant",
   ]);
   await user.keyboard("{Escape}");
@@ -248,7 +253,7 @@ it("uses the same commands for a saved note from its button, keyboard and right-
   expect(surface.saveSettings).not.toHaveBeenCalled();
 });
 
-it("saves a new note as the researcher's own, for the given document", async () => {
+it("saves a new note as the researcher’s own, for the given document", async () => {
   const createNote = vi.fn(async () => undefined);
   const props = api(makeProjectHome());
   (props.run as ReturnType<typeof vi.fn>).mockImplementation(
@@ -277,7 +282,7 @@ it("saves a new note as the researcher's own, for the given document", async () 
   spy.mockRestore();
 });
 
-it("keeps a hidden note hidden when pinning it to the brief", async () => {
+it("keeps a hidden note hidden when adding it to the project context", async () => {
   const user = userEvent.setup();
   const data = home();
   data.notes = [data.notes[2]];
@@ -291,7 +296,7 @@ it("keeps a hidden note hidden when pinning it to the brief", async () => {
     render(<NotesList {...surface} />);
     await user.click(screen.getByRole("button", { name: /Note actions for/ }));
     await user.click(
-      screen.getByRole("menuitem", { name: "Pin in project brief" }),
+      screen.getByRole("menuitem", { name: "Add to project context" }),
     );
     expect(save).toHaveBeenCalledWith(
       "ws",
@@ -351,7 +356,7 @@ it("focuses a note linked from elsewhere when it arrives after navigation", asyn
   router.init({ page: "home" });
 });
 
-it("shows a note's newer text before an edit can replace it", async () => {
+it("shows a note’s newer text before an edit can replace it", async () => {
   const update = vi
     .spyOn(researchClient, "updateNote")
     .mockResolvedValue({} as ResearchNote);
@@ -392,4 +397,52 @@ it("shows a note's newer text before an edit can replace it", async () => {
     ),
   );
   update.mockRestore();
+});
+
+it("reports an edited note and a new one as unsaved until each is saved or cancelled", async () => {
+  const updateNote = vi
+    .spyOn(researchClient, "updateNote")
+    .mockResolvedValue({} as ResearchNote);
+  const data = home();
+  data.notes = [data.notes[0]];
+  const surface = api(data);
+  vi.mocked(surface.run).mockImplementation(((task: () => unknown) =>
+    task()) as never);
+  render(<NotesList {...surface} />);
+  const edit = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit note" }), {
+      target: { value },
+    });
+  fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+  expect(unsavedText()).toEqual([]);
+  edit("Not kept");
+  expect(unsavedText()).toEqual(["note"]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(unsavedText()).toEqual([]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+  edit("Clearer wording");
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "New note" }), {
+    target: { value: "Ask about the sample" },
+  });
+  expect(unsavedText()).toEqual(["note", "new note"]);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(unsavedText()).toEqual(["new note"]));
+  updateNote.mockRestore();
+});
+
+it("leaves the sample project's notes out of unsaved text", () => {
+  render(
+    <ProjectEnvironment.Provider
+      value={{ ...defaultProjectEnvironment, embeddedDialogs: true }}
+    >
+      <NotesList {...api()} />
+    </ProjectEnvironment.Provider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "New note" }), {
+    target: { value: "Trying it out" },
+  });
+  expect(unsavedText()).toEqual([]);
 });

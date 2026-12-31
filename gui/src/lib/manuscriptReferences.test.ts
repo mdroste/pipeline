@@ -81,7 +81,7 @@ it("preserves duplicate definitions, skips examples and reports unresolved or pa
   expect(hit.definitions.map((d) => d.path)).toEqual(["main.tex", "a.tex"]);
   expect(hit.uses).toHaveLength(1);
   expect(index.warnings.join("\n")).toContain("Partial source · a.tex");
-  expect(index.warnings.join("\n")).toContain("Could not read missing.tex");
+  expect(index.warnings.join("\n")).toContain("Couldn’t read missing.tex");
   expect(index.warnings.join("\n")).toContain("\\myref");
   expect(index.warnings.join("\n")).toContain("\\folder");
 });

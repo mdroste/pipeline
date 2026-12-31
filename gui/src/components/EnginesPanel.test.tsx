@@ -6,7 +6,14 @@ import type { EngineDownloadProgress, EngineStatus } from "../lib/engineTypes";
 
 const invoke = vi.hoisted(() => vi.fn());
 const confirmDialog = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ isWindows: false }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/platform")>()),
+  get isWindows() {
+    return platform.isWindows;
+  },
+}));
 vi.mock("./DialogService", () => ({ confirmDialog, notify: vi.fn() }));
 
 type Handler = (event: { payload: unknown }) => void;
@@ -76,7 +83,7 @@ describe("EnginesPanel", () => {
       engine({ installed: true, version: "3.8.0", managed_stack_mb: 3800 }),
     ]);
     render(<EnginesPanel />);
-    expect(await screen.findByText("Installed · 3.8.0")).toBeInTheDocument();
+    expect(await screen.findByText("3.8.0")).toBeInTheDocument();
     expect(screen.getByText(/Disk usage: 3\.8 GB/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Uninstall" }),
@@ -97,7 +104,7 @@ describe("EnginesPanel", () => {
     expect(
       await screen.findByText("Full Parser 1.6 (older version)"),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
     await userEvent.click(
       screen.getByRole("button", { name: "Update to 1.8.0" }),
     );
@@ -153,7 +160,7 @@ describe("EnginesPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Download interrupted",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await userEvent.click(screen.getByRole("button", { name: "Uninstall" }));
     expect(confirmDialog).toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith("uninstall_engine", {
       engineId: legacy.id,
@@ -163,11 +170,36 @@ describe("EnginesPanel", () => {
   it("offers Repair but not Uninstall where removal is not allowed", async () => {
     invoke.mockResolvedValue([engine({ installed: true, version: "3.8.0" })]);
     render(<EnginesPanel allowUninstall={false} />);
-    expect(await screen.findByText("Installed · 3.8.0")).toBeInTheDocument();
+    expect(await screen.findByText("3.8.0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Repair" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Uninstall" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("describes graphics card recognition apart from the parser on Windows", async () => {
+    platform.isWindows = true;
+    try {
+      invoke.mockResolvedValue([
+        engine(),
+        engine({
+          id: "paddleocr-vl-gpu",
+          label: "Graphics card recognition",
+          description: "Downloads graphics card support and its model.",
+        }),
+      ]);
+      render(<EnginesPanel />);
+      expect(
+        await screen.findByText(
+          "Downloads graphics card support and its model.",
+        ),
+      ).toBeVisible();
+      expect(screen.getAllByText(/up to 2 GB extra/)).toHaveLength(1);
+      // The parser's own description names its model.
+      expect(screen.queryByText("Layout-aware local extraction.")).toBeNull();
+    } finally {
+      platform.isWindows = false;
+    }
   });
 
   it("refreshes automatic GPU setup and preserves a successful CPU parser", async () => {
@@ -214,7 +246,7 @@ describe("EnginesPanel", () => {
     render(<EnginesPanel />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t check the Full Parser: engine catalog unavailable",
+      "Couldn’t check the Full Parser. engine catalog unavailable",
     );
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -241,7 +273,7 @@ describe("EnginesPanel", () => {
     await user.click(screen.getByRole("button", { name: "~/.pipeline/" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t open ~/.pipeline/: shell integration unavailable",
+      "Couldn’t open ~/.pipeline/. shell integration unavailable",
     );
   });
 
@@ -433,9 +465,11 @@ describe("EnginesPanel", () => {
         name: "Downloading PaddleOCR-VL Q8 model",
       }),
     ).toHaveAttribute("aria-valuenow", "50");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Installation continues in the background if you leave this page.",
-    );
+    expect(
+      screen.getByText(
+        "Installation continues in the background if you leave this page.",
+      ),
+    ).toHaveAttribute("role", "status");
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     expect(
       invoke.mock.calls.filter(([command]) => command === "install_engine"),
@@ -470,7 +504,7 @@ describe("EnginesPanel", () => {
       status = engine({ installed: true, version: "3.8.0" });
       await act(() => vi.advanceTimersByTimeAsync(2500));
 
-      expect(await screen.findByText("Installed · 3.8.0")).toBeVisible();
+      expect(await screen.findByText("3.8.0")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
       expect(onSystemChange).toHaveBeenCalledTimes(1);
       expect(onEngineStatusChange).toHaveBeenLastCalledWith([status]);
@@ -533,7 +567,7 @@ describe("EnginesPanel", () => {
     await user.click(screen.getByRole("button", { name: "Stop" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t stop the install: cancellation channel unavailable",
+      "Couldn’t stop the install. cancellation channel unavailable",
     );
   });
 

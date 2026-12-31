@@ -8,7 +8,6 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
-import ReportIssueLink from "../ReportIssueLink";
 
 export default function ShellSetup({ disabled }: { disabled: boolean }) {
   const [status, setStatus] = useState<ToolSetupStatus | null>(null);
@@ -29,7 +28,7 @@ export default function ShellSetup({ disabled }: { disabled: boolean }) {
     void check();
   }, [check]);
   return (
-    <div className="rounded border border-line p-3 text-ui-meta">
+    <div className="text-ui-label">
       {checking ? (
         <Spinner inline label="Checking commands…" />
       ) : (
@@ -45,7 +44,7 @@ export default function ShellSetup({ disabled }: { disabled: boolean }) {
           tone="error"
           role="alert"
           className="mt-2"
-          title="Couldn't check the commands."
+          title="Couldn’t check the commands."
           action={
             <Button size="sm" disabled={disabled} onClick={() => void check()}>
               Retry
@@ -53,7 +52,6 @@ export default function ShellSetup({ disabled }: { disabled: boolean }) {
           }
         >
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {!error && status?.available === false && (

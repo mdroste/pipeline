@@ -102,7 +102,7 @@ it("lists pinned projects first, then the most recent, with search past eight", 
   await user.clear(search);
   await user.type(search, "zz");
   expect(screen.getByText("No matches.")).toBeVisible();
-  expect(screen.getByRole("menuitem", { name: "New project…" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "New project" })).toBeVisible();
   expect(screen.getByRole("menuitem", { name: "All projects" })).toBeVisible();
   expect(
     screen.getByRole("menuitem", { name: "Project settings" }),

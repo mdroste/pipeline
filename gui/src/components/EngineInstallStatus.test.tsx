@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import EngineInstallStatus from "./EngineInstallStatus";
 
 describe("EngineInstallStatus", () => {
-  it("shows the parser's steps", () => {
+  it("shows the parser’s steps", () => {
     render(
       <EngineInstallStatus
         active

@@ -43,7 +43,7 @@ function Harness({
   );
 }
 
-it("offers starting after an event in the conversation's project", async () => {
+it("offers starting after an event in the conversation’s project", async () => {
   const changes = vi.fn();
   render(<Harness changes={changes} />);
   fireEvent.click(screen.getByRole("radio", { name: "After an event" }));
@@ -56,15 +56,14 @@ it("offers starting after an event in the conversation's project", async () => {
   expect(
     screen.getByText(/A build you stop doesn’t count/),
   ).toBeInTheDocument();
-  expect(screen.getByText(/\{\{input:event\}\}/)).toBeInTheDocument();
   // Only builds succeeded or failed.
   await choose(screen.getByRole("combobox", { name: "Outcome" }), "Failed");
   expect(changes).toHaveBeenLastCalledWith(
     expect.objectContaining({ on: { event: "build", outcome: "failed" } }),
   );
-  // After a run of one saved run profile. Builds are not run profiles.
+  // After a run of one saved command. Builds are not among them.
   await choose(screen.getByRole("combobox", { name: "Event" }), "After a run");
-  fireEvent.click(screen.getByRole("combobox", { name: "Run profile" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Command" }));
   await waitFor(() =>
     expect(
       screen.getByRole("option", { name: "Main tables" }),
@@ -155,9 +154,9 @@ it("keeps a saved profile that is gone, and says so", async () => {
   expect(
     await screen.findByText(/no longer in the project/),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("combobox", { name: "Run profile" }),
-  ).toHaveTextContent("Old tables (not found)");
+  expect(screen.getByRole("combobox", { name: "Command" })).toHaveTextContent(
+    "Old tables (not found)",
+  );
 });
 
 it("describes each event in a sentence", () => {
@@ -189,10 +188,10 @@ it("describes each event in a sentence", () => {
   );
 });
 
-it("says why the run profiles couldn't be read", async () => {
+it("says why the commands couldn’t be read", async () => {
   mocks.invoke.mockRejectedValue({
     code: "not_found",
-    message: "This project's folder is missing.",
+    message: "This project’s folder is missing.",
   });
   render(
     <Harness
@@ -205,6 +204,6 @@ it("says why the run profiles couldn't be read", async () => {
     />,
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "This project's folder is missing.",
+    "This project’s folder is missing.",
   );
 });

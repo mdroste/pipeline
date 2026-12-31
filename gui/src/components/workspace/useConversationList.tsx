@@ -34,6 +34,7 @@ export default function useConversationList(
         onGenerateTitle: () => menu().onGenerateTitle(),
         onMove: () => menu().onMove(),
         onRevealFiles: menu().onRevealFiles && (() => menu().onRevealFiles?.()),
+        onExport: () => menu().onExport(),
         onArchive: () => menu().onArchive(),
         onDelete: () => menu().onDelete(),
       };

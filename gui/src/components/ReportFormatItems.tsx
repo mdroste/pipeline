@@ -13,7 +13,7 @@ import Button from "../ui/Button";
 import { notify } from "./DialogService";
 import type { EditChoice } from "../lib/reviewTypes";
 import type { SavedExport } from "./ExportResultCard";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { couldnt } from "../lib/workbenchError";
 import { fileName } from "../lib/format";
 
 type ReviewedFileKind = "docx" | "pdf";
@@ -40,8 +40,8 @@ export function manuscriptFormat(
       : null;
 }
 
-/** The edits an export puts on the manuscript: the accepted ones or, before
- *  any is accepted, those not skipped. */
+/** The edits an export puts on the manuscript: the chosen ones or, before
+ *  any is chosen, those not decided against. */
 export interface MarkedEdits {
   choices: EditChoice[];
   accepted: boolean;
@@ -52,11 +52,11 @@ const MARKED: Partial<Record<ReportFormat, string>> = {
   annotatedPdf: "as highlights and notes on a copy of your PDF",
 };
 
-/** What the manuscript copy will carry, such as "Your 12 accepted edits…". */
+/** What the manuscript copy will carry, such as "Your 12 chosen edits…". */
 function markedDescription(format: ReportFormat, edits: MarkedEdits) {
   const count = edits.choices.length;
   const noun = `edit${count === 1 ? "" : "s"}`;
-  return `${edits.accepted ? `Your ${count} accepted ${noun}` : `${count} suggested ${noun}`}, ${MARKED[format]}.`;
+  return `${edits.accepted ? `Your ${count} chosen ${noun}` : `${count} suggested ${noun}`}, ${MARKED[format]}.`;
 }
 
 interface FormatItem {
@@ -105,17 +105,14 @@ function placementSummary(
     format === "docxComments"
       ? "listed in a summary comment at the start"
       : "added as page notes";
-  const parts = [
-    `${result.anchored} of ${result.findings} ${noun}${result.findings === 1 ? "" : "s"} ${placed}`,
-  ];
-  if (result.unanchored > 0) {
-    parts.push(`${result.unanchored} ${fallback}`);
-  }
-  const summary = parts.join("; ");
-  return `${summary[0].toUpperCase()}${summary.slice(1)}.`;
+  const summary = `${result.anchored} of ${result.findings} ${noun}${result.findings === 1 ? "" : "s"} ${placed}.`;
+  return result.unanchored > 0
+    ? `${summary} ${result.unanchored} ${fallback}.`
+    : summary;
 }
 
-/** One export choice: its label on the first line, what it makes below. */
+/** One export choice: its label on the first line, and below it what the file
+ *  holds or leaves out, when the label doesn't say. */
 export function ExportItem({
   label,
   description,
@@ -123,7 +120,7 @@ export function ExportItem({
   onSelect,
 }: {
   label: string;
-  description: string;
+  description?: string;
   disabled?: boolean;
   onSelect: () => void;
 }) {
@@ -137,14 +134,19 @@ export function ExportItem({
       disabled={disabled}
       onClick={onSelect}
       aria-label={label}
-      aria-describedby={id}
+      aria-describedby={description ? id : undefined}
       className="py-2"
     >
       <span className="block text-left">
         <span className="block text-ui-body font-medium text-ink">{label}</span>
-        <span id={id} className="block text-ui-meta font-normal text-ink-muted">
-          {description}
-        </span>
+        {description && (
+          <span
+            id={id}
+            className="block text-ui-meta font-normal text-ink-muted"
+          >
+            {description}
+          </span>
+        )}
       </span>
     </Button>
   );
@@ -191,7 +193,7 @@ export default function ReportFormatItems({
         };
       }
     } catch (e: unknown) {
-      notify(`Couldn't export: ${workbenchErrorMessage(e)}`);
+      notify(couldnt("export", e), "error");
     } finally {
       onFinish(saved);
     }

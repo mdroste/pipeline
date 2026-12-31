@@ -6,7 +6,7 @@
 import { useState } from "react";
 import Button from "../../ui/Button";
 import Select from "../../ui/Select";
-import { Icon } from "../../ui/icons";
+import TextField from "../../ui/TextField";
 import { useActionItems } from "./useActionItems";
 import {
   deadlineKinds,
@@ -15,7 +15,7 @@ import {
   type DeadlineKind,
   type Planning,
 } from "./plan";
-import { Action, List, project, Row, type Props } from "./Rows";
+import { Action, AddButton, List, project, Row, type Props } from "./Rows";
 import { limitOf } from "./layout";
 import { countdown, dayLabel, dayOf, daysUntil, ymd } from "./days";
 
@@ -144,15 +144,10 @@ export default function Deadlines({
             />
           );
         })}
-        more={
-          !editing && (
-            <Button size="sm" variant="quiet" onClick={() => edit("new")}>
-              <Icon name="plus" size="md" />
-              Add deadline
-            </Button>
-          )
-        }
       />
+      {!editing && (
+        <AddButton label="Add deadline" onClick={() => edit("new")} />
+      )}
     </>
   );
 }
@@ -181,20 +176,20 @@ function DeadlineForm({
         save(e.currentTarget);
       }}
     >
-      <input
-        className="ui-input"
+      <TextField
+        label="Deadline"
+        hideLabel
         name="title"
-        aria-label="Deadline"
         placeholder="Deadline"
         defaultValue={value?.title}
         required
         maxLength={240}
       />
-      <input
-        className="ui-input"
+      <TextField
+        label="Date"
+        hideLabel
         type="date"
         name="day"
-        aria-label="Date"
         defaultValue={value ? ymd(value.at) : ""}
         required
       />

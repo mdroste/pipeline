@@ -492,6 +492,22 @@ fn a_pdf_paper_uses_the_latex_paper_in_the_code_folder_and_asks_the_model() {
 }
 
 #[test]
+fn the_map_says_how_much_of_what_was_left_out_is_code() {
+    let fixture = fixture();
+    let mut omissions = crate::pipeline::extract::FolderOmissions::default();
+    omissions.record_too_large(Path::new("code/simulate.py"), 9_000);
+    omissions.record_too_large(Path::new("data/draws.csv"), 4);
+    omissions.save(&fixture.code).unwrap();
+    let map = run_map(&fixture.paper, Some(&fixture.code)).unwrap();
+    let notes = map["coverage"]["notes"].as_array().unwrap();
+    assert!(
+        notes.iter().any(|note| note
+            == "2 files or folders were left out of the review's copy of the code folder, including 1 code file: code/simulate.py, data/draws.csv."),
+        "{notes:?}"
+    );
+}
+
+#[test]
 fn the_map_needs_a_code_folder() {
     let staged = tempfile::tempdir().unwrap();
     let pdf = staged.path().join("paper.pdf");

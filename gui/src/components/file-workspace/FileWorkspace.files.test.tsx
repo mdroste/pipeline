@@ -209,7 +209,7 @@ it("reloads a clean file that changed on disk", async () => {
   );
 });
 
-it("keeps checking the other tabs when one file can't be read", async () => {
+it("keeps checking the other tabs when one file can’t be read", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let stamp = "stamp-1";
   const read = vi.fn(async (path: string) => {
@@ -287,13 +287,13 @@ it("shows the current file after discarding a draft it changed under", async () 
   await tick();
   expect(await screen.findByText(/The file changed on disk/)).toBeVisible();
   await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Discard draft" })),
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft…" })),
   );
   await waitFor(() => expect(editor).toHaveValue("From a collaborator"));
   expect(screen.queryByText(/The file changed on disk/)).toBeNull();
 });
 
-it("reloads a discarded draft's file on the next check when reading it failed", async () => {
+it("reloads a discarded draft’s file on the next check when reading it failed", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   dialogs.confirmDialog.mockResolvedValue(true);
   let stamp = "stamp-1";
@@ -321,7 +321,7 @@ it("reloads a discarded draft's file on the next check when reading it failed", 
   await screen.findByText(/The file changed on disk/);
   failing = true;
   await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Discard draft" })),
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft…" })),
   );
   await waitFor(() => expect(editor).toHaveValue("Original"));
   failing = false;
@@ -423,7 +423,7 @@ it.each(["b.py", "__proto__", "constructor", "toString"])(
   },
 );
 
-it("releases a viewer's stream when its tab closes", async () => {
+it("releases a viewer’s stream when its tab closes", async () => {
   const release = vi.fn();
   const read = vi.fn(async (path: string) =>
     file(path, {
@@ -461,7 +461,7 @@ it("shows editable CSV files as tables, with source one click away", async () =>
     />,
   );
   expect(await screen.findByRole("table")).toHaveTextContent("value");
-  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Source" }));
   expect(await screen.findByLabelText("Source editor: data.csv")).toHaveValue(
     "name,value\na,1\n",
   );
@@ -504,8 +504,8 @@ it("opens a project CSV as a table of its first rows, with no source view", asyn
   expect(await screen.findByRole("table")).toHaveTextContent("value");
   expect(table).toHaveBeenCalledWith("panel.csv", null, 0);
   expect(screen.getByText("First 1 row · 2 columns")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "More file actions" }));
+  expect(screen.queryByRole("radio", { name: "Source" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   expect(
     await screen.findByRole("menuitem", { name: "Open externally" }),
   ).toBeInTheDocument();
@@ -521,15 +521,15 @@ it("says plainly when a table cannot be previewed in this view", async () => {
     />,
   );
   expect(
-    await screen.findByText("This table can't be previewed here."),
+    await screen.findByText("This table can’t be previewed here."),
   ).toBeInTheDocument();
   expect(screen.getByText("Table file · 3.2 GB")).toBeInTheDocument();
   expect(
-    screen.queryByText("This type of file can't be shown here."),
+    screen.queryByText("This type of file can’t be shown here."),
   ).toBeNull();
 });
 
-it("shows a data file's size and actions when it has no dictionary", async () => {
+it("shows a data file’s size and actions when it has no dictionary", async () => {
   const table = vi.fn();
   const read = vi.fn(async (path: string) =>
     file(path, {
@@ -547,7 +547,7 @@ it("shows a data file's size and actions when it has no dictionary", async () =>
     />,
   );
   expect(
-    await screen.findByText("This data file can't be shown here."),
+    await screen.findByText("This data file can’t be shown here."),
   ).toBeInTheDocument();
   expect(screen.getByText("Data file · 3.2 GB")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();
@@ -628,7 +628,7 @@ it("loads the rest of a large text file on request", async () => {
       initial={{ path: "run.log" }}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
   await waitFor(() =>
     expect(screen.getByLabelText("Source editor: run.log")).toHaveValue(
       "first part second part",
@@ -637,7 +637,7 @@ it("loads the rest of a large text file on request", async () => {
   vi.unstubAllGlobals();
 });
 
-it("names what it cannot show and offers the system's viewer", async () => {
+it("names what it cannot show and offers the system’s viewer", async () => {
   const external = vi.fn(async () => undefined);
   const read = vi.fn(async (path: string) =>
     file(path, {
@@ -691,7 +691,7 @@ it("keeps newer edits if a pending discard read fails", async () => {
   await screen.findByText(/The file changed on disk/);
   failing = true;
   await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Discard draft" })),
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft…" })),
   );
   fireEvent.change(editor, { target: { value: "newer typing" } });
   await act(async () => reject(new Error("busy")));

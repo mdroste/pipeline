@@ -176,7 +176,7 @@ fn observe(children: &mut Children, item: &Value, parent: &str, count: u8) -> Re
         match item["kind"].as_str() {
             Some("started") => children.start(id, count)?,
             Some("completed") => children.complete(id),
-            Some("interrupted") => return Err("A Codex idea subagent was interrupted".into()),
+            Some("interrupted") => return Err("A ChatGPT idea assistant was interrupted".into()),
             _ => {}
         }
         return Ok(());
@@ -186,7 +186,7 @@ fn observe(children: &mut Children, item: &Value, parent: &str, count: u8) -> Re
         && item["status"] == "failed"
     {
         return Err(format!(
-            "Codex could not start a requested idea subagent (requested {count})."
+            "ChatGPT could not start a requested idea assistant (requested {count})."
         ));
     }
     if item["senderThreadId"] != parent || item["status"] != "completed" {

@@ -11,7 +11,7 @@ import {
   type HistoryStatusTab,
 } from "./selectors";
 
-const SEARCH_LABEL = "Filter report history";
+const SEARCH_LABEL = "Filter reviews";
 
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
@@ -133,15 +133,11 @@ export default function HistoryToolbar({
           >
             Filters{panelFilters > 0 ? ` (${panelFilters})` : ""}
           </Button>
-          <Button
-            aria-pressed={compareMode}
-            className="aria-pressed:bg-sunken"
-            onClick={onToggleCompare}
-          >
+          <Button pressed={compareMode} onClick={onToggleCompare}>
             Compare
           </Button>
           <Select
-            label="Sort reports"
+            label="Sort reviews"
             value={sortOrder}
             options={SORT_OPTIONS}
             onChange={setSortOrder}
@@ -223,7 +219,7 @@ export default function HistoryToolbar({
                 }}
               >
                 <span className="truncate">{label}</span>
-                <Icon name="close" className="h-3.5 w-3.5 shrink-0" />
+                <Icon size="sm" name="close" className="shrink-0" />
               </Button>
             </li>
           ))}

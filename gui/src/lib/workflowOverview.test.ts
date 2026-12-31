@@ -141,7 +141,7 @@ describe("buildOverview", () => {
     });
   });
 
-  it("adds the adaptive agents node to the first parallel wave only", () => {
+  it("adds the specialists node to the first parallel wave only", () => {
     const model = buildOverview({
       steps: [
         step({ id: "generalist" }),
@@ -160,7 +160,7 @@ describe("buildOverview", () => {
     );
     expect(model.stages[1]).toMatchObject({ kind: "parallel", number: 2 });
     expect(model.stages[1].nodes[1]).toMatchObject({
-      label: "Adaptive agents",
+      label: "Specialists",
       adaptive: "4",
     });
     expect(model.stages[0].nodes[1].label).toBe("Choose reviewers");
@@ -206,7 +206,7 @@ describe("preparation naming", () => {
   });
 });
 
-describe("a step whose id is also a stage's", () => {
+describe("a step whose id is also a stage’s", () => {
   it("is selected apart from the stage", () => {
     expect(stepSelection("merge")).toBe("step:merge");
     expect(selectedStepId("step:merge")).toBe("merge");

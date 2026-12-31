@@ -20,7 +20,7 @@ describe("stage labels", () => {
     );
   });
 
-  it("uses a single step's own name and a shared name for several steps", () => {
+  it("uses a single step’s own name and a shared name for several steps", () => {
     expect(
       stageLabel("synthesizing", {
         stepLabels: ["Validate reviewer feedback"],
@@ -50,7 +50,7 @@ describe("stage labels", () => {
       ).toBe("Edit the prose");
   });
 
-  it("gives each of Deslopify's steps its own name", () => {
+  it("gives each of Deslopify’s steps its own name", () => {
     const label = (id: string) =>
       stageLabel("dispatching", {
         stepIds: [id],

@@ -136,7 +136,7 @@ export default function PipelinePage({
         <Notice
           tone="error"
           role="alert"
-          title="Couldn't load the workflow designer."
+          title="Couldn’t load the workflow designer."
           className="max-w-md"
           action={
             <>
@@ -146,15 +146,14 @@ export default function PipelinePage({
           }
         >
           <p className="break-words">
-            {loadError ?? "This review’s setup was unavailable."}
+            {loadError ?? "This workflow couldn’t be loaded."}
           </p>
         </Notice>
       </div>
     );
   }
 
-  // Group steps for display: find boundaries between parallel and sequential
-  const parallelSteps = config.steps.filter((s) => s.phase === "parallel");
+  const advanced = editorMode === "advanced";
   const autoReview = isAutoReview(config);
   const adaptiveAgentCount = getAdaptiveAgentCount(config);
   const adaptiveAgentRange = getAdaptiveAgentRange(config);
@@ -275,6 +274,7 @@ export default function PipelinePage({
         ) : editing === "extraction" ? (
           <ExtractionEditor
             extraction={config.extraction ?? DEFAULT_EXTRACTION}
+            advanced={advanced}
             onChange={updateExtraction}
           />
         ) : editing === "orientation" ? (
@@ -301,9 +301,6 @@ export default function PipelinePage({
           <AdaptiveAgentsEditorPanel
             count={adaptiveAgentCount}
             range={adaptiveAgentRange}
-            coreStepLabels={parallelSteps
-              .filter((step) => step.enabled)
-              .map((step) => step.label)}
             onCountChange={(count) => {
               setConfig(withAdaptiveAgentCount(config, count));
               setDirty(true);
@@ -314,6 +311,7 @@ export default function PipelinePage({
           <PipelineSettingsEditorPanel
             config={config}
             activeProfile={activeProfile}
+            advanced={advanced}
             onContextCacheChange={(enabled) => {
               setConfig({ ...config, context_cache: { enabled } });
               setDirty(true);
@@ -357,11 +355,7 @@ export default function PipelinePage({
             settings={settings}
             catalogs={catalogs}
             conditionStepIds={conditionStepIds}
-            advanced={editorMode === "advanced"}
-            onOpenAdvanced={(destination) => {
-              view.setEditorMode("advanced");
-              if (destination === "schema") setNavigatorView("schemas");
-            }}
+            advanced={advanced}
             warningTarget={view.warningTarget}
             onWarningHandled={view.clearWarningTarget}
             onUpdate={updateStep}

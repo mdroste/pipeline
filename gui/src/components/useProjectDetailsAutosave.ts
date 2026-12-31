@@ -73,7 +73,7 @@ export function useProjectDetailsAutosave({
           if (!draft.editName.trim()) {
             setDetailsStatus("failed");
             setError({
-              lead: "Couldn't save the collection.",
+              lead: "Couldn’t save the collection.",
               detail: "Enter a collection name. Your changes have been kept.",
             });
             return false;
@@ -116,7 +116,7 @@ export function useProjectDetailsAutosave({
       } catch (caught) {
         setDetailsStatus("failed");
         setError({
-          lead: "Couldn't save the collection.",
+          lead: "Couldn’t save the collection.",
           detail: `${workbenchErrorMessage(caught)} Your changes have been kept.`,
           retry: () => void saveDetails(),
         });

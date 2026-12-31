@@ -5,6 +5,7 @@
 //! and from Trash retry briefly on Windows while a file inside is held open.
 mod paths;
 use super::now;
+use crate::workbench::runtime::turn_has_live_owner;
 use crate::workbench::store::{
     is_local_reference, left_out_file, Store, WorkbenchError, WorkbenchResult, REFERENCE_COLUMNS,
 };
@@ -14,7 +15,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const MAX_WALK_ENTRIES: usize = 200_000;
+/// The most entries one look at the data folder visits, for Disk use and for a
+/// backup choosing its files.
+pub(super) const MAX_WALK_ENTRIES: usize = 200_000;
 pub const DISPOSABLE: [&str; 5] = [
     "blobs_unreferenced",
     "job_scratch",
@@ -342,16 +345,31 @@ fn handoff_ids(store: &Store) -> WorkbenchResult<HashSet<String>> {
         .map_err(err)?;
     Ok(ids)
 }
+/// Commands and responses running now. A turn counts only while this process
+/// runs it: one that a crash left open stays open until its conversation is
+/// opened again, and must not keep these files from being removed until then.
 fn active_jobs(store: &Store) -> WorkbenchResult<usize> {
-    store
-        .connection()?
+    let conn = store.connection()?;
+    let jobs = conn
         .query_row(
-            "SELECT (SELECT COUNT(*) FROM research_executions WHERE outcome IN ('queued','running')) + (SELECT COUNT(*) FROM turns WHERE state='running')",
+            "SELECT COUNT(*) FROM research_executions WHERE outcome IN ('queued','running')",
             [],
             |r| r.get::<_, i64>(0),
         )
-        .map(|n| n.max(0) as usize)
-        .map_err(err)
+        .map_err(err)?;
+    let mut stmt = conn
+        .prepare("SELECT b.provider_thread_id,t.provider_turn_id FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE t.terminal_at IS NULL AND t.provider_turn_id IS NOT NULL")
+        .map_err(err)?;
+    let open = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let running = open
+        .iter()
+        .filter(|(thread, turn)| turn_has_live_owner(thread, turn))
+        .count();
+    Ok(jobs.max(0) as usize + running)
 }
 pub fn list_trash(store: &Store) -> WorkbenchResult<Vec<TrashEntry>> {
     let conn = store.connection()?;

@@ -50,7 +50,6 @@ export default function EditUpToDate({
         <p>
           {path} changed in your folder after this edit started, for example
           with a pull. Bring the edit up to date to merge those changes into it.
-          You review the result before anything reaches your folder.
         </p>
         <Button
           size="sm"
@@ -92,7 +91,7 @@ export default function EditUpToDate({
             </p>
             {overlaps.map((overlap) => (
               <div key={overlap.label}>
-                <h4 className="mb-1 font-mono text-xs">{overlap.label}</h4>
+                <h4 className="mb-1 font-mono text-ui-meta">{overlap.label}</h4>
                 <div className="grid grid-cols-2 gap-3">
                   {(
                     [
@@ -101,8 +100,8 @@ export default function EditUpToDate({
                     ] as const
                   ).map(([side, text]) => (
                     <div key={side}>
-                      <h5 className="mb-1 text-xs">{side}</h5>
-                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-line p-2 font-mono text-xs">
+                      <h5 className="mb-1 text-ui-meta">{side}</h5>
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-ui-sm border border-line p-2 font-mono text-ui-meta">
                         {text || "(removed)"}
                       </pre>
                     </div>

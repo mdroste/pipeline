@@ -1,6 +1,8 @@
 import { memo, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import Button from "../../ui/Button";
+import Fold from "../../ui/Fold";
 import SafeMarkdownLink from "../SafeMarkdownLink";
 
 const PAGE_CHARS = 24_000;
@@ -48,9 +50,9 @@ function JsonValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
         />
       ))}
       {entries.length > more && (
-        <button onClick={() => setMore((n) => n + 30)}>
+        <Button size="sm" onClick={() => setMore((n) => n + 30)}>
           Show {Math.min(30, entries.length - more)} more fields
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -69,13 +71,13 @@ function JsonField({
       (typeof value !== "string" || value.length < 4_000),
   );
   return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        {label}
-        {Array.isArray(value) ? ` (${value.length})` : ""}
-      </summary>
+    <Fold
+      title={`${label}${Array.isArray(value) ? ` (${value.length})` : ""}`}
+      open={open}
+      onToggle={setOpen}
+    >
       {open && <JsonValue value={value} depth={depth + 1} />}
-    </details>
+    </Fold>
   );
 }
 
@@ -103,7 +105,8 @@ function PagedText({
     <>
       {pages > 1 && (
         <div className="console-output-toolbar">
-          <button
+          <Button
+            size="sm"
             disabled={current === 0}
             onClick={() => {
               onPause?.();
@@ -111,11 +114,12 @@ function PagedText({
             }}
           >
             Previous
-          </button>
+          </Button>
           <span>
             Page {current + 1} of {pages}
           </span>
-          <button
+          <Button
+            size="sm"
             disabled={current + 1 === pages}
             onClick={() => {
               onPause?.();
@@ -123,7 +127,7 @@ function PagedText({
             }}
           >
             Next
-          </button>
+          </Button>
         </div>
       )}
       {source ? <pre>{chunk}</pre> : <Markdown text={chunk} />}

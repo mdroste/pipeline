@@ -11,7 +11,7 @@
     margin-bottom: 0.6em;
     color: var(--ui-muted);
     font-size: 0.89em;
-    font-weight: 600;
+    font-weight: var(--ui-weight-semibold);
   }
   .review-reader .reader-priorities a {
     display: grid;

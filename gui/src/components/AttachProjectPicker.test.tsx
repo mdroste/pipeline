@@ -64,7 +64,7 @@ it("keeps the newly created project available when the chat move fails", async (
     />,
   );
   await user.type(
-    await screen.findByRole("textbox", { name: "New project name" }),
+    await screen.findByRole("textbox", { name: "Project name" }),
     "New research",
   );
   expect(
@@ -75,7 +75,7 @@ it("keeps the newly created project available when the chat move fails", async (
     screen.getByRole("button", { name: "Create project and continue" }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Couldn't move this conversation",
+    "Couldn’t move this conversation",
   );
   expect(onCreated).toHaveBeenCalledWith(project);
   await user.click(

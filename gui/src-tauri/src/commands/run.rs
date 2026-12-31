@@ -141,9 +141,7 @@ async fn run_new_review(
     };
     crate::pipeline::logging::emit(app, preprocessing_message);
 
-    let run_input_dir = tempfile::Builder::new()
-        .prefix("pipeline_run_inputs_")
-        .tempdir()
+    let run_input_dir = crate::private_temp::dir("pipeline_run_inputs_")
         .map_err(|e| format!("Failed to create run input directory: {e}"))?;
     let extraction::Captured {
         mut extraction,

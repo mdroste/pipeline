@@ -11,7 +11,8 @@ import type { WorkspaceFileScope } from "../../lib/fileWorkspaceClient";
 import type { BuildReceipt } from "../../lib/studioClient";
 import { appEvents } from "../../lib/appEvents";
 import { ReviewSheet, type PassageRequest } from "./PassageReview";
-import { Button, Tooltip } from "../../ui";
+import { Button } from "../../ui";
+import { useViewerControlSize } from "./PaneTools";
 
 export default function PdfPassageReview({
   requested,
@@ -45,6 +46,7 @@ export default function PdfPassageReview({
   onEdits?: (id: string) => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const size = useViewerControlSize();
   const [open, setOpen] = useState(false);
   const ws = scope.workspaceId;
   const rev = scope.revisionId;
@@ -76,21 +78,23 @@ export default function PdfPassageReview({
         : "pdf:" + documentKey;
   return (
     <>
-      <Tooltip label="Comment, find source, or revise a passage">
-        <Button
-          ref={trigger}
-          size="sm"
-          variant="quiet"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(true)}
-        >
-          {selection.region && !readOnly ? "Review passage" : "Comments"}
-        </Button>
-      </Tooltip>
+      <Button
+        ref={trigger}
+        size={size}
+        variant="quiet"
+        tooltip="Comment, find source, or revise a passage"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        Comments
+      </Button>
       {(open || requested) && (
         <ReviewSheet
           key={ws + key}
-          host={trigger.current?.closest<HTMLElement>(".pdf-reader")}
+          // In Files the button is in the pane's toolbar, outside the reader.
+          host={trigger.current?.closest<HTMLElement>(
+            ".file-pane, .pdf-reader",
+          )}
           readOnly={readOnly}
           document={{ workspaceId: ws, key, title }}
           selection={requested?.anchor ?? selection}

@@ -39,14 +39,14 @@ it("locks an unchecked old talk from discovery and preserves its selection and f
     expect(include).not.toBeChecked();
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Assistant file locks for " + row.path,
+        name: "Assistant locks for " + row.path,
       }),
     );
     const dialog = within(
-      await screen.findByRole("dialog", { name: "Assistant file locks" }),
+      await screen.findByRole("dialog", { name: "Assistant locks" }),
     );
     expect(dialog.getByText(row.pdf)).toBeVisible();
-    expect(dialog.getByText("Locked by folder · archive")).toBeVisible();
+    expect(dialog.getByText("Locked by folder archive")).toBeVisible();
     fireEvent.click(
       await dialog.findByRole("button", { name: "Lock remaining file" }),
     );
@@ -62,7 +62,9 @@ it("locks an unchecked old talk from discovery and preserves its selection and f
         true,
       ),
     );
-    fireEvent.click(await dialog.findByRole("button", { name: "Unlock file" }));
+    fireEvent.click(
+      await dialog.findByRole("button", { name: "Unlock this file" }),
+    );
     await waitFor(() =>
       expect(write).toHaveBeenCalledWith("ws", "/research", [row.pdf], false),
     );
@@ -107,19 +109,19 @@ it("selects talks across filters, keeps existing locks and retries the entire ba
   try {
     render(<DiscoverOutputs workspaceId="trade" onDone={vi.fn()} />);
     fireEvent.click(
-      await screen.findByRole("button", { name: "Lock multiple outputs…" }),
+      await screen.findByRole("button", { name: "Lock several documents…" }),
     );
     const dialog = within(
-      await screen.findByRole("dialog", { name: "Lock multiple outputs" }),
+      await screen.findByRole("dialog", { name: "Lock several documents" }),
     );
     fireEvent.click(
-      dialog.getByRole("combobox", { name: "Filter by output type" }),
+      dialog.getByRole("combobox", { name: "Filter by document type" }),
     );
     fireEvent.click(screen.getByRole("option", { name: "Slides" }));
     expect(dialog.getByLabelText("Lock " + talks[0].path)).toBeDisabled();
     fireEvent.click(
       dialog.getByRole("checkbox", {
-        name: "Select all matching outputs (19)",
+        name: "Select all matching documents (19)",
       }),
     );
     const search = dialog.getByRole("searchbox");
@@ -134,7 +136,7 @@ it("selects talks across filters, keeps existing locks and retries the entire ba
     expect(await dialog.findByRole("alert")).toHaveTextContent("A file moved");
     expect(dialog.getByLabelText("Lock " + talks[2].path)).toBeChecked();
     fireEvent.click(dialog.getByRole("button", { name: "Lock 35 files" }));
-    await screen.findByText("18 outputs protected from assistant edits.");
+    await screen.findByText("18 documents locked for assistants.");
     expect(save.mock.calls).toEqual([
       ["trade", "/research", expected, true],
       ["trade", "/research", expected, true],

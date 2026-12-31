@@ -4,6 +4,7 @@ use super::super::{
     read_utf8_capped, stage_hashed_pdf, ExtractionResult, PaddleStructure, ANSI_ESCAPE_SEQUENCE,
     PADDLE_FULL_ACTIVE_FILE, PADDLE_FULL_STRUCTURE_FILE,
 };
+use super::page_quality::PdfPageTextBaseline;
 use super::{
     activate_paddle_full_cache, full_parser_cache_fingerprint,
     full_parser_extraction_from_structure, full_parser_page_limit, pdftotext_page_map,
@@ -32,7 +33,7 @@ fn extraction_budget_secs(
     }
 }
 
-const GRAPHICS_CARD_HINT: &str = "Your graphics card may not have enough free memory. Close other programs, or turn off Use graphics card in Settings → PDF extraction.";
+const GRAPHICS_CARD_HINT: &str = "Your graphics card may not have enough free memory. Close other programs, or turn off Use graphics card in Settings → Reviews → PDF reading.";
 
 fn recognition_start_error(engine: &crate::engines::PaddleEnginePaths, error: String) -> String {
     if engine.gpu && error != "Pipeline cancelled" {
@@ -72,9 +73,7 @@ pub(crate) async fn extract_paddle_full(
     // the private copy, never the original path — a child reading the
     // original can be silently denied on macOS (TCC). Counting pages before
     // waiting for the parser lets an over-length PDF fail in seconds.
-    let staging_input = tempfile::Builder::new()
-        .prefix("pipeline_pdf_parser_input_")
-        .tempdir()
+    let staging_input = crate::private_temp::dir("pipeline_pdf_parser_input_")
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let scope = crate::run_scope::current();
     let session = scope.paddle_session(app, staging_input.path().join(".pause"));
@@ -177,28 +176,16 @@ async fn parse(
         let (returned, cached) = {
             let (structure_path, path, hash) =
                 (structure_path.clone(), path.to_path_buf(), hash.to_string());
-            let printed = printed.clone();
+            let (app, printed) = (app.clone(), printed.clone());
             crate::run_scope::spawn_blocking(move || {
-                let cached = read_utf8_capped(
+                let cached = cached_parse(
+                    &app,
                     &structure_path,
-                    crate::pipeline::cli_process::MAX_STDOUT_BYTES,
-                )
-                .map(|text| {
-                    serde_json::from_str::<PaddleStructure>(&text)
-                        .ok()
-                        .and_then(|mut structure| {
-                            let repaired = exhibits::repair(&mut structure, &printed);
-                            let extraction = full_parser_extraction_from_structure(
-                                &structure,
-                                &path,
-                                &hash,
-                                baseline.as_deref(),
-                            )
-                            .ok()?;
-                            let saved = save_repair(&structure_path, &structure, repaired);
-                            Some((extraction, saved))
-                        })
-                });
+                    &path,
+                    &hash,
+                    &printed,
+                    baseline.as_deref(),
+                );
                 (baseline, cached)
             })
             .await
@@ -206,7 +193,7 @@ async fn parse(
         };
         baseline = returned;
         {
-            if let Some((extraction, saved)) = cached? {
+            if let Some((extraction, saved)) = cached {
                 if let Some(line) = saved {
                     extraction_log(app, line);
                 }
@@ -431,6 +418,35 @@ async fn parse(
     Ok(extraction)
 }
 
+/// What an earlier parse of this PDF saved, and the line to log when its
+/// captions were repaired. None when it cannot be used: a damaged or
+/// unreadable cache costs a fresh parse, which replaces it, and not the review.
+fn cached_parse(
+    app: &crate::emit::EventBus,
+    structure_path: &Path,
+    pdf: &Path,
+    hash: &str,
+    printed: &[Vec<String>],
+    baseline: Option<&[PdfPageTextBaseline]>,
+) -> Option<(ExtractionResult, Option<String>)> {
+    let limit = crate::pipeline::cli_process::MAX_STDOUT_BYTES;
+    let text = match read_utf8_capped(structure_path, limit) {
+        Ok(text) => text,
+        Err(error) => {
+            extraction_log(
+                app,
+                format!("WARNING: the saved Full Parser result could not be read, so this PDF is parsed again: {error}"),
+            );
+            return None;
+        }
+    };
+    let mut structure: PaddleStructure = serde_json::from_str(&text).ok()?;
+    let repaired = exhibits::repair(&mut structure, printed);
+    let extraction = full_parser_extraction_from_structure(&structure, pdf, hash, baseline).ok()?;
+    let saved = save_repair(structure_path, &structure, repaired);
+    Some((extraction, saved))
+}
+
 /// Save a repaired structure over the parser's own, so the figures and the
 /// document bundle, which read it back, match the text. The line to log, if
 /// anything was repaired. A failed save never costs the review its text.
@@ -494,6 +510,28 @@ mod tests {
     use super::*;
     use crate::engines::PaddleRecognition;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_saved_parse_that_cannot_be_read_is_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("structure.json");
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let read = || cached_parse(&app, &saved, Path::new("paper.pdf"), "hash", &[], None);
+        let structure = serde_json::json!({
+            "schema_version": super::super::super::PADDLE_STRUCTURE_SCHEMA,
+            "parser": "paddleocr-vl-full",
+            "parser_version": "fixture",
+            "pages": [{"number": 1, "markdown": "Wages", "source_text_chars": 5}],
+        });
+        fs::write(&saved, structure.to_string()).unwrap();
+        assert!(read().unwrap().0.text.contains("Wages"));
+        for damaged in [&b"{\"pages\": \xFF"[..], b"{"] {
+            fs::write(&saved, damaged).unwrap();
+            assert!(read().is_none());
+        }
+        fs::remove_file(&saved).unwrap();
+        assert!(read().is_none());
+    }
 
     #[test]
     fn built_in_recognition_scales_the_budget_with_the_document() {
@@ -572,7 +610,7 @@ mod tests {
             "{chosen}"
         );
         assert!(
-            chosen.contains("Settings → Reviews → PDF extraction"),
+            chosen.contains("Settings → Reviews → PDF reading"),
             "{chosen}"
         );
         let explicit = full_parser_page_limit(350, false).unwrap_err();

@@ -166,15 +166,27 @@ export function useProjectSurfaceData(
     [run, workspaceId],
   );
   const saveSettings = useCallback(
-    (patch: Partial<HomeSettings>) =>
-      data
-        ? act({
-            action: "saveHome",
-            expectedRevision: data.settings.revision,
-            settings: { ...data.settings.body, ...patch },
-          })
-        : Promise.resolve(),
-    [act, data],
+    async (patch: Partial<HomeSettings>, failed?: (cause: unknown) => void) => {
+      if (!data) return;
+      const action: ProjectAction = {
+        action: "saveHome",
+        expectedRevision: data.settings.revision,
+        settings: { ...data.settings.body, ...patch },
+      };
+      if (!failed) return act(action);
+      // `run` drops an action while another one works, which is no save either.
+      let failure: unknown = new Error(
+        "Pipeline is still finishing another change. Try again.",
+      );
+      await run(() =>
+        projectClient.mutate(workspaceId, action).then(
+          () => (failure = null),
+          (cause: unknown) => (failure = cause),
+        ),
+      );
+      if (failure) failed(failure);
+    },
+    [act, data, run, workspaceId],
   );
 
   // Focus and timer checks are not user actions: they never disable the surface,

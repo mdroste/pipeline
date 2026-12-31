@@ -92,7 +92,7 @@ const kept = () =>
     .map((item) => item.textContent)
     .filter((text) => /^(In your text|Missing)/.test(text ?? ""));
 
-describe("the author's own wording", () => {
+describe("the author’s own wording", () => {
   it("starts from the choices so far and ticks off what it has to keep", async () => {
     const user = userEvent.setup();
     render(<Host />);
@@ -171,7 +171,7 @@ describe("the author's own wording", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Mine.");
   });
 
-  it("isn't lost when they empty the box", async () => {
+  it("isn’t lost when they empty the box", async () => {
     const user = userEvent.setup();
     const used = { status: "accept" as const, text: "Mine.", note: "" };
     const { unmount } = render(<Host start={{ P12: used }} />);
@@ -247,7 +247,7 @@ describe("the author's own wording", () => {
     expect(box).not.toHaveFocus();
   });
 
-  it("starts from the project's LaTeX when it can be found", async () => {
+  it("starts from the project’s LaTeX when it can be found", async () => {
     const user = userEvent.setup();
     const source =
       "Smaller classes raise attendance by 2 percent \\citep{rivera}.";
@@ -324,7 +324,7 @@ Grade 3 gains the most.`;
     );
   });
 
-  it("says which choice it couldn't put in the LaTeX", async () => {
+  it("says which choice it couldn’t put in the LaTeX", async () => {
     const user = userEvent.setup();
     const cited = "Attendance also reflects illness (Rivera 2004).";
     const card: ReadingCard = {
@@ -345,7 +345,7 @@ Grade 3 gains the most.`;
     expect(annotations.M4).toMatchObject({ status: "accept" });
   });
 
-  it("falls back to the paper's text", async () => {
+  it("falls back to the paper’s text", async () => {
     const user = userEvent.setup();
     render(<Host loadSource={() => Promise.reject(new Error("gone"))} />);
     await user.click(press("Write my own"));
@@ -356,7 +356,7 @@ Grade 3 gains the most.`;
 });
 
 describe("a paragraph card", () => {
-  it("offers only the author's wording without sentence edits", () => {
+  it("offers only the author’s wording without sentence edits", () => {
     render(<Host card={{ ...CARD, sentences: [] }} />);
     expect(
       screen.getAllByRole("button").map((item) => item.textContent),
@@ -366,7 +366,7 @@ describe("a paragraph card", () => {
     );
   });
 
-  it("shows a quotation it can't find in the paragraph", () => {
+  it("shows a quotation it can’t find in the paragraph", () => {
     render(
       <Host
         card={{
@@ -576,6 +576,17 @@ describe("why a paragraph reads as AI, and what its sentences need", () => {
     expect(press("Keep “Empty caveat”")).toBeVisible();
   });
 
+  it("don't blame a suggestion nobody wrote", () => {
+    const [mark] = CARD.sentences;
+    const unwritten = { ...mark, versions: [], unwritten: true };
+    render(<Host card={{ ...CARD, sentences: [unwritten] }} />);
+    expect(
+      screen.getByText("No suggestion was written for this sentence."),
+    ).toBeVisible();
+    expect(screen.queryByText(/good enough/)).toBeNull();
+    expect(press("Keep “Empty caveat”")).toBeVisible();
+  });
+
   it("names another paragraph as the author knows it", () => {
     const card = {
       ...CARD,
@@ -609,7 +620,7 @@ describe("why a paragraph reads as AI, and what its sentences need", () => {
     expect(reason()).toHaveTextContent("Repeats P3’s claim, P9 and P400.");
   });
 
-  it("opens its paragraph in the project's files", async () => {
+  it("opens its paragraph in the project’s files", async () => {
     const user = userEvent.setup();
     const onSource = vi.fn();
     const { rerender } = render(<Host onSource={onSource} />);

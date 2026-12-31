@@ -113,8 +113,8 @@ pub(super) fn notice(overrides: &RunModelOverrides) -> String {
     }
     if let Some(method) = overrides.extraction_method.as_deref() {
         let name = match method {
-            "pdftotext" => "Local text reader",
-            "llm" => "Selected model",
+            "pdftotext" => "Text layer",
+            "llm" => "Your model",
             "paddleocr-vl-full" => "Full Parser",
             _ => method,
         };
@@ -185,7 +185,7 @@ mod tests {
         reapply(&saved, &mut settings, &mut config).unwrap();
         assert_eq!(config.extraction.method, "pdftotext");
         assert_eq!(serde_json::to_value(&settings).unwrap(), before);
-        assert!(notice(&saved).contains("PDF reading: Local text reader"));
+        assert!(notice(&saved).contains("PDF reading: Text layer"));
     }
 
     #[test]

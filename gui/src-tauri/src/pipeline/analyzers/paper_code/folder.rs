@@ -37,6 +37,8 @@ pub(super) struct Tree {
     pub truncated: bool,
     /// Files and folders the Review's copy of the code folder left out.
     pub left_out: Vec<String>,
+    /// How many of them are files of code.
+    pub left_out_code: usize,
 }
 
 impl Tree {
@@ -103,10 +105,11 @@ impl Tree {
         }
     }
 
-    /// Add what a Review's copy of `root` left out: large files are part of
+    /// Add what a Review's copy of `root` left out: those files are part of
     /// the folder, so a script that reads one is not reading a missing file.
     pub fn add_left_out(&mut self, root: &Path) {
         let omissions = crate::pipeline::extract::folder_omissions(root);
+        self.left_out_code = omissions.too_large_code;
         for folder in omissions.folders {
             self.left_out.push(format!("{folder}/"));
         }

@@ -29,6 +29,10 @@ impl Handle {
     pub fn received(&self) -> u64 {
         self.received.load(Ordering::Relaxed)
     }
+    /// Counts from nothing again, for the next file of the same download.
+    pub fn next_file(&self) {
+        self.received.store(0, Ordering::Relaxed);
+    }
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Release);
     }
@@ -77,6 +81,23 @@ fn client(token_host: Option<String>) -> Result<reqwest::Client, String> {
         })
 }
 
+/// Refuses a download of `missing` more bytes that would fill the disk. One
+/// that can't be measured isn't refused, because writing to it will tell.
+pub fn check_room(folder: &Path, missing: u64) -> Result<(), String> {
+    let Ok(free) = crate::disk_space::available_space(folder) else {
+        return Ok(());
+    };
+    let needed = missing.saturating_add(SPARE);
+    if free < needed {
+        return Err(format!(
+            "This needs {:.1} GB of free disk space, and {:.1} GB is free.",
+            needed as f64 / 1e9,
+            free as f64 / 1e9
+        ));
+    }
+    Ok(())
+}
+
 /// Downloads one file and checks it. Returns at once if it is already there.
 pub async fn fetch(file: &File<'_>, handle: &Handle) -> Result<(), String> {
     let folder = file.to.parent().ok_or("Nowhere to put the download.")?;
@@ -85,16 +106,7 @@ pub async fn fetch(file: &File<'_>, handle: &Handle) -> Result<(), String> {
     let part = partial(file.to);
     let (mut hash, mut have) = resume(&part, file.bytes, handle).await?;
     handle.received.store(have, Ordering::Relaxed);
-    if let Ok(free) = crate::disk_space::available_space(folder) {
-        let needed = file.bytes.saturating_sub(have) + SPARE;
-        if free < needed {
-            return Err(format!(
-                "This needs {:.1} GB of free disk space, and {:.1} GB is free.",
-                needed as f64 / 1e9,
-                free as f64 / 1e9
-            ));
-        }
-    }
+    check_room(folder, file.bytes.saturating_sub(have))?;
     let host = reqwest::Url::parse(file.url).ok();
     let host = host.and_then(|url| url.host_str().map(str::to_owned));
     let client = client(host.clone())?;

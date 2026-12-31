@@ -855,6 +855,7 @@ fn every_table_syncs_or_is_a_known_exception() {
         "execution_profiles",
         "experiment_attempts",
         "experiment_runs",
+        "folder_volumes",
         "performance_samples",
         "preferences",
         "project_copy_updates",

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import DeckVariant from "./DeckVariant";
 import { studioClient, type EditorFile } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { couldnt } from "../../lib/workbenchError";
 import FileWorkspace, { type FilePassage } from "./FileWorkspace";
 import ReviewSourceNote from "./ReviewSourceNote";
 import { pathUnder, workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
@@ -106,7 +106,7 @@ export default function ProjectFiles({
                 beamer ? (
                   <Tooltip label="Choose and order frames">
                     <Button
-                      size="sm"
+                      size="xs"
                       variant="quiet"
                       disabled={dirty}
                       // A disabled control shows no themed tooltip; the
@@ -121,9 +121,7 @@ export default function ProjectFiles({
                           .editor(workspaceId, path, null)
                           .then(setDeck)
                           .catch((e) =>
-                            notify(
-                              `Couldn't open the deck. ${workbenchErrorMessage(e)}`,
-                            ),
+                            notify(couldnt("open the deck", e), "error"),
                           );
                       }}
                     >

@@ -81,7 +81,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("loads a view's own records only after that view is opened", async () => {
+it("loads a view’s own records only after that view is opened", async () => {
   render(surface("overview"));
   await screen.findByRole("heading", { name: "Local research" });
   await waitFor(() => expect(mocks.home).toHaveBeenCalled());

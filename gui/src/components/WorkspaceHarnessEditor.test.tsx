@@ -304,21 +304,18 @@ it("lists presets, opens the preset in use as read-only, and flags the successor
   expect(heading).toBeInTheDocument();
   expect(screen.getByText("In use by this conversation")).toBeInTheDocument();
   expect(
-    screen.getByText(/Duplicate a built-in profile to customize it/),
-  ).toBeInTheDocument();
-  expect(
     screen.queryByRole("button", { name: "Use in this conversation" }),
   ).not.toBeInTheDocument();
   expect(screen.getByTestId("preset-summary")).toHaveTextContent(
-    "Adds paper context and notes & sources and local analysis.",
+    "Adds paper context, notes and sources, local analysis.",
   );
   expect(screen.getAllByText("In use")).toHaveLength(1);
   expect(
-    screen.getByText(/Your next message starts a new assistant session/),
+    screen.getByText(/Your next message starts fresh/),
   ).toBeInTheDocument();
   expect(screen.getByText("Your profiles")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /My audit/ })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & context" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Tools and context" }));
   expect(screen.getByRole("switch", { name: "Local analysis" })).toBeDisabled();
   expect(screen.getByText(/Needs Allow edits/)).toBeInTheDocument();
 });
@@ -362,11 +359,13 @@ it("edits a custom preset as a draft, saves with the expected revision, and guar
   fireEvent.change(screen.getByLabelText("Additional instructions"), {
     target: { value: "Check the estimand. <workspace_context>" },
   });
-  expect(screen.getByText(/reserved for the host/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & context" }));
+  expect(
+    screen.getByText(/Don’t use <workspace_context> in instructions/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Tools and context" }));
   expect(screen.queryByRole("switch", { name: /Evidence|Results/ })).toBeNull();
   fireEvent.click(
-    screen.getByRole("button", { name: "Manuscript & findings" }),
+    screen.getByRole("radio", { name: "Manuscript and findings" }),
   );
   expect(screen.getByText("Unsaved")).toBeInTheDocument();
   expect(
@@ -389,6 +388,57 @@ it("edits a custom preset as a draft, saves with the expected revision, and guar
         modules: ["paper_context", "research_ledger", "evidence_inspector"],
       }),
     ),
+  );
+});
+
+it("keeps unsaved edits and says so when the profile changed elsewhere", async () => {
+  renderEditor();
+  await screen.findByRole("heading", { name: "Empirical audit" });
+  fireEvent.click(screen.getByRole("button", { name: /My audit/ }));
+  await screen.findByLabelText("Profile name");
+  fireEvent.change(screen.getByLabelText("Additional instructions"), {
+    target: { value: "Check the instrument." },
+  });
+  /** The profiles as the next read finds them. */
+  const store = (changed: Partial<HarnessPreset>) => {
+    const next = catalog();
+    const saved = { ...custom, ...changed };
+    next.presets = next.presets.map((preset) =>
+      preset.id === custom.id ? saved : preset,
+    );
+    mocks.harnessCatalog.mockResolvedValue(next);
+    return saved;
+  };
+  store({ instructions: "Check the sample.", revision: 5 });
+  // Another action in the editor reads the profiles again.
+  fireEvent.click(screen.getByRole("tab", { name: "Tools and context" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Allow edits in this conversation" }),
+  );
+  expect(
+    await screen.findByText(/This profile changed elsewhere/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "System prompt" }));
+  expect(screen.getByLabelText("Additional instructions")).toHaveValue(
+    "Check the instrument.",
+  );
+
+  mocks.updatePreset.mockImplementation(async (request) =>
+    store({ instructions: request.instructions, revision: 6 }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await waitFor(() =>
+    expect(screen.queryByText("Unsaved")).not.toBeInTheDocument(),
+  );
+  expect(mocks.updatePreset).toHaveBeenCalledWith(
+    expect.objectContaining({
+      expectedRevision: 5,
+      instructions: "Check the instrument.",
+    }),
+  );
+  expect(screen.queryByText(/This profile changed elsewhere/)).toBeNull();
+  expect(screen.getByLabelText("Additional instructions")).toHaveValue(
+    "Check the instrument.",
   );
 });
 
@@ -421,7 +471,7 @@ it("restores a clone from its source after confirmation, keeping the name", asyn
 it("shows the inheritance table with the winning scope and writes to global, workspace, and conversation scopes", async () => {
   renderEditor();
   await screen.findByRole("heading", { name: "Empirical audit" });
-  fireEvent.click(screen.getByRole("button", { name: /Access & inheritance/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Access/ }));
   const table = await screen.findByRole("table");
   expect(within(table).getByText("Web search")).toBeInTheDocument();
   expect(screen.queryByText("Browser interaction")).not.toBeInTheDocument();
@@ -435,7 +485,7 @@ it("shows the inheritance table with the winning scope and writes to global, wor
   expect(winning).toHaveLength(1);
   expect(
     within(winning[0]).getByRole("combobox", {
-      name: "Source text limit (Global)",
+      name: "Source text limit (All projects)",
     }),
   ).toHaveTextContent("256 KiB");
 
@@ -454,7 +504,7 @@ it("shows the inheritance table with the winning scope and writes to global, wor
     ),
   );
 
-  choose("Source text limit (Global)", "16 KiB");
+  choose("Source text limit (All projects)", "16 KiB");
   await waitFor(() =>
     expect(mocks.saveWorkspaceConfig).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -467,7 +517,7 @@ it("shows the inheritance table with the winning scope and writes to global, wor
 
   fireEvent.click(
     within(table).getByRole("button", {
-      name: "Override Access mode for This conversation",
+      name: "Set File changes allowed for This conversation",
     }),
   );
   await waitFor(() =>
@@ -490,11 +540,11 @@ it("shows the inheritance table with the winning scope and writes to global, wor
   );
 
   expect(
-    within(table).queryByLabelText("Web search (Global)"),
+    within(table).queryByLabelText("Web search (All projects)"),
   ).not.toBeInTheDocument();
   expect(
     within(table).getByRole("button", {
-      name: "Override Web search for Global",
+      name: "Set Web search for All projects",
     }),
   ).toBeEnabled();
 });
@@ -502,7 +552,7 @@ it("shows the inheritance table with the winning scope and writes to global, wor
 it("offers to switch an inspect conversation to Edit beside an execution module", async () => {
   renderEditor();
   await screen.findByRole("heading", { name: "Empirical audit" });
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & context" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Tools and context" }));
   fireEvent.click(
     screen.getByRole("button", { name: "Allow edits in this conversation" }),
   );
@@ -518,9 +568,14 @@ it("offers to switch an inspect conversation to Edit beside an execution module"
 it("renders the effective preview as labelled bands", async () => {
   renderEditor();
   await screen.findByRole("heading", { name: "Empirical audit" });
-  fireEvent.click(screen.getByRole("button", { name: /Effective preview/ }));
+  fireEvent.click(
+    screen.getByRole("button", { name: /What the assistant receives/ }),
+  );
   // The Instructions tab also previews these bands, so wait for the panel itself first.
-  await screen.findByRole("heading", { name: "Effective preview", level: 2 });
+  await screen.findByRole("heading", {
+    name: "What the assistant receives",
+    level: 2,
+  });
   expect(screen.getByText("Pipeline instructions")).toBeInTheDocument();
   expect(
     screen.getByText("Preset instructions: Empirical audit"),
@@ -540,21 +595,21 @@ it("disables workspace-scope cells for an unfiled conversation", async () => {
   renderEditor({ snapshot: unfiled });
   await screen.findByRole("heading", { name: "Empirical audit" });
   expect(mocks.getWorkspaceConfig).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: /Access & inheritance/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Access/ }));
   const table = await screen.findByRole("table");
   expect(
     within(table).queryByRole("button", {
-      name: "Override Access mode for Workspace",
+      name: "Set File changes allowed for Project",
     }),
   ).not.toBeInTheDocument();
   expect(
     within(table).getByRole("button", {
-      name: "Override Access mode for Global",
+      name: "Set File changes allowed for All projects",
     }),
   ).toBeInTheDocument();
 });
 
-it("shows the Default profile's prompt layers honestly and keeps the built-in read-only", async () => {
+it("shows the Default profile’s prompt layers honestly and keeps the built-in read-only", async () => {
   mocks.effectiveHarness.mockResolvedValue(effective("plain"));
   renderEditor({ snapshot: snapshot("plain") });
   await screen.findByRole("heading", { name: "Default", level: 2 });
@@ -623,7 +678,7 @@ it("creates a blank profile for all Workspaces and selects it", async () => {
   fireEvent.change(within(dialog).getByLabelText("Profile name"), {
     target: { value: "General writer" },
   });
-  choose("Available in", "All conversations");
+  choose("Available in", "All projects");
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Create profile" }),
   );
@@ -679,7 +734,7 @@ it("discards a draft when navigating away and does not resurrect it on return", 
 });
 
 it("retains the creation dialog and name when saving fails", async () => {
-  mocks.clonePreset.mockRejectedValueOnce(new Error("Could not save profile"));
+  mocks.clonePreset.mockRejectedValueOnce(new Error("Couldn’t save profile"));
   renderEditor();
   await screen.findByRole("heading", { name: "Empirical audit" });
   fireEvent.click(screen.getByRole("button", { name: "New profile" }));
@@ -691,7 +746,7 @@ it("retains the creation dialog and name when saving fails", async () => {
     within(dialog).getByRole("button", { name: "Create profile" }),
   );
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "Could not save profile",
+    "Couldn’t save profile",
   );
   expect(within(dialog).getByLabelText("Profile name")).toHaveValue(
     "Keep this name",
@@ -748,7 +803,7 @@ it("lets a custom profile start from a viewable native template with its provena
   await screen.findByRole("heading", { name: "Empirical audit" });
   fireEvent.click(screen.getByRole("button", { name: /My audit/ }));
   await screen.findByLabelText("Profile name");
-  fireEvent.click(await screen.findByText("View Codex default prompt"));
+  fireEvent.click(await screen.findByText("Built-in prompt templates"));
   expect(
     await screen.findByLabelText("Codex native base prompt"),
   ).toHaveTextContent("Cached base template");
@@ -775,7 +830,7 @@ it("keeps replacement editing available when the cache cannot be read", async ()
   await screen.findByRole("heading", { name: "Empirical audit" });
   fireEvent.click(screen.getByRole("button", { name: /My audit/ }));
   await screen.findByLabelText("Profile name");
-  fireEvent.click(await screen.findByText("View Codex default prompt"));
+  fireEvent.click(await screen.findByText("Built-in prompt templates"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Cache unavailable",
   );

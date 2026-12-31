@@ -7,6 +7,7 @@ import {
   type OpenResearchObject,
 } from "../lib/deskClient";
 import { appEvents } from "../lib/appEvents";
+import { plural } from "../lib/format";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import useContainerWidth from "../hooks/useContainerWidth";
 import { asContextItems } from "../lib/workspaceAttachments";
@@ -15,6 +16,7 @@ import Popover from "../ui/Popover";
 import Tooltip from "../ui/Tooltip";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { Icon, type IconName } from "../ui/icons";
+import { SOURCE_ROLES, sourceKey } from "./workspace/composerSources";
 
 export const addContextObject = (
   workspaceId: string,
@@ -26,19 +28,7 @@ export const addContextObjectsWhenReady = (
   objects: OpenResearchObject[],
 ) => appEvents.emit("context-add", { workspaceId, objects, whenReady: true });
 
-const key = (o: OpenResearchObject) =>
-  `${o.kind}:${o.id}:${o.revision}:${o.start ?? ""}:${o.end ?? ""}`;
-/** How a source is used, in the words a researcher would use. */
-const sourceRoleLabels: Record<ContextItem["role"], string> = {
-  main: "Main paper",
-  source: "Source",
-  data_dictionary: "Data dictionary",
-  prior_draft: "Earlier draft",
-  referee_report: "Referee report",
-  result: "Result",
-  supporting: "Supporting material",
-};
-const roles = Object.keys(sourceRoleLabels) as ContextItem["role"][];
+const roles = Object.keys(SOURCE_ROLES) as ContextItem["role"][];
 const kindIcon = (kind: string): IconName =>
   kind === "dataset" ? "data" : kind === "result" ? "result" : "file";
 /** Chips shown in the row before measuring; the rest sit behind "+N more". */
@@ -70,7 +60,7 @@ function SourceChip({
   const [open, setOpen] = useState(false);
   // A right-click opens the same menu at the cursor.
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const role = sourceRoleLabels[item.role] ?? item.role;
+  const role = SOURCE_ROLES[item.role] ?? item.role;
   return (
     <span className="workspace-source-chip">
       <Tooltip label={[name, role, capture].filter(Boolean).join(" · ")}>
@@ -94,11 +84,14 @@ function SourceChip({
           className="workspace-source-chip-main"
         >
           <Icon
+            size="sm"
             name={kindIcon(item.object.kind)}
-            className="h-3.5 w-3.5 shrink-0 text-ink-muted"
+            className="shrink-0 text-ink-muted"
           />
           <span>{name}</span>
-          <small className="workspace-source-role">{role}</small>
+          {item.role !== "source" && (
+            <small className="workspace-source-role">{role}</small>
+          )}
         </button>
       </Tooltip>
       <button
@@ -108,7 +101,7 @@ function SourceChip({
         onClick={onRemove}
         className="workspace-source-chip-remove"
       >
-        <Icon name="close" className="h-3.5 w-3.5" />
+        <Icon size="sm" name="close" />
       </button>
       <Menu
         open={open}
@@ -147,7 +140,7 @@ function SourceChip({
               if (item.role !== value) onRole(value);
             }}
           >
-            {sourceRoleLabels[value]}
+            {SOURCE_ROLES[value]}
           </MenuItem>
         ))}
         <MenuSeparator />
@@ -162,17 +155,14 @@ export default function WorkspaceContextTray({
   sessionId,
   disabled,
   onError,
-  onSources,
+  onRoles,
 }: {
   workspaceId: string;
   sessionId: string;
   disabled: boolean;
   onError: (message: string) => void;
-  /** Told the sources by name and saved role once they are known. */
-  onSources?: (
-    sessionId: string,
-    sources: { name: string; role: ContextItem["role"] }[],
-  ) => void;
+  /** Told the saved role of each source once they are known. */
+  onRoles?: (sessionId: string, roles: ContextItem["role"][]) => void;
 }) {
   const [selection, setSelection] = useState<ContextSelection>({
     revision: 0,
@@ -231,7 +221,7 @@ export default function WorkspaceContextTray({
   useEffect(() => {
     let alive = true;
     const unread = selection.items.filter(
-      (item) => !titles.current.has(key(item.object)),
+      (item) => !titles.current.has(sourceKey(item.object)),
     );
     if (!unread.length) return;
     void Promise.allSettled(
@@ -246,13 +236,13 @@ export default function WorkspaceContextTray({
         if (result.status === "fulfilled" && result.value.capturedAt) {
           const date = new Date(result.value.capturedAt);
           if (!Number.isNaN(date.getTime()))
-            readCaptures[key(object)] = `Captured ${dateTimeLabel(date)}`;
+            readCaptures[sourceKey(object)] = `Captured ${dateTimeLabel(date)}`;
         }
         titles.current.set(
-          key(object),
+          sourceKey(object),
           result.status === "fulfilled"
             ? result.value.title
-            : `${object.kind} (couldn't be read)`,
+            : `${object.kind} (couldn’t be read)`,
         );
       });
       setNames(Object.fromEntries(titles.current));
@@ -301,8 +291,12 @@ export default function WorkspaceContextTray({
     (objects: OpenResearchObject[]) => {
       const fresh = objects.filter(
         (object, index) =>
-          objects.findIndex((other) => key(other) === key(object)) === index &&
-          !selection.items.some((item) => key(item.object) === key(object)),
+          objects.findIndex(
+            (other) => sourceKey(other) === sourceKey(object),
+          ) === index &&
+          !selection.items.some(
+            (item) => sourceKey(item.object) === sourceKey(object),
+          ),
       );
       if (!fresh.length) return;
       void save([
@@ -334,18 +328,15 @@ export default function WorkspaceContextTray({
     add(pending);
   }, [ready, pending, add]);
 
-  const reportSources = useRef(onSources);
-  reportSources.current = onSources;
+  const reportRoles = useRef(onRoles);
+  reportRoles.current = onRoles;
   useEffect(() => {
     if (loadedSession !== sessionId) return;
-    reportSources.current?.(
+    reportRoles.current?.(
       sessionId,
-      selection.items.map((item) => ({
-        name: names[key(item.object)] ?? sourceRoleLabels[item.role],
-        role: item.role,
-      })),
+      selection.items.map((item) => item.role),
     );
-  }, [loadedSession, sessionId, selection, names]);
+  }, [loadedSession, sessionId, selection]);
 
   // Show every source when all fit; otherwise leave room for "+N more".
   const fits = compact ? 0 : visibleFor(rowWidth);
@@ -361,9 +352,9 @@ export default function WorkspaceContextTray({
   const locked = disabled || busy;
   const chip = (item: ContextItem, index: number) => (
     <SourceChip
-      key={key(item.object)}
-      name={names[key(item.object)] ?? item.object.kind}
-      capture={captures[key(item.object)]}
+      key={sourceKey(item.object)}
+      name={names[sourceKey(item.object)] ?? item.object.kind}
+      capture={captures[sourceKey(item.object)]}
       item={item}
       disabled={locked}
       onOpen={() =>
@@ -388,7 +379,6 @@ export default function WorkspaceContextTray({
       className="workspace-source-row"
       data-compact={compact || undefined}
     >
-      {!compact && <span className="workspace-source-heading">Sources</span>}
       {selection.items.slice(0, visible).map(chip)}
       {hidden > 0 && (
         <>
@@ -400,9 +390,7 @@ export default function WorkspaceContextTray({
             onClick={() => setMoreOpen((value) => !value)}
             className="workspace-source-more"
           >
-            {compact
-              ? `${hidden} ${hidden === 1 ? "source" : "sources"}`
-              : `+${hidden} more`}
+            {compact ? plural(hidden, "source") : `+${hidden} more`}
           </button>
           <Popover
             open={moreOpen}

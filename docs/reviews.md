@@ -6,17 +6,18 @@ and the source material. Choose **New → New review** at the top of the
 sidebar, or **Review a document** on Home. You don't need a
 project.
 
-On **New review**, choose a **Workflow** or select **Compare** to see what
-each workflow accepts and produces. You can also drop a document first.
+On **New review**, choose a **Workflow**. To see what each workflow accepts and
+produces, choose **Workflow actions → Compare workflows…**. You can also drop a
+document first.
 Check the required inputs below the workflow and choose a model. The bar at
-the bottom shows the estimated use, the models, and your limits, and **Start
-review** starts the review. **Details** opens the plan: each step, what it can
-read, and which providers receive your document. If a review may exceed a limit
-or leave files out, **Start review** opens **Details** first so you can check
-before it starts. Before the review is prepared, **Details** lists the
-workflow's steps: select one to see what it reads, which model runs it, and what it
-produces, without leaving **New review**. **Edit in designer** opens that step
-in the designer.
+the bottom shows the estimated use and any limits you set, and **Start
+review** starts the review. **Details** lists the workflow's steps. Select one
+to see what it reads, which model runs it, and what it produces. **Edit in
+designer** opens that step in the designer, and **View diagram** shows how the
+steps connect. Once the review is prepared, **Details** also shows the estimate,
+the models, and which providers receive your document. If a review may exceed a
+limit or leave files out, **Start review** opens **Details** first so you can
+check before it starts.
 
 ### Add optional documents
 
@@ -116,7 +117,7 @@ shows the model outputs the review kept, one at a time. They are also under
 **Saved outputs** in **Activity log**. When the message is about sign-in, an
 API key, or a usage limit, **Check model settings** opens your model settings.
 At the top, **Resume unfinished steps** continues the review. The **…** menu
-has **Open in Review history**, **Model settings**, and **Start a new review**.
+has **Open in Review history**, **Model settings**, and **New review**.
 
 ## Choose an input
 
@@ -139,7 +140,7 @@ files and 256 MB into a review. Figures past either limit are left out and
 listed in the report's quality notes, and the review continues.
 
 A PDF has to be converted to text first, which can lose equations, tables, or
-reading order. See [PDF extraction](#pdf-extraction).
+reading order. See [PDF reading](#pdf-reading).
 
 For slides, choose **Slide Review** and select a PDF, PowerPoint `.pptx`, or
 Beamer `.tex` file. Use the folder picker for a Beamer project with included
@@ -210,12 +211,14 @@ chapter it couldn't read, such as a Word or PDF file. If it finds no chapter
 it can read, the review stops without a report and says so.
 
 A review of a folder, such as a replication package, reads a private copy. The
-copy leaves out hidden items, symbolic links, and generated folders such as
-`.git` and `node_modules`. It holds up to 2,000 files and 256 MB,
-with no file over 32 MB, and keeps the smallest files when a folder is larger.
-A review of three or more folders gives each a smaller share of the file limit.
-**Details** says when files won't fit, and the review's log lists everything
-left out. The review sees the names and sizes of large files but can't open
+copy leaves out hidden items, symbolic links, generated folders such as `.git`
+and `node_modules`, and installed Python and R packages. It holds up to 2,000
+files and 256 MB, with no file over 32 MB. When a folder is larger, the copy
+keeps code and READMEs first, then other documentation and LaTeX, then the rest,
+starting with the smallest files of each kind. A review of two or more folders
+gives each a smaller share of the file limit. **Details** says when files won't
+fit and how many of them are code, and the review's log lists everything left
+out. The review sees the names and sizes of files that didn't fit but can't open
 them.
 
 ### Check a paper against its code
@@ -378,7 +381,7 @@ it or leave the passage. **Back to report** returns to the same paragraph.
 **Choose another source…** lets you look for it in a different project or paper.
 
 Pipeline saves your choices with the review. They don't change your document.
-When you've decided, [use the edits you accepted](#use-the-edits-you-accepted).
+When you've decided, [use the edits you chose](#use-the-edits-you-chose).
 
 The second reader checks the sentences of every paragraph that reads as AI, up
 to 300 of them. In a document with more, the abstract, introduction, and
@@ -403,7 +406,7 @@ Deslopify reviews from earlier versions open as they did.
 
 #### Disclose the wording you used
 
-Many journals ask how you used AI. When you accept suggested wording, **Details**
+Many journals ask how you used AI. When you use suggested wording, **Details**
 counts the sentences that use it. It also drafts a sentence for your paper:
 
 > We used gpt-6.3-astra through Pipeline to suggest wording for 14 sentences and
@@ -416,9 +419,9 @@ links to the rules of the
 and
 [Springer Nature](https://group.springernature.com/gp/group/ai/ai-guidance-for-our-researchers-and-communities).
 
-#### Use the edits you accepted
+#### Use the edits you chose
 
-**Apply to LaTeX…** at the top of the report works the edits you accepted into
+**Apply to LaTeX…** at the top of the report works the edits you chose into
 the LaTeX of a [project](projects.md). It works for a review of a PDF as well
 as of LaTeX.
 
@@ -462,8 +465,8 @@ or a footnote has lost its sentence, Pipeline leaves it for you to make by hand.
 
 For Word documents and PDFs, **Export → On your manuscript** saves a copy with
 each suggestion as a comment or a highlight on the passage it changes. It
-carries the edits you accepted, or every edit you haven't skipped if you
-haven't accepted any.
+carries the edits you chose. If you haven't chosen any, it carries every edit
+except those where you kept your own text.
 
 #### Match my writing
 
@@ -542,7 +545,8 @@ Paper Review first reads the document to identify its field, methods, and
 type. If the document doesn't fit the selected review or is too hard to read
 to identify, the review stops before assigning reviewers and explains why.
 
-**Details** and the running review show four steps.
+The running review shows four steps. **Details** lists each reviewer and check
+on its own.
 
 1. During **Reading the document** and **Planning the review**, Pipeline
    reads the paper and supporting files, records their structure, and selects
@@ -601,8 +605,8 @@ contribution, or a null result to find an effect. The document types are researc
 comments and replies, surveys, data descriptors, methods and software papers,
 registered reports, null results, case reports, and slide decks.
 
-To see every specialist, open a workflow in the designer and choose **Browse
-catalog** in the **Selected for this document** slots.
+To see every specialist, open a built-in review in the designer, select
+**Specialists**, and choose **Browse** beside **Subjects** or **Methods**.
 
 ### Try the example review
 
@@ -612,34 +616,35 @@ and follow a quotation to its page in the paper. **Sources** also has each
 reviewer's report. The example calls no model and
 saves nothing.
 
-## PDF extraction
+## PDF reading
 
-Choose the default method in **Settings → Reviews**. You can change it for a
-single review.
+Choose the default method in **Settings → Reviews → PDF reading**. To change it
+for a single review, open **More options** on **New review** and use **Read this
+PDF with**. The file you chose then shows the method's name.
 
 | Method | How it works | What to consider |
 | --- | --- | --- |
-| Poppler (`pdftotext`) | Extracts text on your computer with the bundled PDF tools | Nothing to install. Equations, tables, and reading order may be incomplete, and two printed columns are mixed together |
-| Model extraction | Sends the document to the model connection you selected | Needs a working connection. The document leaves your computer |
-| Full Parser (PaddleOCR-VL) | Extracts text, layout, formulas, tables, and figures on your computer | Install it from Settings. It needs about 4 GB of disk space. On Windows it runs on the processor by default, so it's slower and needs about 6 GB of free memory, or about 10 GB for a few seconds as it starts. To use your graphics card, see below |
+| **Text layer** | Extracts text on your computer with the bundled PDF tools | Nothing to install. Equations, tables, and reading order may be incomplete, and two printed columns are mixed together |
+| **Your model** | Sends the document to the model connection you selected | Needs a working connection. The document leaves your computer |
+| **Full Parser** | Extracts text, layout, formulas, tables, and figures on your computer | Install it from Settings. It needs about 4 GB of disk space. On Windows it runs on the processor by default, so it's slower and needs about 6 GB of free memory, or about 10 GB for a few seconds as it starts. To use your graphics card, see below |
 
 On Windows, you can read pages with your graphics card instead. In **Settings
 → Reviews**, install **Graphics card recognition** after the Full Parser. It
 works with NVIDIA, AMD, and Intel graphics and downloads about 1.9 GB. Page
 layout still runs on the processor. If your graphics card runs out of memory,
 the review stops and shows the error, and you can turn off **Use graphics card**
-under **Advanced parser settings**.
+under **Full Parser tuning**.
 
 On the processor, Windows reads pages with 4 cores. To change that, use
-**Processor cores** under **Advanced parser settings**. Page layout uses the same
+**Processor cores** under **Full Parser tuning**. Page layout uses the same
 number of cores when your graphics card reads the pages.
 
 If the parser or graphics card recognition reports a damaged file, choose
 **Repair** beside it in **Settings → Reviews**. Repair checks the installed files.
 It leaves a sound install alone and downloads again only if the check fails.
 
-**By default, Pipeline uses the Full Parser if it's installed, and otherwise
-sends the PDF to your model connection.** If the installed parser is damaged or
+**Automatic**, the default, uses the Full Parser if it's installed, and otherwise
+sends the PDF to your model connection. If the installed parser is damaged or
 incomplete, the review stops until you repair it or choose another method. If
 extraction fails, the review stops and shows the error. Pipeline never switches
 to another method on its own.
@@ -653,7 +658,8 @@ After a run, open **Sources** to check what the reviewers read:
   the reviewers read.
 - **Figures** and **Tables** show each one whole, with its number, title, notes,
   and page. For a table, **Extracted text** shows the numbers as they were read.
-- **Files** lists everything the review saved.
+- **Files** lists everything the review saved. **Technical details** below the
+  list gives each file's path in the review's folder.
 - Each reviewer has a row with its findings. Choose **Raw** for the response as
   it was saved. A reviewer with a rejected or repeated attempt has a menu of
   its responses.
@@ -690,7 +696,7 @@ The CLI accepts `--author-note "Prioritize critiques of the model"` with `run`,
 
 ## Choose models for this review
 
-**New review → Settings → Model** starts with your [default model](settings.md#default-model),
+**New review → Model** starts with your [default model](settings.md#default-model),
 which runs the whole review. Select it to choose another model and its
 thinking level for this review. Your saved defaults don't change.
 
@@ -729,9 +735,9 @@ If no models are connected, **Connect a model** opens Settings. See
 ## Run several reviews
 
 Steps that don't depend on each other run at the same time. To see each
-step's inputs before anything starts, open **Steps and what each can read** in
-**Details** on **New review**. The **Terminal sign-in (older)** reviews
-connection, under **Settings → Models → OpenAI → Advanced connection
+step's inputs before anything starts, open **Details** on **New review** and
+select the step. The **Terminal sign-in (older)** reviews
+connection, under **Settings → Models → ChatGPT → Advanced connection
 settings**, can read files outside those inputs, anywhere your account can.
 Use it only with documents you trust. Paper Review gives **Web search** to **Contribution & Literature**
 and the checkers. In a custom workflow, the specialists inherit search access
@@ -759,13 +765,16 @@ queued. Its source report stays available while it waits and runs. If a finished
 Quitting Pipeline stops the reviews that are running, and those still queued
 don't start. Pipeline asks first and says how many are waiting. It can't ask when
 you quit from the Mac's Dock, log out, or shut down. You can resume a stopped
-review from Review history.
+review from Review history. A review that was still reading its document isn't
+saved there.
 
 The next time you open Pipeline, a message at the top of the window says how many
-reviews never started. Choose **Show reviews** to see them. **Set up again** opens
-**New review** with the same document and workflow. **Set up all** does that for
-every document of one workflow. **Open in Review history** opens the original of a
-re-run. Check the models and options before you start. Dismissing the message
+reviews never started or were still reading. Choose **Show reviews** to see them.
+**Set up again** opens **New review** with the same document, workflow, and
+project. It doesn't keep the optional documents, additional instructions, or
+models you chose, or the other inputs a workflow asks for, so add those again
+before you start. **Set up all** does the same for every document of one workflow.
+**Open in Review history** opens the original of a re-run. Dismissing the message
 clears the list.
 
 ## Estimated use and limits
@@ -813,8 +822,8 @@ In **Details**, **Manual review** under **Checks** lists the checks that
 remain. Inspect the cited pages in **Sources**.
 
 **Settings → Reviews → Review limits** sets a cost, call, or time limit for
-each review. Enter 0 for no limit. **Limits** under **Settings** on
-**New review** shows them, and **Change in Settings** opens them. When a review
+each review. Enter 0 for no limit. On **New review**, **Details** shows them,
+and **Change in Settings** opens them. When a review
 reaches a limit:
 
 - model calls already running finish;
@@ -873,9 +882,8 @@ shows all findings again. To put the most serious first, change **Report
 order** to **Severity**. The numbers stay the same.
 
 Write a note in the box under a finding. It grows as you type, and Pipeline
-saves it after a short pause and shows when it last saved. Right-click a
-finding to open the evidence or copy the finding and its quotation as
-Markdown. The export button shows the total number of findings. It saves
+saves it after a short pause. Right-click a finding to show its evidence in the
+document or copy the finding and its quotes as Markdown. The export button shows the total number of findings. It saves
 every finding in report order, including those hidden by filters, with its
 evidence, latest note edits, and any earlier decisions. The report's **Export**
 menu offers the same Markdown file. Right-click a heading in the report
@@ -888,12 +896,15 @@ it. Select **Keyboard shortcuts** above the list to see the keys.
 
 When you review a saved project document, each finding in **Findings** offers
 **Add to revision list** and **Dismiss**, with **Discuss** and **Propose a
-revision** to start a conversation about it. Each row shows the finding's
-status: **Undecided**, **On revision list**, **Addressed**, or
-**Dismissed**. In the report header, **Revisions** offers **Work through these
+revision** to start a conversation about it. Once you
+decide, the finding's row shows its status: **On revision list**,
+**Addressed**, or **Dismissed**. To see the rest, open **Filters** and choose
+**Undecided**. In the report header, **Revisions** offers **Work through these
 revisions**, a draft conversation about the items you added from this report,
-and **Open project revision list**. See
-[the project revision list](analysis-and-writing.md#reviews--findings) to
+**Open project revision list**, and **Automate follow-up**, which opens a new
+automation for the same document. In other reports, **Automate follow-up** is
+in the **⋯** menu. See
+[the project revision list](analysis-and-writing.md#reviews-and-findings) to
 work across reports.
 
 When a report includes **Revision priorities**, select one to jump to the
@@ -909,7 +920,7 @@ saved with.
 
 In the report, each finding shows its number and severity above its title, and
 its category or topic when the review gives one. Choose **Evidence** beside a finding to see
-citations and contributing reviewers. This works in every review whose report
+its citations and reviewers. This works in every review whose report
 lists its findings. Other reports, such as **Revision Response Check**, keep
 them in **Findings**. Select a saved page or file to open it in **Sources**. Sources
 highlights the quoted passage in text, and shows it above a page image so you
@@ -930,17 +941,19 @@ edit in its window. Copy any text you want to keep before choosing
 The header shows where the report came from, its title, and its status. A
 report you opened from a project starts with the project's name and
 **Reviews**; one opened from history starts with **Review history**. Select
-either to go back. When there is something to check, a chip beside the status
-lists it. When quotes need checking, select the chip to open **Findings** at
-those findings. A report with a step that didn't complete keeps these notes in
-view above the tabs. If no final report was produced, **Open saved outputs**
-shows each reviewer's full response. **Details** shows the models, the
-automatic checks, and the time and usage of each step. **Activity log** shows what
+either to go back. When there is something to check, the status is followed by
+what it is, such as **2 quotes need checking** or **1 limitation**. Select it to
+read the limitations or to open **Findings** at those quotes. A report with a
+step that didn't complete keeps its **Limitations** in view above the tabs. If
+a review has no final report, **Open Sources** shows each reviewer's full
+response. The date of the review is at the end of the tab row. **Details** shows
+the models, the automatic checks, and the time and usage of each step. **Activity log** shows what
 each step did and how long it took, and filters the log by step, level, or
 text. Find and **Aa** at the end of the tab row search the report and set its
 **Text size**, **Width** (**Comfortable** or **Wide**), and **Spacing**
 (**Compact** or **Relaxed**). In Paper Review, **Typeface** switches the
-report between serif and sans serif.
+report between serif and sans serif. Text you open in **Sources** has the same
+two buttons above it.
 
 A very long report opens in parts. Each part is a group in **Contents**, and
 **Previous part** and **Next part** above the report move between them. When
@@ -984,9 +997,10 @@ their contents look the same in Pipeline and in exports:
 
 Pipeline also does this for older runs when it starts.
 
-Deleting a run moves it to Trash. In **History**, choose **Show Trash** from the
-**…** menu to restore it or delete it permanently. After 30 days in Trash,
-Pipeline deletes it permanently.
+To delete a review, choose **Move to Trash** from its **…** menu in **Review
+history**. **Undo** in the message brings it back. Later, choose **Show Trash**
+from the page's **…** menu to restore the review or delete it permanently. After
+30 days in Trash, Pipeline deletes it permanently.
 
 ### Share the results with coauthors
 
@@ -996,8 +1010,8 @@ saved run and your manuscript stay as they are.
 Under **Read or print**, **On your manuscript** offers the copy of the
 reviewed file with the findings or edits on it, when the reviewed file is a
 Word document or a PDF. **Report** saves the report as a PDF, Word, HTML, or
-Markdown file, or prints it. **Findings list** saves **Findings with your
-notes…** as Markdown. Suggested file names start with the reviewed file's
+Markdown file, or prints it. **Findings list** saves every finding with your
+notes as Markdown. Suggested file names start with the reviewed file's
 name, such as `draft review.pdf` and `draft findings.md`. A saved report is
 titled with the name of its workflow, such as **Grant Proposal Review**.
 
@@ -1018,7 +1032,7 @@ shrink individually to fit the page while the surrounding text keeps its print s
 | **Word…** | A new `.docx` with the report, findings, quoted evidence, and any revision comparison | Works for any input. Simple formatting |
 | **HTML…** | One file with the report, each finding's severity, confidence, category, and quoted evidence, plus filters | Opens offline in any browser. Equations appear as LaTeX source |
 | **Markdown…** | The report as plain text with Markdown formatting | Opens in any text editor |
-| **All 4 findings with notes…** for a report with four findings | Every finding with its evidence and your notes, in report order | The same file as **Export all 4 findings with notes** in **Findings** |
+| **All 4 findings with notes…** for a report with four findings | Every finding with its evidence and your notes, in report order | The same file as **Export all 4 findings with notes…** in **Findings** |
 
 Word and HTML files start with the findings when the findings are the report.
 When a workflow writes a report of its own, such as the table in **Revision
@@ -1050,14 +1064,14 @@ Code Check. Each piece of evidence gets a label:
 
 | Label | Meaning |
 | --- | --- |
-| Quote found | The text is where the finding says. Exports add "(formatting differs)" when it matched only after ignoring punctuation, case, hyphenation, LaTeX markup, or an ellipsis |
+| Found | The text is where the finding says. Exports add "(formatting differs)" when it matched only after ignoring punctuation, case, hyphenation, LaTeX markup, or an ellipsis |
 | Partial match | The text is somewhere else in the document, or only a close paraphrase was found |
-| Quote not found | The text isn't in the extracted document. Check the source before relying on the finding |
+| Not found | The text isn't in the extracted document. Check the source before relying on the finding |
 | Not checkable | There's no quote, the evidence cites an outside source, or the cited file wasn't saved with the review |
 
 **Not checked** means the review has no quote-check results.
 
-**Quote found** means the quoted text is in your document where the finding
+**Found** means the quoted text is in your document where the finding
 says. It confirms the quote, not the finding's reasoning. Focus or point at a
 label in **Findings** to read this explanation. A PDF that lost its
 equations during extraction can make a real quote look missing. The details
@@ -1067,7 +1081,7 @@ are saved in the run as `products/evidence_verification.json`, listed in
 ## Pipeline checks
 
 A workflow can include checks that Pipeline runs itself, without a model. In
-the designer, choose **+ Add step**, then **Pipeline check**. Or start from the
+the designer, choose **Add step**, then **Pipeline check**. Or start from the
 **Reference Check**, **Replication Package Readiness**, or **Paper and Code
 Check** template.
 
@@ -1083,7 +1097,7 @@ The templates pair each check with a model step that explains the problems
 found. If you turn off or delete a workflow's model steps, so that only checks
 are left, its reviews call no model and you don't need one connected. **New
 review** then leaves out **Model** and **Additional instructions**. Reading a
-PDF with **Model extraction** still uses your model.
+PDF with **Your model** still makes model calls.
 
 If Crossref can't find a reference, it may be a book, report, or
 dataset that Crossref doesn't list, or its details may be wrong. If the
@@ -1106,23 +1120,25 @@ run about one reference per second, within Crossref's public limits.
 
 **Reviews → Review history** lists each review with its workflow, status,
 start time, and duration. A review you renamed shows its document's name below the title.
-Choose **All**, **Running**, **Needs attention**, **Finished**, or **Stopped**
+Choose **All**, **Running**, **Needs you**, **Finished**, or **Stopped**
 to filter by status; each shows how many reviews it holds. Search by name,
 workflow, or tag, and open **Filters** to narrow the list by model,
 workflow, collection, or date. Active filters stay visible when the
-controls are closed. Choose **Compare** to select two reports. **Compare
+controls are closed. Choose **Compare** to select two reviews. **Compare
 reports** shows the older report first. **Next change** opens a difference
 between the saved responses. Reading those differences makes no model calls.
 For a separate assessment of the findings, choose **Compare findings with AI…**,
-check the model and select **Compare findings**. This sends both reports and
-their saved outputs for one additional model call. API charges may apply.
+check the model and its **Connection**, then select **Compare findings**. This sends both reports and
+their saved outputs for one additional model call. API use is billed by the provider.
 
 The **…** menu beside **New review** shows disk space used, toggles the **Usage**
 column and opens **Review collections** or Trash. In a collection, choose
 **Add report** to include a saved review. Select its name to open it. **Remove**
-keeps the original in Review history. Open **Findings** to track concerns
-across reports. The **Collection actions** menu includes **Edit details** and
-**Move to Trash**.
+keeps the original in Review history. Open **Findings** to track findings
+across reports. Pipeline links the ones that match. Choose a **Decision** for
+each, or **Follow the reports** to use the decisions made there. The
+**Collection actions** menu includes **Details…** and
+**Move to Trash**, which you can take back with **Undo**.
 
 Right-click a review for the actions in its **…** menu. **Show usage** there
 lists the review's input, cached input, output, and model calls. A review that
@@ -1138,16 +1154,17 @@ include conditional steps, structured responses, and steps that repeat over a
 set of files.
 
 **Workflow** at the top of the designer opens another workflow. Opening one
-here doesn't change the one **New review** uses; the line under the name says
-which that is. Choose **Use for a new review** to open **New review** with the
+here doesn't change the one **New review** uses. Choose **Use for a new review**
+to open **New review** with the
 open workflow selected. Save your changes first: a review runs the saved
 workflow.
-The designer opens on **Review overview**. Select a stage to edit it, or use
+The designer opens on **Workflow overview**. Select a stage to edit it, or use
 **Choose a stage** to switch stages or find a disabled reviewer. **Back to
-overview** returns to the graph. **More workflow actions → Review settings** applies to the whole review.
+overview** returns to the graph. **More workflow actions → Workflow settings**
+applies to every step.
 
 To choose which reviewers can open [optional documents](#add-optional-documents),
-select a model step and open **Inputs & dependencies**. Set **Optional documents**
+select a model step and open **Inputs**. Set **Optional documents**
 to **Auto** to follow access to the primary input, **Always** to allow access
 independently, or **Never** to withhold the files. A later step can still read
 what an earlier reviewer wrote about them if it receives that reviewer's report.
@@ -1158,9 +1175,13 @@ instead of Markdown. Pipeline lays the fields out as headings and tables in the
 order the output schema lists them under `required`. Give a field a `title` to
 choose its label.
 
-Use **Step actions** to move a sequential step or remove a step. Choose
-**Advanced** for model settings and output schemas. Choose **Save** to keep
-your changes.
+**Advanced** adds each step's model and agents, standing instructions, and
+settings for waiting, repeating, and filtering files. It also adds **Schemas**,
+the output formats, at the end of **Choose a stage**. **Basic** still shows any
+of these step settings that the workflow uses.
+
+Use **Step actions** to move a sequential step or remove a step. **Undo** and
+**Redo** are in **More workflow actions**. Choose **Save** to keep your changes.
 
 To build a review that checks comments in parallel before ranking the findings,
 add these steps in order.
@@ -1217,10 +1238,10 @@ For batches, workflow files, and scripting, see the
 | Problem | What to do |
 | --- | --- |
 | The provider is unavailable | Open **Settings → Models** and check the account or API key |
-| PDF extraction fails | Read the error. In **Settings → Reviews**, choose **Repair** or **Install** for the parser, choose another method, or use LaTeX source |
+| A PDF can't be read | Read the error. In **Settings → Reviews**, choose **Repair** or **Install** for the parser, choose another method, or use LaTeX source |
 | The document is too long for the model | Use a shorter document, or give the step less context |
 | Calls are queued or rate-limited | Check your provider's limits and run fewer reviews at once |
-| The run was interrupted | Open the saved run, check which steps finished, and use the recovery options it offers. **Resume** always runs the workflow saved with that run. **Regenerate** does too, unless that workflow is the one selected now, in which case your edits apply. Both use the agents you chose for that run, and Pipeline names them first. If the run used a secret variable, Pipeline asks for it again, because a run never keeps secret values |
+| The run was interrupted | Open the saved run, check which steps finished, and use the recovery options it offers. **Resume** always runs the workflow saved with that run. **Regenerate** does too, unless that workflow is the one selected now, in which case your edits apply. Both use the agents you chose for that run, and Pipeline names them first. If a review option was secret, Pipeline asks for it again, because a run never keeps secret values |
 
 To report a bug, see [Support](../.github/SUPPORT.md).
 
@@ -1229,7 +1250,7 @@ before reusing work. A changed step and its dependents run again. Before
 **Resume** repeats finished steps, Pipeline names them and asks. Choosing a backup
 provider doesn't repeat them. Nor does updating Pipeline, except for a Pipeline
 check that the update changed and the steps after it. Regenerate runs every step
-again. A step that uses a secret variable runs again when you re-enter the
+again. A step that uses a secret option runs again when you re-enter the
 secret. Under **Sources → Files**, the effective workflow record lists reused steps
 and their parent run. Older runs without this record reuse the captured
 document and recompute the review. When extraction stopped before Pipeline

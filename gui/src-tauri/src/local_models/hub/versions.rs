@@ -17,7 +17,8 @@ pub struct Piece {
 #[serde(rename_all = "camelCase")]
 pub struct Version {
     /// How the numbers are stored, such as `Q4_K_M`. A technical detail, but
-    /// the only name the publisher gives.
+    /// the only name the publisher gives. Each version of a model has its own:
+    /// where several would share one, it is the file's name instead.
     pub label: String,
     /// Everything to download, with the file that sees images last.
     pub pieces: Vec<Piece>,
@@ -37,6 +38,21 @@ pub enum Quality {
     /// Nearer the original, and larger.
     High,
     Full,
+}
+
+impl Version {
+    pub fn file(&self) -> String {
+        file(&self.pieces)
+    }
+}
+
+/// The model's file by its place in the repository, without its ending or its
+/// part number. It tells versions apart where the label can't, and stays the
+/// same when the label changes because another version came or went.
+pub fn file(pieces: &[Piece]) -> String {
+    pieces
+        .first()
+        .map_or_else(String::new, |piece| whole(&piece.name).0)
 }
 
 pub struct Versions {
@@ -77,16 +93,25 @@ impl Versions {
             .map(|(name, mut pieces)| {
                 pieces.sort_by(|a, b| a.name.cmp(&b.name));
                 pieces.extend(eyes.clone());
-                let label = label(&name);
                 Version {
-                    quality: quality(&label),
-                    label,
+                    quality: kind(&name).map_or(Quality::Good, |kind| quality(&kind)),
+                    label: label(&name),
                     bytes: pieces.iter().map(|piece| piece.bytes).sum(),
                     images: eyes.is_some(),
                     pieces,
                 }
             })
             .collect();
+        // A person sees a label and asks for a version by it. All of the ones
+        // that share it change, so that none takes a name an earlier download
+        // of another file was recorded under.
+        let mut shared: BTreeMap<String, usize> = BTreeMap::new();
+        for version in &list {
+            *shared.entry(version.label.clone()).or_default() += 1;
+        }
+        for version in list.iter_mut().filter(|one| shared[&one.label] > 1) {
+            version.label = version.file();
+        }
         list.sort_by(|a, b| a.bytes.cmp(&b.bytes).then(a.label.cmp(&b.label)));
         Self { list }
     }
@@ -123,21 +148,45 @@ fn helper(name: &str) -> bool {
 
 /// A split file's shared name, and how many parts it has.
 fn whole(name: &str) -> (String, u64) {
-    let stem = &name[..name.len() - ".gguf".len()];
+    let end = name.len().saturating_sub(".gguf".len());
+    let stem = name.get(..end).unwrap_or(name);
     match super::super::discover::part(stem) {
         Some((shared, _, all)) => (shared.to_owned(), all),
         None => (stem.to_owned(), 1),
     }
 }
 
-/// The part of a file's name that says how its numbers are stored.
+static KIND: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)(?:^|[-._/])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4))(?:$|[-._/])",
+    )
+    .expect("a valid pattern")
+});
+
+/// How the numbers really are stored: the last such word in the name. In
+/// `X-bf16-q8_0` the first says only what the file was made from.
+fn kind(name: &str) -> Option<String> {
+    let last_in = |text: &str| {
+        let mut found = None;
+        let mut from = 0;
+        // Each search starts at the mark that ended the last word, because that
+        // mark also begins the next.
+        while let Some(word) = KIND
+            .captures_at(text, from)
+            .and_then(|captures| captures.get(1))
+        {
+            from = word.end();
+            found = Some(word.as_str().to_ascii_uppercase());
+        }
+        found
+    };
+    last_in(name.rsplit('/').next().unwrap_or(name)).or_else(|| last_in(name))
+}
+
+/// The part of a file's name that says how its numbers are stored. Downloads
+/// are recorded under it, so it keeps reading a name as it always has, even
+/// where [`kind`] knows better.
 fn label(name: &str) -> String {
-    static KIND: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            r"(?i)(?:^|[-._/])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4))(?:$|[-._/])",
-        )
-        .expect("a valid pattern")
-    });
     let last = name.rsplit('/').next().unwrap_or(name);
     let found = KIND
         .captures_iter(last)
@@ -146,9 +195,9 @@ fn label(name: &str) -> String {
     found.map_or_else(|| last.to_owned(), |found| found[1].to_ascii_uppercase())
 }
 
-fn quality(label: &str) -> Quality {
-    let label = label.trim_start_matches("UD-").trim_start_matches('I');
-    match label.as_bytes() {
+fn quality(kind: &str) -> Quality {
+    let kind = kind.trim_start_matches("UD-").trim_start_matches('I');
+    match kind.as_bytes() {
         [b'Q', b'1'..=b'3', ..] => Quality::Low,
         [b'Q', b'4'..=b'5', ..] | [b'M', b'X', ..] => Quality::Good,
         [b'Q', b'6'..=b'9', ..] => Quality::High,
@@ -167,7 +216,8 @@ pub fn suggested(list: &[Version], fits: impl Fn(u64) -> bool) -> Option<usize> 
             .filter(|(_, version)| version.quality == quality && fits(version.bytes))
             .max_by_key(|(_, version)| {
                 // Among the good ones, the usual kind over a larger one.
-                (version.label.contains("Q4_K_M"), version.bytes)
+                let usual = kind(&version.label).is_some_and(|kind| kind.contains("Q4_K_M"));
+                (usual, version.bytes)
             })
             .map(|(at, _)| at)
     };
@@ -237,6 +287,42 @@ mod tests {
         assert_eq!(label(100), Some("Q4_K_M"));
         assert_eq!(label(40), Some("Q3_K_S"));
         assert_eq!(label(10), None);
+    }
+
+    #[test]
+    fn versions_that_would_share_a_label_are_named_by_their_files() {
+        let list = Versions::of(&model(&[
+            ("X-bf16.gguf", 160),
+            ("X-bf16-q8_0.gguf", 80),
+            ("X-bf16-q4_k_m.gguf", 40),
+            ("a/m-f16-00001-of-00002.gguf", 60),
+            ("a/m-f16-00002-of-00002.gguf", 60),
+            ("b/m-f16.gguf", 90),
+            ("X-Q6_K.gguf", 70),
+        ]))
+        .list;
+        let seen: Vec<_> = list
+            .iter()
+            .map(|version| (version.label.as_str(), version.quality))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("X-bf16-q4_k_m", Quality::Good),
+                ("Q6_K", Quality::High),
+                ("X-bf16-q8_0", Quality::High),
+                ("b/m-f16", Quality::Full),
+                ("a/m-f16", Quality::Full),
+                ("X-bf16", Quality::Full),
+            ]
+        );
+        assert_eq!(suggested(&list, |_| true), Some(0));
+        // Alone, a file keeps the label it was always recorded under.
+        let one = Versions::of(&model(&[("X-bf16-q8_0.gguf", 80)])).list;
+        assert_eq!(
+            (one[0].label.as_str(), one[0].quality),
+            ("BF16", Quality::High)
+        );
     }
 
     #[test]

@@ -42,9 +42,6 @@ const SKIPPED_DIRS: &[&str] = &[
     "renv/library",
     ".ipynb_checkpoints",
 ];
-const CODE_EXTENSIONS: &[&str] = &[
-    "do", "ado", "r", "rmd", "qmd", "py", "ipynb", "m", "jl", "sh", "sas", "sps", "mod", "inc",
-];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Location {
@@ -124,7 +121,7 @@ fn inventory(root: &Path, max_files: usize) -> Inventory {
             }
         }
     }
-    // Large files stay out of a Review's copy but are part of the package.
+    // Files a Review's copy had no room for are still part of the package.
     let omissions = crate::pipeline::extract::folder_omissions(root);
     let left_out_folders = omissions
         .folders
@@ -166,7 +163,7 @@ fn code_files(inventory: &Inventory) -> (Vec<(String, String)>, Vec<Location>) {
     let mut unread = Vec::new();
     let mut total_reached = false;
     for (path, size) in &inventory.files {
-        if !CODE_EXTENSIONS.contains(&extension(path).as_str()) {
+        if !crate::pipeline::extract::is_code(path) {
             continue;
         }
         let reason = if *size > MAX_CODE_FILE_BYTES {
@@ -318,6 +315,17 @@ fn code_of_line(path: &str, line: &str, comments: &mut StataBlockComments) -> St
     }
 }
 
+/// A file's code as one text, for what can run over several lines.
+fn without_comments(path: &str, text: &str) -> String {
+    let mut comments = StataBlockComments::default();
+    let mut code = String::with_capacity(text.len());
+    for line in text.lines() {
+        code.push_str(&code_of_line(path, line, &mut comments));
+        code.push('\n');
+    }
+    code
+}
+
 /// The part of a line before a line comment, by language.
 fn strip_comment<'a>(path: &str, line: &'a str) -> &'a str {
     let trimmed = line.trim_start();
@@ -326,6 +334,11 @@ fn strip_comment<'a>(path: &str, line: &'a str) -> &'a str {
         "do" | "ado" => trimmed.starts_with('*') || trimmed.starts_with("//"),
         "m" => trimmed.starts_with('%'),
         "sas" | "sps" => trimmed.starts_with('*'),
+        // A notebook keeps each line of code as a quoted string.
+        "ipynb" => trimmed
+            .trim_start_matches('"')
+            .trim_start()
+            .starts_with('#'),
         _ => trimmed.starts_with('#'),
     };
     if starts_comment {
@@ -598,10 +611,13 @@ fn seed_checks(files: &[(String, String)], checks: &mut Vec<Check>) {
     for (exts, uses, seeds) in rules {
         let uses = Regex::new(uses).expect("valid");
         let seeds = Regex::new(seeds).expect("valid");
+        // A seed in a comment sets nothing.
         let any_seed = files
             .iter()
             .filter(|(path, _)| exts.contains(&extension(path).as_str()))
-            .any(|(_, text)| seeds.is_match(text));
+            .any(|(path, text)| {
+                seeds.is_match(text) && seeds.is_match(&without_comments(path, text))
+            });
         if any_seed {
             continue;
         }

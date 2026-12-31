@@ -22,10 +22,11 @@ pub(super) fn extract_pdf_native(
             return Err("PDF extractor is set to 'pdftotext' but pdftotext is not installed. \
                         Install poppler (brew install poppler on macOS, or poppler-utils on Linux) or change the setting.".to_string());
         }
-        let text = extract_pdftotext_pages(path)?;
+        let (text, unread_pages) = extract_pdftotext_pages(path)?;
         let mut quality_notes = vec!["Text extracted via pdftotext. Equations will be garbled. \
              Technical findings should be verified against the original PDF."
             .to_string()];
+        quality_notes.extend(unread_pages);
         quality_notes.extend(scan_math_quality(&text));
         if crate::pipeline::analyzers::prose::layout::has_columns(&text) {
             quality_notes.push(format!(
@@ -42,7 +43,7 @@ pub(super) fn extract_pdf_native(
         });
     }
 
-    Err("Unknown PDF extraction method. Check your settings.".to_string())
+    Err("Unknown PDF reading method. Choose one in Settings → Reviews → PDF reading.".to_string())
 }
 
 /// Heuristic scan for garbled math in extracted text.
@@ -101,7 +102,7 @@ pub(super) fn scan_math_quality(text: &str) -> Vec<String> {
     if isolated_ratio > 2.0 {
         notes.push(format!(
             "High density of isolated math symbols detected ({isolated_non_ascii} occurrences). \
-             Equations are likely garbled from PDF extraction."
+             Equations were likely garbled when the PDF was read."
         ));
     } else if isolated_ratio > 0.5 {
         notes.push(format!(

@@ -17,7 +17,6 @@ const LONG_FUNCTIONS = [
   "pipeline/providers.rs call_llm",
   "pipeline_config/migrations/catalog.rs migrate_builtin_catalog",
   "workbench/codex/probe.rs run_qualification_probe",
-  "workbench/release/exchange/import_apply.rs apply",
   "workbench/sync/engine.rs pass",
 ];
 /** App files of more than 1,000 lines. */

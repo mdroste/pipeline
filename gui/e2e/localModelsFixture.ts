@@ -50,6 +50,7 @@ export function localModelsFixture(params: URLSearchParams) {
         {
           model: SMALL,
           label: "Q8_0",
+          pieces: [{ name: "Qwen3-0.6B-Q8_0.gguf" }],
           state: "done",
           update: false,
           bytes: 639446688,
@@ -66,14 +67,14 @@ export function localModelsFixture(params: URLSearchParams) {
     canStart: false,
     models: [
       model(
-        `pipeline::${SMALL}/Qwen3-0.6B-Q8_0.gguf`,
+        `pipeline::${SMALL}/Qwen3-0.6B-Q8_0`,
         "Qwen3-0.6B Q8_0",
         639446688,
         40960,
         { images: false, room: "enough" },
       ),
       model(
-        "pipeline::lmstudio-community/Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+        "pipeline::lmstudio-community/Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-Q4_K_M",
         "Muse-Glimmer-1.5-30B Q4_K_M",
         15686273760,
         1048576,
@@ -212,6 +213,7 @@ export function localModelsFixture(params: URLSearchParams) {
       if (find(args)) return;
       downloads.push({
         ...args,
+        pieces: [{ name: `${args.label}.gguf` }],
         state: "waiting",
         update: false,
         bytes: 12.8e9,

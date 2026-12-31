@@ -113,7 +113,7 @@ it("lists running and waiting reviews from the queue, each once", async () => {
         queued("live", { status: "running", runId: "saved-running" }),
         queued("next", {}),
         queued("done", { status: "done", runId: "saved-done" }),
-        queued("broken", { status: "failed", error: "Couldn't read the PDF." }),
+        queued("broken", { status: "failed", error: "Couldn’t read the PDF." }),
         queued("removed", { status: "cancelled" }),
       ]}
       onQueuedReview={onQueuedReview}
@@ -129,10 +129,10 @@ it("lists running and waiting reviews from the queue, each once", async () => {
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
   expect(titles("Running")).toEqual(["live.pdf"]);
-  expect(titles("Waiting or paused")).toEqual(["next.pdf"]);
-  expect(titles("Needs attention")).toEqual(["broken.pdf"]);
+  expect(titles("Waiting")).toEqual(["next.pdf"]);
+  expect(titles("Needs you")).toEqual(["broken.pdf"]);
   expect(titles("Recently finished")).toEqual(["saved-done"]);
-  expect(screen.getByText("Couldn't read the PDF.")).toBeVisible();
+  expect(screen.getByText("Couldn’t read the PDF.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open next.pdf" }));
   expect(onQueuedReview).toHaveBeenCalledWith("next");
 });

@@ -18,7 +18,8 @@ export const TYPEFACE_OPTIONS = [
   {
     value: "source",
     label: "Source Sans 3 + Source Serif 4",
-    description: "Source Sans 3 for the interface; Source Serif 4 for reports.",
+    description:
+      "Source Sans 3 for the interface and Source Serif 4 for reports.",
   },
 ] as const;
 

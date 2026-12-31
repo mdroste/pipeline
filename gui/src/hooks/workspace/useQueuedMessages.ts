@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { operation } from "../../lib/deskClient";
-import { programClient, type Followup } from "../../lib/programClient";
+import {
+  programClient,
+  type Followup,
+  type FollowupContextReview,
+} from "../../lib/programClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { fromResearcher } from "../../lib/workspaceTranscript";
 import { newestTurn } from "../../lib/workspaceTurnLabels";
@@ -33,8 +37,8 @@ const pendingRows = (rows: unknown) =>
 
 /**
  * Messages written while a response runs. They are saved in the conversation's
- * follow-up queue (`workbench/programs/followups.rs`), the same one the
- * Activity panel lists. The host sends each one when the response it waits for
+ * queue (`workbench/followups.rs`), and Queue history lists the ones that have
+ * left it. The host sends each one when the response it waits for
  * completes, whichever conversation is on screen, and holds them when that
  * response fails or is stopped. This page only shows the queue and passes on
  * what the researcher chooses: Send now adds a message to the response that is
@@ -74,7 +78,7 @@ export default function useQueuedMessages({
   };
   const read = async (session: string) => {
     const at = ++version.current;
-    // The queue is optional here; the Activity panel reports its errors.
+    // The queue is optional here; Queue history reports its errors.
     await Promise.resolve()
       .then(() =>
         programClient.queue(session, { action: "list", historyOffset: 0 }),
@@ -111,8 +115,12 @@ export default function useQueuedMessages({
       setWorking(false);
     }
   };
-  /** Queues `text`; resolves true once it is in the queue. */
-  const enqueue = async (text: string) => {
+  /**
+   * Queues `text`; resolves true once it is in the queue. With `whenDone` it
+   * goes out when the running response completes; without, it waits for Send
+   * now.
+   */
+  const enqueue = async (text: string, whenDone = true) => {
     const settings = latest.current;
     if (!settings) return false;
     const before = new Set(rows.map((row) => row.id));
@@ -123,7 +131,7 @@ export default function useQueuedMessages({
         model: settings.model || null,
         effort: settings.effort || null,
         operationId: operation(),
-        whenDone: true,
+        whenDone,
       });
       accept(session, list);
       // The draft is cleared only once its message is in the queue.
@@ -134,7 +142,7 @@ export default function useQueuedMessages({
   const control = async (
     session: string,
     row: Followup,
-    action: "cancel" | "dismiss",
+    action: "up" | "down" | "cancel" | "dismiss",
   ) =>
     accept(
       session,
@@ -161,6 +169,40 @@ export default function useQueuedMessages({
       const now = list.find(same(row));
       if (now?.state === "attention") await control(session, now, "dismiss");
     });
+  /** Moves a waiting message one place in the queue. */
+  const move = (row: Followup, direction: "up" | "down") =>
+    run((session) => control(session, row, direction));
+  /** Looks again at what became of a message that was not confirmed. */
+  const check = (row: Followup) =>
+    run(async (session) => {
+      accept(
+        session,
+        await programClient.queue(session, { action: "reconcile", id: row.id }),
+      );
+      await latest.current?.onRefresh();
+    });
+  /** What a waiting message would go out with now, beside what it was saved with. */
+  const review = (row: Followup) =>
+    run((session) =>
+      programClient.queue(session, {
+        action: "reviewContext",
+        id: row.id,
+        revision: row.revision,
+      }),
+    );
+  /** Saves what was reviewed with the message. It is not sent. */
+  const update = (reviewed: FollowupContextReview) =>
+    run(async (session) =>
+      accept(
+        session,
+        await programClient.queue(session, {
+          action: "refreshContext",
+          id: reviewed.id,
+          revision: reviewed.revision,
+          fingerprint: reviewed.fingerprint,
+        }),
+      ),
+    );
   /** Sends a queued message now, as a turn of its own. */
   const sendNow = (row: Followup) =>
     run(async (session) => {
@@ -209,6 +251,10 @@ export default function useQueuedMessages({
     enqueue,
     cancel,
     dismiss,
+    move,
+    check,
+    review,
+    update,
     sendNow: busy ? addNow : sendNow,
     /** Whether Send now can do anything at this moment. */
     sendable: !busy || Boolean(options?.joinable),

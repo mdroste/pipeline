@@ -1,8 +1,7 @@
-import CommandReview, { rememberApproval } from "../CommandReview";
-
 // The paper's build approval uses the same exact-command authorization as Jobs,
 // with the manuscript's action and settings kept separate from run diagnostics.
 import { useEffect, useRef, useState } from "react";
+import CommandReview, { rememberApproval } from "../CommandReview";
 import {
   projectClient,
   type HostExecutionPreview,
@@ -12,7 +11,6 @@ import type {
   ExecutionProfile,
   ResearchExecution,
 } from "../../lib/workbench/executionTypes";
-import ReportIssueLink from "../ReportIssueLink";
 import { Button, Notice } from "../../ui";
 import { useRevealOnError } from "./shared";
 import { useStudioAction } from "./useStudioAction";
@@ -49,7 +47,6 @@ export default function ManuscriptBuildReview({
       {error && (
         <Notice ref={errorRef} tone="error" role="alert">
           {error}
-          <ReportIssueLink />
         </Notice>
       )}
       {preview ? (
@@ -83,7 +80,7 @@ export default function ManuscriptBuildReview({
                 })
               }
             >
-              {busy ? "Starting…" : "Authorize and build"}
+              {busy ? "Starting…" : "Allow and build"}
             </Button>
             <Button size="sm" disabled={busy} onClick={() => void review()}>
               Refresh

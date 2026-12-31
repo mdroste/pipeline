@@ -23,25 +23,10 @@
   font-style: normal;
   overflow-wrap: anywhere;
 }
-/* Removed words are struck in the danger color; added words sit on neutral
-   gray. Each reads without color. */
-.edit-passage del {
-  color: var(--ui-muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--ui-danger);
-}
-.edit-passage ins {
-  padding: 0.05em 0.2em;
-  border-radius: var(--ui-radius-xs);
-  background: color-mix(in srgb, var(--ui-text) 11%, transparent);
-  text-decoration: none;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
 .edit-version {
   margin-bottom: 0.25em;
   font-size: var(--ui-text-meta);
-  font-weight: 600;
+  font-weight: var(--ui-weight-semibold);
   color: var(--ui-muted);
 }
 .report-content .edit-original {
@@ -61,16 +46,6 @@
   color: var(--ui-text);
   text-decoration-color: currentColor;
 }
-.review-reader .reader-actions .edit-place {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  text-decoration: underline;
-  text-decoration-color: var(--ui-border-strong);
-}
-.review-reader .reader-actions .edit-place:hover {
-  background: none;
-}
 .report-content .edit-links,
 .report-content .edit-reason {
   margin-bottom: 0.85em;
@@ -86,6 +61,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--ui-space-2);
+}
+.edit-decision {
+  align-self: center;
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
 }
 .edit-card[data-verdict="reject"] > :not(.edit-actions) {
   opacity: 0.6;
@@ -110,7 +90,7 @@
 }
 .edit-repeat-count,
 .edit-repeat-pages {
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   color: var(--ui-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -132,7 +112,7 @@
   color: var(--ui-muted);
 }
 .edit-repeat-more {
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   color: var(--ui-muted);
 }
 .review-reader .reader-priorities .edit-repeat-link {
@@ -140,7 +120,7 @@
   justify-self: end;
   padding: 0;
   border: 0;
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   color: var(--ui-muted);
   text-decoration: underline;
   text-decoration-color: var(--ui-border-strong);

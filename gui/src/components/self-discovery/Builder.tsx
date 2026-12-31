@@ -1,3 +1,6 @@
+/** Discovery setup in the shared builder shell: Where, What (topic, who
+ * chooses, how many ideas and papers, and the settings most runs leave alone)
+ * and Limits, then the setup check, which starts the discovery. */
 import useAction from "../../hooks/useAction";
 import {
   automationDraftKey,
@@ -5,40 +8,53 @@ import {
   clearAutomationDraft,
   useAutomationDraft,
 } from "../../lib/automationDraft";
-/** Discovery setup in the shared builder shell: Where, What (topic, who
- * chooses, the portfolio plan and optional settings), When, Limits, then the
- * review screen, which starts the discovery. */
 import { displayPath } from "../../lib/displayPath";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useId, useRef, useState } from "react";
 import Button from "../../ui/Button";
+import Radio from "../../ui/Radio";
+import TextField from "../../ui/TextField";
+import CountField from "../tasks/CountField";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import { taskClient } from "../../lib/taskClient";
 import { type SessionChoice } from "../../lib/taskTypes";
 import {
   discoveryClient,
-  discoveryError,
+  discoveryProblem,
+  discoveryTitle,
   newDiscovery,
   type DiscoveryMode,
   type DiscoveryDefinition,
   type DiscoveryRun,
 } from "../../lib/discoveryClient";
-import BudgetPreview from "./BudgetPreview";
+import BudgetPreview, { ActionLimitWarning } from "./BudgetPreview";
+import { limitFacts } from "../tasks/limits";
 import SelectField from "../tasks/SelectField";
-import SetupOptions, { CountField, ResourceLimits } from "./SetupOptions";
+import SetupOptions, { ResourceLimits } from "./SetupOptions";
 import {
+  BuilderBlocked,
   BuilderError,
   BuilderFooter,
   BuilderHeading,
   BuilderSection,
   DraftStatus,
   PICKER_LABEL,
+  revealField,
   ReviewFacts,
   ReviewScreen,
-  STARTS_ON_START,
 } from "../tasks/BuilderShell";
 import "./setup.css";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+
+/** Each part of setup that can block it, by the id of its control. */
+const FIELDS = {
+  folder: "discovery-folder",
+  prompt: "automation-prompt",
+  candidateCount: "discovery-candidates",
+  shortlistCount: "discovery-shortlist",
+  paperCount: "discovery-papers",
+  ideaAgents: "discovery-idea-assistants",
+};
 
 export default function Builder({
   initialMode,
@@ -47,6 +63,8 @@ export default function Builder({
   onDirtyChange,
   onStarted,
   onClose,
+  background = null,
+  onBackgroundSetup,
 }: {
   initialMode: DiscoveryMode;
   initialSessionId?: string | null;
@@ -54,6 +72,9 @@ export default function Builder({
   onDirtyChange?: (dirty: boolean) => void;
   onStarted: (run: DiscoveryRun) => void;
   onClose: () => void;
+  /** Whether Pipeline keeps running with its window closed, for the check. */
+  background?: boolean | null;
+  onBackgroundSetup?: () => void;
 }) {
   const draftKey = automationDraftKey("discovery");
   const [recovered] = useState(() =>
@@ -111,6 +132,7 @@ export default function Builder({
     edited,
   );
   const mounted = useRef(true);
+  const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -126,6 +148,8 @@ export default function Builder({
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const blockedId = useId();
+  /** Whether "Check setup" was pressed, after which setup says what it needs. */
+  const [attempted, setAttempted] = useState(false);
   const modeGroup = useId();
   useEffect(() => {
     mounted.current = true;
@@ -153,21 +177,58 @@ export default function Builder({
   const connection = sessions.find(
     (choice) => choice.id === session,
   )?.connectionId;
-  const invalid =
-    discoveryError(definition) ??
-    (!session && !projectRoot
-      ? "Choose a folder for the new project."
-      : null) ??
-    ((definition.ideaAgents ?? 0) > 0 &&
-    connection &&
-    connection !== "claude" &&
-    connection !== "codex"
-      ? "Choose a ChatGPT or Claude Code project for idea subagents, or set Idea subagents to 0."
-      : null);
+  const problem = discoveryProblem(definition);
+  const blocked =
+    !session && !projectRoot
+      ? {
+          field: FIELDS.folder,
+          message: "Choose a folder for the new project.",
+        }
+      : problem
+        ? { field: FIELDS[problem.field], message: problem.message }
+        : (definition.ideaAgents ?? 0) > 0 &&
+            connection &&
+            connection !== "claude" &&
+            connection !== "codex"
+          ? {
+              field: FIELDS.ideaAgents,
+              message:
+                "Choose a ChatGPT or Claude Code project for idea assistants, or set Idea assistants to 0.",
+            }
+          : null;
+  const needed = attempted ? blocked : null;
+  /** What a control takes while setup waits for it. */
+  const field = (key: keyof typeof FIELDS) => ({
+    id: FIELDS[key],
+    "aria-invalid": needed?.field === FIELDS[key] || undefined,
+    "aria-describedby": needed?.field === FIELDS[key] ? blockedId : undefined,
+  });
 
-  async function start() {
+  function check() {
+    setAttempted(true);
+    if (blocked) {
+      requestAnimationFrame(() =>
+        revealField(document.getElementById(blocked.field)),
+      );
+      return;
+    }
+    // A limit outside its range. The browser says what the range is.
+    const invalid = form.current?.querySelector<HTMLInputElement>(
+      "input:invalid, select:invalid, textarea:invalid",
+    );
     if (invalid) {
-      setError(invalid);
+      requestAnimationFrame(() => {
+        revealField(invalid);
+        invalid.reportValidity();
+      });
+      return;
+    }
+    setError("");
+    setPreview(true);
+  }
+  async function start() {
+    if (blocked) {
+      setError(blocked.message);
       return;
     }
     await run(async () => {
@@ -194,11 +255,13 @@ export default function Builder({
     return (
       <ReviewScreen
         type="Discovery"
+        name={discoveryTitle(definition.prompt)}
         headingRef={previewHeading}
         error={error}
         busy={busy}
-        startDisabled={Boolean(invalid)}
-        note="Starting creates the automation and may begin model calls. Keep Pipeline open and the computer awake."
+        startDisabled={Boolean(blocked)}
+        background={background}
+        onBackgroundSetup={onBackgroundSetup}
         onEdit={() => {
           setPreview(false);
           setError("");
@@ -210,24 +273,23 @@ export default function Builder({
           rows={[
             ["Runs in", project],
             [
-              "Project selection",
+              "Idea selection",
               definition.mode === "supervised"
-                ? "You choose the projects"
-                : "Pipeline chooses the projects",
+                ? "You choose the ideas"
+                : "Pipeline chooses the ideas",
             ],
             [
               "Plan",
-              `${definition.candidateCount} candidates · ${definition.shortlistCount} shortlisted · up to ${definition.paperCount} papers`,
+              `${definition.candidateCount} ideas · ${definition.shortlistCount} shortlisted · up to ${definition.paperCount} papers`,
             ],
-            ["Starts", "When you choose Start automation"],
-            [
-              "Limits",
-              `${definition.maxActions} actions · ${definition.deadlineHours} hours · ${
-                definition.maxApiCostCents == null
-                  ? "No additional API cap"
-                  : `$${(definition.maxApiCostCents / 100).toFixed(2)} API allowance`
-              }`,
-            ],
+            ...limitFacts({
+              ...definition,
+              actionTimeoutSeconds:
+                definition.actionTimeoutSeconds ===
+                newDiscovery().actionTimeoutSeconds
+                  ? undefined
+                  : definition.actionTimeoutSeconds,
+            }),
             [
               "Models",
               `Author: ${definition.authorModel || "Project default"} · Reviewer: ${
@@ -262,19 +324,18 @@ export default function Builder({
     );
   return (
     <form
+      ref={form}
       className="discovery-builder automation-shell"
+      noValidate
       aria-label="New discovery"
       onChangeCapture={() => setEdited(true)}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!invalid) {
-          setError("");
-          setPreview(true);
-        }
+        check();
       }}
     >
       <BuilderHeading
-        title="Discover research projects"
+        title="Discover research ideas"
         headingRef={heading}
         dirty={dirty}
         edited={edited}
@@ -283,6 +344,10 @@ export default function Builder({
       <DraftStatus
         shown={edited}
         recovered={Boolean(recovered)}
+        written={
+          Boolean(definition.prompt.trim()) ||
+          definition.rankingPriorities !== newDiscovery().rankingPriorities
+        }
         error={draftError}
         onDiscard={() => {
           clearAutomationDraft(draftKey);
@@ -308,10 +373,14 @@ export default function Builder({
             ]}
           />
           {!session && (
-            <div className="task-field">
-              <span>Project folder (required)</span>
-              <div className="task-actions">
+            <div className="ui-field">
+              <span className="ui-field-label">Project folder (required)</span>
+              <div className="ui-actions">
                 <Button
+                  id={FIELDS.folder}
+                  aria-describedby={
+                    needed?.field === FIELDS.folder ? blockedId : undefined
+                  }
                   size="sm"
                   onClick={() => {
                     void open({ directory: true, multiple: false })
@@ -337,83 +406,65 @@ export default function Builder({
           )}
         </BuilderSection>
         <BuilderSection title="What">
-          <label className="task-field">
-            Research topics and questions
-            <textarea
-              className="ui-input"
-              required
-              maxLength={16000}
-              rows={3}
-              value={definition.prompt}
-              placeholder="What would you like to investigate? Include any sources, methods, or constraints you have in mind."
-              onChange={(e) => patch({ prompt: e.target.value })}
-            />
-          </label>
-          <fieldset className="ds-selection">
-            <legend>Who chooses the projects?</legend>
-            <div className="ds-mode-grid">
-              {(
-                [
-                  [
-                    "supervised",
-                    "I’ll choose",
-                    "Pause at the shortlist for my selection.",
-                  ],
-                  [
-                    "unsupervised",
-                    "Let Pipeline choose",
-                    "Continue from shortlist to papers automatically.",
-                  ],
-                ] as const
-              ).map(([mode, title, note]) => (
-                <label key={mode} className="ds-mode">
-                  <input
-                    type="radio"
-                    name={modeGroup}
-                    value={mode}
-                    checked={definition.mode === mode}
-                    onChange={() => patch({ mode })}
-                  />
-                  <span>
-                    <strong>{title}</strong>
-                    <small>{note}</small>
-                  </span>
-                </label>
-              ))}
+          <TextField
+            multiline
+            {...field("prompt")}
+            label="Research topics and questions"
+            maxLength={16000}
+            rows={3}
+            value={definition.prompt}
+            placeholder="What would you like to investigate? Include any sources, methods, or constraints you have in mind."
+            onChange={(e) => patch({ prompt: e.target.value })}
+          />
+          <fieldset>
+            <legend className="ui-field-label mb-2">
+              Who chooses the ideas?
+            </legend>
+            <div className="automation-step-row">
+              <Radio<DiscoveryMode>
+                name={modeGroup}
+                value="supervised"
+                checked={definition.mode === "supervised"}
+                onChange={(mode) => patch({ mode })}
+                label="I’ll choose"
+                description="Pause at the shortlist for my selection."
+              />
+              <Radio<DiscoveryMode>
+                name={modeGroup}
+                value="unsupervised"
+                checked={definition.mode === "unsupervised"}
+                onChange={(mode) => patch({ mode })}
+                label="Let Pipeline choose"
+                description="Continue from shortlist to papers automatically."
+              />
             </div>
           </fieldset>
-          <section className="ds-plan" aria-label="Portfolio plan">
-            <h4>Portfolio plan</h4>
-            <div className="ds-targets">
-              <CountField
-                label="Candidate projects"
-                hint="Explore 50–100"
-                min={50}
-                max={100}
-                value={definition.candidateCount}
-                onChange={(candidateCount) => patch({ candidateCount })}
-              />
-              <CountField
-                label="Shortlisted projects"
-                hint="Keep 1–25 proposals"
-                min={1}
-                max={25}
-                value={definition.shortlistCount}
-                onChange={(shortlistCount) => patch({ shortlistCount })}
-              />
-              <CountField
-                label="Papers requested"
-                hint="Develop up to 9"
-                min={1}
-                max={9}
-                value={definition.paperCount}
-                onChange={(paperCount) => patch({ paperCount })}
-              />
-            </div>
-            <p className="task-muted">
-              The final report ranks the drafts and lists unfinished work.
-            </p>
-          </section>
+          <div className="automation-step-row">
+            <CountField
+              {...field("candidateCount")}
+              label="Candidate ideas"
+              min={50}
+              max={100}
+              value={definition.candidateCount}
+              onChange={(candidateCount) => patch({ candidateCount })}
+            />
+            <CountField
+              {...field("shortlistCount")}
+              label="Shortlisted ideas"
+              min={1}
+              max={25}
+              value={definition.shortlistCount}
+              onChange={(shortlistCount) => patch({ shortlistCount })}
+            />
+            <CountField
+              {...field("paperCount")}
+              label="Papers requested"
+              min={1}
+              max={9}
+              value={definition.paperCount}
+              onChange={(paperCount) => patch({ paperCount })}
+            />
+          </div>
           <SetupOptions
             definition={definition}
             patch={patch}
@@ -421,33 +472,16 @@ export default function Builder({
             profiles={profiles}
           />
         </BuilderSection>
-        <BuilderSection title="When">
-          <p className="task-muted">{STARTS_ON_START}</p>
-        </BuilderSection>
         <BuilderSection title="Limits">
           <ResourceLimits definition={definition} patch={patch} />
-          <BudgetPreview definition={definition} />
+          <ActionLimitWarning definition={definition} />
         </BuilderSection>
       </fieldset>
-      <BuilderFooter
-        busy={busy}
-        disabled={Boolean(invalid)}
-        describedBy={invalid ? blockedId : undefined}
-      >
-        <BuilderError title="Couldn't start the discovery." error={error} />
-        {invalid && (
-          <p id={blockedId} className="task-muted">
-            {invalid}
-          </p>
+      <BuilderFooter busy={busy} describedBy={needed ? blockedId : undefined}>
+        <BuilderError title="Couldn’t start the discovery." error={error} />
+        {needed && (
+          <BuilderBlocked id={blockedId}>{needed.message}</BuilderBlocked>
         )}
-        <p className="task-muted">
-          {definition.mode === "supervised"
-            ? "The automation pauses for your project selection, then continues through the papers."
-            : "The automation makes research decisions without follow-up questions."}{" "}
-          Keep Pipeline open and the computer awake. Pipeline may finish fewer
-          papers than requested and will report missing evidence and unfinished
-          work.
-        </p>
       </BuilderFooter>
     </form>
   );

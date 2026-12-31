@@ -36,7 +36,7 @@ it("leaves typing, other shortcuts, and AltGr characters alone", () => {
   expect(press({ key: "r", ctrlKey: true, altKey: true })).toBe(false);
 });
 
-it("runs after the app's own handlers, including ones added later", () => {
+it("runs after the app’s own handlers, including ones added later", () => {
   const seen: boolean[] = [];
   const own = vi.fn((event: KeyboardEvent) => {
     seen.push(event.defaultPrevented);
